@@ -132,3 +132,5 @@ GET /api/v1/ollama-preload · PUT /api/v1/ollama-preload
 在「节点管理 → SSH 算力节点」添加或编辑节点时，可关闭应用后端的 Model Hub NFS，让该节点直接复制权重。已有后端停止后重新启动以更新挂载。原来使用共享权重的模型需重新准备。
 
 删除单个 Image Studio 远端模型时，使用 `DELETE /backend-deployments/{id}/models/{model_id}`。该操作要求部署所属应用或管理员身份及支持删除的 Worker。存在活跃任务时返回 `BACKEND_TASKS_ACTIVE`。清理失败后可重试同一请求，期间该模型停止新任务准入。成功回执的 `data.deleted_transfers` 为本次移除的目标传输记录数。
+
+选「复用目标节点 Model Hub（无需 NFS）」后保存，系统检查目标节点是否有运行中、Profile 匹配且可提供权重挂载的 Model Hub。未检测到时打开「分节点后端」并选中该节点，由管理员点击部署。

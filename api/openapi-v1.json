@@ -3585,6 +3585,14 @@
                             "arch": {
                               "type": "string"
                             },
+                            "target_model_hub_available": {
+                              "type": "boolean",
+                              "description": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend.",
+                              "x-description": {
+                                "zh-CN": "本地复用方式的可选保存结果。true 表示目标节点有兼容且运行中的 Model Hub 和可用权重挂载。false 表示未检测到。非本地方式或检查不可用时省略。保存设置不部署后端。",
+                                "en": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend."
+                              }
+                            },
                             "app_model_hub_local": {
                               "type": "boolean",
                               "default": false,
@@ -3800,6 +3808,14 @@
                             },
                             "arch": {
                               "type": "string"
+                            },
+                            "target_model_hub_available": {
+                              "type": "boolean",
+                              "description": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend.",
+                              "x-description": {
+                                "zh-CN": "本地复用方式的可选保存结果。true 表示目标节点有兼容且运行中的 Model Hub 和可用权重挂载。false 表示未检测到。非本地方式或检查不可用时省略。保存设置不部署后端。",
+                                "en": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend."
+                              }
                             },
                             "app_model_hub_local": {
                               "type": "boolean",

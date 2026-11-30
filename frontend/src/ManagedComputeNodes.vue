@@ -27,6 +27,7 @@ const props = defineProps<{
   request: (path: string, body?: unknown, method?: string) => Promise<any>
   locale: string
 }>()
+const emit = defineEmits<{deploy: [node: {id: string; name: string}]}>()
 const zh = computed(() => props.locale.startsWith('zh'))
 const label = (a: string, b: string) => zh.value ? a : b
 const nodes = ref<Node[]>([])
@@ -137,8 +138,13 @@ function save() {
   }
   const id = edit.value?.id
   void perform(async () => {
-    await props.request(id ? `${base}/${encodeURIComponent(id)}` : base, body, id ? 'PUT' : 'POST')
+    const saved = await props.request(id ? `${base}/${encodeURIComponent(id)}` : base, body, id ? 'PUT' : 'POST')
     form.value = null
+    if (weightMode === 'local' && saved?.target_model_hub_available === false && typeof saved.id === 'string') {
+      emit('deploy', {id: saved.id, name: saved.name || config.name})
+    } else if (weightMode === 'local' && typeof saved?.target_model_hub_available !== 'boolean') {
+      feedback.value = label('已保存。暂无法确认目标节点的 Model Hub，请在「分节点后端」查看。', 'Saved. Target Model Hub availability could not be confirmed. Check Remote Node Backends.')
+    }
   })
 }
 function check(node: Node, action: 'rescan' | 'runtime') {
@@ -186,7 +192,8 @@ onUnmounted(() => clearInterval(timer))
           <option value="nfs">{{label('优先使用只读 NFS 共享', 'Prefer read-only NFS sharing')}}</option>
           <option value="copy">{{label('关闭 NFS，直接复制权重', 'Disable NFS and copy weights')}}</option>
         </select>
-        <small>{{label('复用目标节点 Model Hub 时，应用只读挂载该节点已下载或复制的 HF、MS 和 Ollama 权重。缺少文件时回退到复制。已有后端停止并重新启动后应用挂载。', 'Target Model Hub reuse mounts existing HF, ModelScope and Ollama weights read-only and falls back to copying when files are missing. Stop and start an existing backend to apply the mount.')}}</small>
+        <small v-if="form.weightMode==='local'">{{label('需要目标节点的 Model Hub 后端已运行。保存时会检查后端和权重挂载，未检测到时会前往「分节点后端」。缺少权重文件时可回退到复制。', 'The target Model Hub backend must be running. Saving checks the backend and its weight mount, and opens Remote Node Backends if no usable backend is found. Missing files can fall back to copying.')}}</small>
+        <small>{{label('已有应用后端需停止并重新启动后应用挂载。', 'Stop and start existing application backends to apply the mount setting.')}}</small>
       </label>
       <label v-if="form.auth_method==='password'">{{label('SSH 密码', 'SSH password')}}<input v-model="form.ssh_password" type="password" autocomplete="new-password" :required="edit?.auth_method!=='password'"></label>
       <label v-else>{{label('SSH 私钥', 'SSH private key')}}<textarea v-model="form.ssh_key" rows="4" spellcheck="false" :required="edit?.auth_method!=='key'"></textarea></label>

@@ -52,6 +52,11 @@ const entryPage=(value:string)=>value==='cluster'?'nodes':value
 const vosPage=vosEmbedded&&pages.includes(entryPage(requestedPage))?entryPage(requestedPage):''
 const initialPage=vosPage||entryPage(location.hash.slice(1))
 const nodeTab=ref<'nodes'|'backends'|'ollama'>('nodes')
+const modelHubDeploymentTarget=ref<{id:string;name:string}>()
+function openModelHubDeployment(target:{id:string;name:string}) {
+ modelHubDeploymentTarget.value=target
+ nodeTab.value='ollama'
+}
 const targetService=ref('')
 const page=ref(pages.includes(initialPage)?initialPage:'overview'),docMode=ref('gateway'),connected=ref(false),busy=ref(false),error=ref(''),tasks=ref<Task[]>([]),nodes=ref<Node[]>([]),reservations=ref<Reservation[]>([]),filter=ref('all'),search=ref(''),selected=ref<Task|null>(null),deleting=ref<Task|null>(null),confirmPermit=ref<Reservation|null>(null),stopEvidence=ref(''),copied=ref(false)
 const pendingTasks=ref(new Set<string>())
@@ -271,12 +276,12 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    <nav v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo" class="documentation-tabs" :aria-label="t('节点管理')">
     <button :class="{current:nodeTab==='nodes'}" @click="nodeTab='nodes'">{{t('节点与权限')}}</button>
     <button :class="{current:nodeTab==='backends'}" @click="nodeTab='backends'">{{t('应用后端')}}</button>
-    <button :class="{current:nodeTab==='ollama'}" @click="nodeTab='ollama'">{{t('分节点后端')}}</button>
+    <button :class="{current:nodeTab==='ollama'}" @click="modelHubDeploymentTarget=undefined;nodeTab='ollama'">{{t('分节点后端')}}</button>
    </nav>
-   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" @models="openPage('models')" @api="openPage('api');docMode='scheduler';operationKey='GET /ollama-nodes'"/>
+   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" :model-hub-target="modelHubDeploymentTarget" @models="openPage('models')" @api="openPage('api');docMode='scheduler';operationKey='GET /ollama-nodes'"/>
    <ApplicationBackends v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='backends'" :request="api" :t="t"
      @api="page='api';docMode='scheduler';operationKey='POST /backend-deployments'"/>
-   <ManagedComputeNodes v-if="page==='nodes'&&connected&&(nodeViewerOnly||demo||nodeTab==='nodes')" :request="api" :locale="locale"/>
+   <ManagedComputeNodes v-if="page==='nodes'&&connected&&(nodeViewerOnly||demo||nodeTab==='nodes')" :request="api" :locale="locale" @deploy="openModelHubDeployment"/>
    <NodeManagement v-if="page==='nodes'&&connected&&!nodeViewerOnly&&(demo||nodeTab==='nodes')" :request="api" :nodes="nodes" :api-url="managementApiUrl" :t="t" :locale="locale" @refresh="refresh" @select="openPage($event)"/>
    <RuntimeWorkspace v-if="connected&&!nodeViewerOnly&&page==='image-hub'" key="image-hub"
      kind="image-hub" :session-recovering="sessionStale" :request="api" :locale="locale" :t="t"/>

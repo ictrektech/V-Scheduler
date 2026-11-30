@@ -164,16 +164,37 @@ async fn list(State(app): App) -> Result<Vec<Value>> {
     ))
 }
 
-async fn create(State(app): App, Json(req): Json<NodeCreate>) -> Result<NodeView> {
-    Ok(Json(nodes::create_node(&app.db, &app.ssh, req).await?))
+async fn create(State(app): App, Json(req): Json<NodeCreate>) -> Result<Value> {
+    let saved = nodes::create_node(&app.db, &app.ssh, req).await?;
+    Ok(saved_node(&app, saved).await)
 }
 
 async fn update(
     State(app): App,
     Path(id): Path<String>,
     Json(req): Json<NodeUpdate>,
-) -> Result<NodeView> {
-    Ok(Json(nodes::update_node(&app.db, &app.ssh, &id, req).await?))
+) -> Result<Value> {
+    let saved = nodes::update_node(&app.db, &app.ssh, &id, req).await?;
+    Ok(saved_node(&app, saved).await)
+}
+
+async fn saved_node(app: &Manager, saved: NodeView) -> Json<Value> {
+    let mut response = json!(saved);
+    if saved.app_model_hub_local {
+        let available = match (saved.profile.as_deref(), nodes::get_node(&app.db, &saved.id).await) {
+            (Some(profile), Ok(node)) => Some(
+                ollama_nodes::local_export(app, &nodes::ssh_target_of(&node), profile)
+                    .await
+                    .is_some(),
+            ),
+            (None, _) => Some(false),
+            (_, Err(_)) => None,
+        };
+        if let Some(available) = available {
+            response["target_model_hub_available"] = json!(available);
+        }
+    }
+    Json(response)
 }
 
 async fn delete(State(app): App, Path(id): Path<String>) -> Result<Value> {
