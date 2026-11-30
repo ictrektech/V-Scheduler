@@ -615,6 +615,13 @@ pub(crate) fn remote_ollama_inflight(prefix: &str) -> bool {
     })
 }
 
+pub(crate) fn remote_ollama_reachable(node_id: &str, role: &str) -> bool {
+    let id = format!("ollama-node-{node_id}-{role}");
+    MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade).is_some_and(|gateway| {
+        gateway.registry.lock().unwrap().upstreams.get(&id).is_some_and(|u| u.healthy)
+    })
+}
+
 pub(crate) async fn refresh_remote_ollama() {
     if let Some(gateway)=MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade) {
         discovery::remote_ollama(&gateway).await;

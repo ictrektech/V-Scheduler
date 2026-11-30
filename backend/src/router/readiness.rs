@@ -7,7 +7,7 @@ pub(super) fn initial_roles() -> BTreeSet<String> {
         .filter(|role| {
             !env(
                 &format!("V_SCHEDULER_OLLAMA_{}_URL", role.to_ascii_uppercase()),
-                &format!("http://v-scheduler-ollama-{role}:11535"),
+                &crate::node_backend::ollama_gateway(role),
             )
             .trim()
             .is_empty()

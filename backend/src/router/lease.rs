@@ -442,9 +442,9 @@ pub(super) fn approval(
     // An administrator override for this built-in model: forward without a
     // scheduler permit, mirroring an external upstream (no admission or budget).
     if u.source == "v-scheduler" && policy["mode"] == "direct" {
-        if text(&policy, "upstream_url").trim_end_matches('/')
-            != u.base_url.trim_end_matches('/')
-        {
+        let saved = text(&policy, "upstream_url").trim_end_matches('/');
+        let current = u.base_url.trim_end_matches('/');
+        if saved != current && !crate::node_backend::same_builtin_ollama_gateway(saved, current) {
             return Err(Failure::new(
                 503,
                 "direct model binding no longer matches upstream",

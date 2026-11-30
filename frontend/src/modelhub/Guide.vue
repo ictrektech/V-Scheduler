@@ -8,7 +8,7 @@ const visible=computed(()=>operations.value.filter(op=>`${op.path} ${op.summary}
 const operation=computed(()=>operations.value.find(op=>op.key===operationKey.value)||operations.value[0])
 function expand(value:any,depth=0):any {if(depth>12||!value||typeof value!=='object')return value;if(value.$ref){const target=value.$ref.split('/').slice(1).reduce((obj:any,key:string)=>obj?.[key],spec.value);return expand(target,depth+1)}if(Array.isArray(value))return value.map(item=>expand(item,depth+1));return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,expand(item,depth+1)]))}
 const curl=computed(()=>{const op=operation.value;if(!op)return '';const example=op.requestBody?.content?.['application/json']?.example;const query=(op.parameters||[]).filter((p:any)=>p.in==='query').map((p:any)=>`${p.name}=${p.name==='source'?'hf':'hf%3A%2F%2Forg%2Frepo'}`).join('&');return `curl -fsS -X ${op.method.toUpperCase()} 'http://${externalHost.value||'<vos-host>'}:${integration.value?.endpoints?.find((e:any)=>e.name==='Model management')?.host_port||36005}${op.path.replace('{id}','<task-or-service-id>')}${query?'?'+query:''}'`+(example?` \\\n  -H 'Content-Type: application/json' \\\n  -d '${JSON.stringify(example)}'`:op.path.endsWith('import-archive')?` \\\n  -F source=hf -F model_id=local/my-model -F archive=@model.tar.gz`:'')})
-const downloadExample=`BASE=http://v-scheduler:6005
+const downloadExample=`BASE=http://v-scheduler-node-backend:6005
 # External caller: BASE=http://<vos-host>:36005
 curl -fsS --get "$BASE/api/v1/models/repository-files" \\
   --data-urlencode source=hf --data-urlencode model_id=org/repo
@@ -88,7 +88,7 @@ onUnmounted(()=>clearInterval(timer))
   <h3 id="hub-endpoints">{{t('调用入口与认证边界')}}</h3>
   <label>{{t('VOS 宿主机地址')}} <input v-model="externalHost" placeholder="<vos-host>"></label>
   <p>{{t('Docker DNS 地址用于同一 vos_default 网络内的应用；外部调用使用宿主机地址与映射端口。')}}</p>
-  <p>{{t('统一容器的正式 host alias 只有 v-scheduler：8080 为网关，38120 为调度，6005 为模型管理。表中其余名称均为兼容别名，指向同一容器；三个 Ollama 是独立容器。新应用和已有应用后续适配均推荐使用 v-scheduler。')}}</p>
+  <p>{{t('网关与调度使用 v-scheduler，模型管理使用 v-scheduler-node-backend。三个 Ollama 进程共用 v-scheduler-ollama 别名，通过端口区分。旧角色别名由节点后端按 HTTP Host 转发。')}}</p>
   <div class="table-wrap"><table><thead><tr><th>{{t('用途')}}</th><th>{{t('正式 host alias : 内部端口')}}</th><th>{{t('兼容别名')}}</th><th>{{t('宿主机地址 : 映射端口')}}</th><th>{{t('认证')}}</th></tr></thead><tbody><tr v-for="endpoint in integration?.endpoints||[]" :key="endpoint.name"><td>{{endpoint.name}}</td><td><code>{{endpoint.internal}}{{endpoint.path}}</code></td><td><div v-for="alias in endpoint.aliases||[]" :key="alias"><code>{{alias}}</code></div><div v-for="alias in endpoint.compatibility_aliases||[]" :key="alias">{{t('兼容')}}：<code>{{alias}}</code></div><span v-if="!endpoint.aliases?.length&&!endpoint.compatibility_aliases?.length">—</span></td><td><code>http://{{externalHost||'&lt;vos-host&gt;'}}:{{endpoint.host_port}}{{endpoint.path}}</code></td><td>{{endpoint.authentication}}</td></tr></tbody></table></div>
   <p>{{t('模型管理 API 保持 Model Hub 原有匿名调用契约；VOS HTTPS 不等同于 API 身份认证。管理端口应限定在受控网络。调度 API 与统一推理 API 继续使用各自的身份校验。')}}</p>
   <p>{{t('VOS 页面内的模型管理入口：')}}<code>/app/com.ictrek.v-scheduler/model-hub/api/v1</code> · <a :href="base+'/openapi.json'" target="_blank" rel="noopener">OpenAPI JSON</a></p>
@@ -100,11 +100,12 @@ onUnmounted(()=>clearInterval(timer))
   <p>{{t('外部下载工具写入 snapshots 目录，下载期间保留 .incomplete / .tmp 标记；完成后才切换 current。应用每 60 秒扫描一次，也可调用 models/sync。不要把未完成版本暴露为 current。旧 HF/MS 缓存会原地识别，原文件不搬迁。')}}</p>
   <p>{{t('试聊统一使用 V-Scheduler 已有试聊页面。Router 直接接入三个内置 Ollama，上游命名 v-scheduler/ollama-qa、v-scheduler/ollama-embedding、v-scheduler/ollama-rerank，无需通过模型管理发现。')}}</p>
   <p>{{t('三个内置 Ollama 后端自动纳入调度，可直接试聊，无需逐个批准模型。资源忙时统一调用等待计算资源。')}}</p>
-  <h3 id="hub-runtime">{{t('推理服务')}}</h3><p>{{t('三个内置 Ollama 实例分别处理聊天、向量和重排，共享模型文件，各自配置并行数和上下文。安装默认关闭三个预热开关。通过卡片查看已下载/运行模型、内存、槽位、prefill/decode 和速度，启动或停止模型。')}}</p><p>{{t('Ollama 原生管理 API 使用 11434；带指标的推理网关使用 11535。外部客户端使用表中映射后的端口。统一模型调用优先走 V-Router，保留调度准入。')}}</p><pre>POST http://v-scheduler-ollama-qa:11535/v1/chat/completions
+  <h3 id="hub-runtime">{{t('推理服务')}}</h3><p>{{t('三个内置 Ollama 实例分别处理聊天、向量和重排，共享模型文件，各自配置并行数和上下文。安装默认关闭三个预热开关。通过卡片查看已下载/运行模型、内存、槽位、prefill/decode 和速度，启动或停止模型。')}}</p><p>{{t('对话、向量、重排的原生端口依次为 11434、11435、11436，推理和指标端口依次为 11535、11536、11537。外部客户端使用表中对应的宿主机端口。统一调用使用 V-Scheduler 网关执行调度准入。')}}</p><pre>POST http://v-scheduler-ollama:11535/v1/chat/completions
+POST http://v-scheduler-ollama:11536/v1/embeddings
+POST http://v-scheduler-ollama:11537/v1/rerank</pre>
   <p>{{t('从「模型与上游」点不可用后端旁的「查看后端」，可直达对应推理服务。核对状态后自行决定是否启动。Ollama 模型未预热也可在调用时按需加载。')}}</p>
   <p>{{t("在「权重管理 → 推理服务」中，管理员可为内置对话、向量和重排实例分别设置「自动预热」。开关默认沿用安装设置，修改后会保留。开启时按调度预算预热配置的模型标签，缺少权重时先下载。关闭后不再开始新的预热，当前请求自然结束。预热完成后仍按模型空闲保留策略卸载。需要排查时看卡片的预热状态。")}}</p><p><code>GET /api/v1/ollama-preload · PUT /api/v1/ollama-preload</code></p>
-POST http://v-scheduler-ollama-embedding:11535/v1/embeddings
-POST http://v-scheduler-ollama-rerank:11535/v1/rerank</pre><p>{{t('外部 Ollama、OpenAI 兼容或自定义推理服务通过注册接口接入。非 Ollama 服务必须提供实际实现的管理路径；操作返回 accepted 与 confirmed，只有状态确认后才显示完成。')}}</p><pre>{{registration}}</pre>
+  <p>{{t('外部 Ollama、OpenAI 兼容或自定义推理服务通过注册接口接入。非 Ollama 服务必须提供实际实现的管理路径；操作返回 accepted 与 confirmed，只有状态确认后才显示完成。')}}</p><pre>{{registration}}</pre>
   <h3>{{t('错误处理与网络配置')}}</h3><p>{{t('400 表示请求无效，404 表示记录不存在，409 表示状态冲突或上游/存储不可用。取消另一个应用拥有的下载应在原应用完成。HF 镜像开关默认关闭；开启后使用安装参数 HF_ENDPOINT。私有仓库令牌由服务环境提供，不能放入 URL 或 API 文档。')}}</p>
   <h3 id="hub-api">{{t('API 文档')}}</h3><input v-model="filter" :placeholder="t('搜索接口')"><div class="hub-api-layout"><div><button v-for="op in visible" :key="op.key" :class="{current:op.key===operationKey}" @click="operationKey=op.key"><b>{{op.method.toUpperCase()}}</b> {{op.path}}</button></div><section v-if="operation"><h4>{{operation.summary}}</h4><p><code>{{operation.key}}</code></p><pre>{{curl}}</pre><h4>{{t('参数')}}</h4><pre>{{JSON.stringify(operation.parameters,null,2)}}</pre><h4>{{t('请求')}}</h4><pre>{{JSON.stringify(expand(operation.requestBody||{}),null,2)}}</pre><h4>{{t('响应')}}</h4><pre>{{JSON.stringify(expand(operation.responses),null,2)}}</pre></section></div>
  </article>

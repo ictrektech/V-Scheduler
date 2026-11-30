@@ -19,7 +19,8 @@ pub(super) fn directory() -> PathBuf {
 }
 
 pub(super) fn origin(role: &str) -> String {
-    format!("http://v-scheduler-ollama-{role}:11535/v1")
+    // Keep persisted binding and executor identities stable across the port-layout change.
+    crate::node_backend::legacy_ollama_gateway(role)
 }
 
 pub(super) fn save(path: &Path, value: &Value) -> anyhow::Result<()> {
@@ -225,7 +226,7 @@ pub(super) fn start(shared: SharedApp) {
         loop {
             for role in ["qa", "embedding", "rerank"] {
                 let response = client
-                    .get(format!("http://v-scheduler-ollama-{role}:11434/api/tags"))
+                    .get(format!("{}/api/tags", crate::node_backend::ollama_native(role)))
                     .send()
                     .await;
                 if let Ok(response) = response {
@@ -270,12 +271,12 @@ fn stopped_receipt(value: &Value, model: &str, nonce: &str) -> bool {
 // other commitment still need free memory in addition to the safety floor.
 pub(super) async fn resident_report(upstream: &str, model: &str, cost: &Resources, report: &Value) -> Value {
     let Some(role) = ["qa", "embedding", "rerank"].into_iter()
-        .find(|role| upstream == origin(role)) else { return report.clone() };
+        .find(|role| crate::node_backend::is_ollama_gateway(role, upstream)) else { return report.clone() };
     let result = async {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .redirect(reqwest::redirect::Policy::none()).build()?;
-        let response = client.get(format!("http://v-scheduler-ollama-{role}:11434/api/ps")).send().await?;
+        let response = client.get(format!("{}/api/ps", crate::node_backend::ollama_native(role))).send().await?;
         super::app_bindings::bounded_json(response).await
     }.await;
     pressure_report(report, cost, model, &result.unwrap_or(Value::Null))
@@ -317,9 +318,9 @@ async fn recover_stopped(a: &App, client: &reqwest::Client, role: &str) -> anyho
     else {
         return Ok(());
     };
-    let origin = format!("http://v-scheduler-ollama-{role}:11535/v1");
-    let candidates = sqlx::query("SELECT id FROM vrs_permits WHERE app=$1 AND node=$2 AND state='suspect' AND parent_attempt IS NULL AND metadata->>'upstream_url'=$3 ORDER BY created_at LIMIT 8")
-        .bind(OWNER).bind(node).bind(&origin).fetch_all(&a.db).await?;
+    let origin = format!("{}/v1", crate::node_backend::ollama_gateway(role));
+    let candidates = sqlx::query("SELECT id FROM vrs_permits WHERE app=$1 AND node=$2 AND state='suspect' AND parent_attempt IS NULL AND metadata->>'upstream_url' IN ($3,$4) ORDER BY created_at LIMIT 8")
+        .bind(OWNER).bind(node).bind(&origin).bind(crate::node_backend::legacy_ollama_gateway(role)).fetch_all(&a.db).await?;
     for candidate in candidates {
         let id: String = candidate.get("id");
         let mut tx = a.db.begin().await?;
@@ -339,7 +340,7 @@ async fn recover_stopped(a: &App, client: &reqwest::Client, role: &str) -> anyho
         };
         if !(executor.starts_with("builtin-ollama-auto-")
             || executor.starts_with("builtin-ollama-calibrated-"))
-            || metadata["upstream_url"] != origin {
+            || !metadata["upstream_url"].as_str().is_some_and(|url| crate::node_backend::is_ollama_gateway(role, url)) {
             continue;
         }
         let active: bool = sqlx::query_scalar(
@@ -353,9 +354,7 @@ async fn recover_stopped(a: &App, client: &reqwest::Client, role: &str) -> anyho
         }
         let nonce = Uuid::new_v4().simple().to_string();
         let response = client
-            .post(format!(
-                "http://v-scheduler-ollama-{role}:11434/api/scheduler/confirm-stopped"
-            ))
+            .post(format!("{}/api/scheduler/confirm-stopped", crate::node_backend::ollama_native(role)))
             .json(&json!({"model":model,"nonce":nonce}))
             .send()
             .await?;
@@ -455,10 +454,10 @@ mod tests {
 // Fixed owned native gateways expose the number of in-flight compute slots.
 // A completed client request alone is not proof that CPU/GPU compute is idle.
 pub(super) async fn native_idle(upstream: &str) -> bool {
-    let Some(role) = ["qa", "embedding", "rerank"].into_iter().find(|r| upstream == origin(r)) else { return false; };
+    let Some(role) = ["qa", "embedding", "rerank"].into_iter().find(|r| crate::node_backend::is_ollama_gateway(r, upstream)) else { return false; };
     let result = async {
         let client = reqwest::Client::builder().timeout(Duration::from_secs(2)).redirect(reqwest::redirect::Policy::none()).build()?;
-        let response = client.get(format!("http://v-scheduler-ollama-{role}:11535/metrics")).send().await?;
+        let response = client.get(format!("{}/metrics", crate::node_backend::ollama_gateway(role))).send().await?;
         super::app_bindings::bounded_json(response).await
     }.await;
     result.is_ok_and(|v| v["active_slots"].as_u64() == Some(0))
@@ -483,9 +482,9 @@ pub(super) async fn idle_report(tx: &mut Transaction<'_, Postgres>, node: &str, 
 // rounded up, in its actual memory pool. Runtime workspace is reacquired before
 // the next computation; host pressure and safety reserves remain authoritative.
 pub(super) async fn parked_resources(upstream: &str, model: &str, cost: &Resources, report: &Value) -> Option<Resources> {
-    let role = ["qa", "embedding", "rerank"].into_iter().find(|r| upstream == origin(r))?;
+    let role = ["qa", "embedding", "rerank"].into_iter().find(|r| crate::node_backend::is_ollama_gateway(r, upstream))?;
     let client = reqwest::Client::builder().timeout(Duration::from_secs(2)).redirect(reqwest::redirect::Policy::none()).build().ok()?;
-    let response = client.get(format!("http://v-scheduler-ollama-{role}:11434/api/ps")).send().await.ok()?;
+    let response = client.get(format!("{}/api/ps", crate::node_backend::ollama_native(role))).send().await.ok()?;
     let loaded = super::app_bindings::bounded_json(response).await.ok()?;
     idle_cost(cost, report, model, &loaded)
 }

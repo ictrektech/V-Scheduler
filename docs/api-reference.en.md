@@ -28,9 +28,9 @@ The source contracts are [gateway](https://github.com/ictrektech/V-Scheduler/blo
 | Controller direct API | `http://v-scheduler:38120/api/v1` | `http://<HOST>:38120/api/v1` |
 | Controller through unified gateway | `http://v-scheduler:8080/scheduler/api/v1` | `http://<HOST>:22888/scheduler/api/v1` |
 | Weight and inference-service management | `http://v-scheduler:6005` | `http://<HOST>:36005` |
-| QA Ollama native / compatible API | `v-scheduler-ollama-qa:11434` / `:11535` | `<HOST>:12434` / `:12535` |
-| Embedding Ollama native / compatible API | `v-scheduler-ollama-embedding:11434` / `:11535` | `<HOST>:12435` / `:12536` |
-| Rerank Ollama native / compatible API | `v-scheduler-ollama-rerank:11434` / `:11535` | `<HOST>:12436` / `:12537` |
+| QA Ollama native / compatible API | `v-scheduler-ollama:11434` / `:11535` | `<HOST>:12434` / `:12535` |
+| Embedding Ollama native / compatible API | `v-scheduler-ollama:11435` / `:11536` | `<HOST>:12435` / `:12536` |
+| Rerank Ollama native / compatible API | `v-scheduler-ollama:11436` / `:11537` | `<HOST>:12436` / `:12537` |
 
 All external ports are installation-dependent; copy the actual **API Documentation → Application Integration** address table. Frontend same-origin gateway base is `/api/com.ictrek.v-scheduler`; controller appends `/scheduler/api/v1`. The canonical host is `v-scheduler`. Compatibility names such as `v-router`, `v-scheduler-gateway`, `v-scheduler-backend`, `v-scheduler-frontend` and `v-scheduler-model-hub` point to the appropriate existing unified service/listener; they do not represent separate router/weight containers. Keep old saved clients working, but recommend the canonical address for new integrations. Ollama aliases identify separate execution containers.
 

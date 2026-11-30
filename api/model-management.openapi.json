@@ -7,8 +7,12 @@
   },
   "servers": [
     {
-      "url": "http://v-scheduler:6005",
+      "url": "http://v-scheduler-node-backend:6005",
       "description": "Canonical container alias / 正式容器地址"
+    },
+    {
+      "url": "http://v-scheduler:6005",
+      "description": "Controller compatibility listener / 控制器兼容入口"
     },
     {
       "url": "/api/com.ictrek.v-scheduler/model-hub",
@@ -1698,8 +1702,8 @@
                 "service_id": "external-ollama",
                 "name": "External Ollama",
                 "kind": "ollama",
-                "base_url": "http://ollama:11434",
-                "gateway_url": "http://ollama:11535",
+                "base_url": "http://v-scheduler-ollama:11434",
+                "gateway_url": "http://v-scheduler-ollama:11535",
                 "role": "generate"
               }
             }

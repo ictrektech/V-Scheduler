@@ -83,11 +83,11 @@ pub(super) fn native_origin(u: &Upstream) -> Option<String> {
     let role = u.id.strip_prefix("v-scheduler/ollama-")?;
     if u.source != "v-scheduler"
         || !["qa", "embedding", "rerank"].contains(&role)
-        || u.base_url != format!("http://v-scheduler-ollama-{role}:11535/v1")
+        || !crate::node_backend::is_ollama_gateway(role, &u.base_url)
     {
         return None;
     }
-    Some(format!("http://v-scheduler-ollama-{role}:11434"))
+    Some(crate::node_backend::ollama_native(role))
 }
 async fn evict(g: &Gateway, mut resident: Resident) -> bool {
     // An uncertain unload leaves a suspect permit for the existing native
@@ -129,9 +129,7 @@ pub(super) async fn stop_idle(g: &Arc<Gateway>, role: &str, model: &str) -> Valu
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         match g
             .client
-            .post(format!(
-                "http://v-scheduler-ollama-{role}:11434/api/scheduler/confirm-stopped"
-            ))
+            .post(format!("{}/api/scheduler/confirm-stopped", crate::node_backend::ollama_native(role)))
             .timeout(Duration::from_secs(5))
             .json(&json!({"model":model,"nonce":nonce}))
             .send()

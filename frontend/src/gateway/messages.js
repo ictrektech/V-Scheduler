@@ -156,7 +156,7 @@ export const VRouterMessages = {
 "行人重识别":{"en": "Person re-identification", "zh-TW": "行人重識別"},
 "填写 PaddleOCR Serving 服务根地址。检查配置后，用 OCR API 上传图片测试。":{"en":"Enter the PaddleOCR Serving base URL. After checking the configuration, upload an image through the OCR API to test inference.","zh-TW":"填寫 PaddleOCR Serving 服務根位址。檢查設定後，用 OCR API 上傳圖片測試。"},
 "配置有效。用 OCR API 上传图片，验证后端连通和识别结果。":{"en":"Configuration is valid. Upload an image through the OCR API to verify the backend and recognition output.","zh-TW":"設定有效。用 OCR API 上傳圖片，驗證後端連通和辨識結果。"},
-"分节点 Ollama":{"en":"Remote Ollama","zh-TW":"遠端節點 Ollama"},
+"分节点后端":{"en":"Remote Node Backends","zh-TW":"分節點後端"},
 "PaddleOCR Serving（文字识别）":{"en":"PaddleOCR Serving (OCR)","zh-TW":"PaddleOCR Serving（文字辨識）"},
 "文字识别":{"en": "OCR", "zh-TW": "文字辨識"},
 "结构化决策":{"en": "Typed decisions", "zh-TW": "結構化決策"},

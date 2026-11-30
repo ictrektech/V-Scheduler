@@ -9,7 +9,7 @@ const guide = ref<HTMLElement>()
 const contents = [
   ['addresses','接入地址'], ['keys','API Key 设置与修改'], ['key-responses','模型 Key 的请求与响应'], ['deepseek','DeepSeek Flash 调用'], ['auto','Auto 自动选型'],
   ['providers','模型与上游'], ['anthropic-auth','Anthropic 上游鉴权'], ['register','模型注册 API 与自动能力识别'],
-  ['scheduling','注册调度模式与直接放行'], ['reference','完整 API 索引与错误处理'], ['nodes','节点注册与资源查询'], ['application-backends','为接入应用指定执行节点'], ['remote-ollama','分节点 Ollama'], ['lifecycle','节点、应用、预算与停止的统一流程'],
+  ['scheduling','注册调度模式与直接放行'], ['reference','完整 API 索引与错误处理'], ['nodes','节点注册与资源查询'], ['application-backends','为接入应用指定执行节点'], ['remote-ollama','分节点后端'], ['lifecycle','节点、应用、预算与停止的统一流程'],
   ['controls','计算启动与停止 API'], ['queue','推理等待队列'],
   ['residency','模型驻留与卸载'], ['diagnostics','诊断日志'],
 ]
@@ -250,16 +250,16 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p>{{t('应用以自己的服务令牌删除其 SSH 后端，管理员也可调用。默认保留副本。can_delete_weights 为 true 时，可在删除时清理该部署的 /data/weight-transfers。轮询部署详情，removed 表示完成。cleanup_failed 时沿用同一选项重试。')}}</p>
   <pre>DELETE /backend-deployments/{id}?delete_weights=true</pre>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/application-backend-deployment.md" target="_blank" rel="noopener">{{t("通用后端接入与完整字段")}}</a></p>
-  <h3 id="integration-remote-ollama" tabindex="-1">{{t('分节点 Ollama')}}</h3>
+  <h3 id="integration-remote-ollama" tabindex="-1">{{t('分节点后端')}}</h3>
   <p>{{t('在节点管理中一次部署节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量、重排三个进程，按需加载模型。controller 和 PGV 留在主节点。')}}</p>
-  <p>{{t('管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id} 后轮询 GET。downloads 用于目标节点直接下载，transfers 用于只读 NFS 或 SSH 复制。')}}</p>
+  <p>{{t('管理 API 使用 VOS 管理员 Bearer 令牌。PUT /ollama-nodes/{id}：mode=managed 部署独立后端，mode=existing 接入已有实例。提交后轮询 GET。')}}</p>
   <p>{{t('通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。')}}</p>
-  <p>{{t('完整字段、状态与响应见调度管理 API 的分节点 Ollama 分组。撤销默认保留权重。')}}</p>
+  <p>{{t('完整字段、状态与响应见调度管理 API 的分节点后端分组。撤销默认保留权重。')}}</p>
   <p>{{t('Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移调用地址、请求或认证。')}}</p>
   <p>{{t('版本 API 的 images 按实际容器返回。读取 Ollama 角色请使用 images[].components。')}}</p>
   <p>{{t('使用 POST /ollama-nodes/{id}/transfers 统一准备权重，method 为 download、nfs 或 ssh，source 为 hf、ms 或 ollama。失败后调用 POST /ollama-nodes/{id}/transfers/{job_id}/retry 续传原任务。查询节点的 nfs_available 判断共享是否可用。')}}</p>
   <p>{{t('应用调用主网关。对话用 /v1/chat/completions，向量用 /v1/embeddings，重排用 /v1/rerank。用 PUT /api/v1/models/access-key 配置模型 Key。请求用 VOS 管理员用户令牌，生成的明文 Key 只返回一次。')}}</p>
-  <pre><code>PUT /ollama-nodes/{id}
+  <pre><code>PUT /ollama-nodes/{id}?mode=managed
 POST /ollama-nodes/{id}/downloads
 {"source":"ollama","model_id":"smollm2:135m"}
 POST /ollama-nodes/{id}/runtime/qa/start

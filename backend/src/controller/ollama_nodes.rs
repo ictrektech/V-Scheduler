@@ -139,9 +139,15 @@ pub(super) async fn status(
     Ok(ok(get(&app.db, &id).await?.view()))
 }
 
+#[derive(Deserialize)]
+pub(super) struct DeployOptions {
+    mode: Option<Placement>,
+}
+
 pub(super) async fn deploy(
     State(app): State<App>,
     Path(id): Path<String>,
+    Query(options): Query<DeployOptions>,
     headers: HeaderMap,
 ) -> Api<Json<Value>> {
     manage(&app, &headers).await?;
@@ -172,18 +178,25 @@ pub(super) async fn deploy(
     let images = catalog
         .get(profile)
         .ok_or(Error(StatusCode::CONFLICT, "OLLAMA_NODE_IMAGE_UNAVAILABLE"))?;
-    let result=sqlx::query("INSERT INTO vrs_ollama_nodes(node_id,owner,name,host,profile,images,state)
-          VALUES ($1,$2,$3,$4,$5,$6,'pending')
+    let requested = options.mode.map(Placement::as_str);
+    let result=sqlx::query("INSERT INTO vrs_ollama_nodes(node_id,owner,name,host,profile,images,state,placement)
+          VALUES ($1,$2,$3,$4,$5,$6,'pending',coalesce($7,'managed'))
           ON CONFLICT(node_id) DO UPDATE SET state='pending',name=excluded.name,delete_weights=false,last_error=NULL,updated_at=now(),
             images=CASE WHEN vrs_ollama_nodes.state='removed' THEN excluded.images ELSE vrs_ollama_nodes.images END,
-            placement=CASE WHEN vrs_ollama_nodes.state='removed' THEN NULL ELSE vrs_ollama_nodes.placement END
+            placement=CASE WHEN vrs_ollama_nodes.state='removed' THEN excluded.placement
+                ELSE coalesce(vrs_ollama_nodes.placement,excluded.placement) END
           WHERE (vrs_ollama_nodes.state IN ('failed','removed')
                 OR (vrs_ollama_nodes.state='ready' AND vrs_ollama_nodes.last_error IS NOT NULL))
                 AND vrs_ollama_nodes.profile=excluded.profile
-                AND vrs_ollama_nodes.host=excluded.host")
+                AND vrs_ollama_nodes.host=excluded.host
+                AND ($7 IS NULL OR vrs_ollama_nodes.state='removed'
+                     OR vrs_ollama_nodes.placement IS NULL OR vrs_ollama_nodes.placement=$7)")
         .bind(&id).bind(Uuid::new_v4().simple().to_string()).bind(node["name"].as_str().unwrap_or(&id))
-        .bind(host).bind(profile).bind(json!(images)).execute(&app.db).await.map_err(unavailable)?;
+        .bind(host).bind(profile).bind(json!(images)).bind(requested).execute(&app.db).await.map_err(unavailable)?;
     let row = get(&app.db, &id).await?;
+    if requested.is_some_and(|mode| row.placement.as_deref().is_some_and(|current| current != mode)) {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_MODE_CONFLICT"));
+    }
     if result.rows_affected() == 0 && !matches!(row.state.as_str(), "ready" | "pending") {
         return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_BUSY"));
     }
@@ -335,10 +348,7 @@ async fn step(db: PgPool, row: Node) {
             Some("OLLAMA_NODE_UNAVAILABLE".into()),
         ),
     };
-    let placement = placement.map(|p| match p {
-        Placement::Managed => "managed",
-        Placement::Existing => "existing",
-    });
+    let placement = placement.map(Placement::as_str);
     let receipt=sqlx::query("UPDATE vrs_ollama_nodes SET state=$3,placement=coalesce($4,placement),nfs=$5,last_error=$6,updated_at=now()
                              WHERE node_id=$1 AND state=$2")
         .bind(&row.node_id).bind(&row.state).bind(state).bind(placement).bind(nfs).bind(&error).execute(&db).await;
@@ -463,7 +473,16 @@ pub(super) async fn management(
     if !status.is_success() {
         return Err(Error(status, "OLLAMA_NODE_MODEL_OPERATION_FAILED"));
     }
-    let data: Value = response.json().await.map_err(|_| unavailable_node())?;
+    let mut data: Value = response.json().await.map_err(|_| unavailable_node())?;
+    if path == "runtime" {
+        if let Some(runtimes) = data["runtimes"].as_array_mut() {
+            for runtime in runtimes {
+                if let Some(role) = runtime["id"].as_str() {
+                    runtime["gateway_reachable"] = json!(crate::router::remote_ollama_reachable(&id, role));
+                }
+            }
+        }
+    }
     if path.starts_with("runtime/") {
         crate::router::refresh_remote_ollama().await;
     }

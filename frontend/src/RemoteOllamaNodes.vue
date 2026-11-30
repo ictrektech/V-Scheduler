@@ -11,13 +11,20 @@ type Group = {
 }
 type Model = { model_id: string; source: 'hf' | 'ms' | 'ollama'; status: string; weight_transport?: 'ssh' | 'nfs' }
 type Job = { id?: string; task_id?: string; model_id: string; state?: string; phase?: string; method?: string; bytes_total?: number; bytes_received?: number; progress?: number; error?: string; error_msg?: string }
-type Runtime = { id: string; models?: { name?: string; model?: string; running?: boolean }[]; running_models?: { name?: string; model?: string }[]; error?: string }
+type Runtime = { id: string; gateway_reachable?: boolean; models?: { name?: string; model?: string; running?: boolean }[]; running_models?: { name?: string; model?: string }[]; error?: string }
 const props=defineProps<{ request: (path: string, body?: unknown, method?: string) => Promise<any>; t: (text: string)=>string }>()
 const emit=defineEmits<{ models: []; api: [] }>()
 const targets=ref<Target[]>([])
 const groups=ref<Group[]>([])
 const weightModels=ref<Model[]>([])
-const jobs=ref<Job[]>([])
+const localJobs=ref<Job[]>([])
+const remoteJobs=ref<Job[]>([])
+const detailErrors=ref<string[]>([])
+const downloadKey=(id:string)=>id.startsWith('ollama://')&&!id.split('/').at(-1)?.includes(':')?id+':latest':id
+const jobs=computed(()=>{
+  const managed=new Set(localJobs.value.filter(job=>job.method==='download').map(job=>downloadKey(job.model_id)))
+  return [...localJobs.value,...remoteJobs.value.filter(job=>!managed.has(downloadKey(job.model_id)))]
+})
 const runtimes=ref<Runtime[]>([])
 const target=ref('')
 const chosen=ref('')
@@ -27,6 +34,7 @@ const modelID=ref('')
 const role=ref('qa')
 const busy=ref(false)
 const loaded=ref(false)
+const detailsLoaded=ref(false)
 const message=ref('')
 const failure=ref('')
 const removal=ref<HTMLDialogElement>()
@@ -47,7 +55,8 @@ const stateText:Record<string,string>={pending:'准备中',ready:'就绪',failed
 const label=(value?:string)=>props.t(stateText[value||'']||value||'')
 const errorText=(error:unknown)=>{
   if(isSessionError(error))return ''
-  return props.t(error instanceof Error?error.message:String(error))
+  const code=(error as {code?:string} | null)?.code
+  return props.t(code==='OLLAMA_NODE_MODE_CONFLICT'?'请先撤销当前部署，再切换部署方式。':code==='OLLAMA_NODE_MODEL_OPERATION_FAILED'?'节点未能完成模型操作，请查看该节点的权重或运行状态后重试。':error instanceof Error?error.message:String(error))
 }
 async function refresh(showErrors=false) {
   const revision=++requestRevision
@@ -58,23 +67,29 @@ async function refresh(showErrors=false) {
     if(revision!==requestRevision)return
     if(inventory)targets.value=(inventory.items||[]).filter((item:Target)=>profiles.includes(item.profile||''))
     groups.value=data.items||[]
-    if(!groups.value.some(item=>item.node_id===chosen.value))chosen.value=groups.value[0]?.node_id||''
+    if(!groups.value.some(item=>item.node_id===chosen.value))chosen.value=''
     if(!target.value && targets.value.length)target.value=targets.value[0].id
     loaded.value=true
-    if(!ready.value){weightModels.value=[];jobs.value=[];runtimes.value=[];return}
+    if(!ready.value){return}
     const scope=chosen.value
     const path=base(scope)
-    const [weights,downloads,transfers,runtime]=await Promise.all([
+    const [weights,downloads,transfers,runtime]=await Promise.allSettled([
       props.request(path+'/models?status=all'),props.request(path+'/downloads'),
       props.request(path+'/transfers'),props.request(path+'/runtime'),
     ])
     if(revision!==requestRevision||scope!==chosen.value)return
-    weightModels.value=weights
-    const tracked: Job[] = transfers.items || []
-    const downloadKey = (id: string) => id.startsWith('ollama://') && !id.split('/').at(-1)?.includes(':') ? id + ':latest' : id
-    const managed = new Set(tracked.filter(job => job.method === 'download').map(job => downloadKey(job.model_id)))
-    jobs.value=[...tracked,...downloads.filter((job: Job) => !managed.has(downloadKey(job.model_id)))]
-    runtimes.value=runtime.runtimes||[]
+    if(weights.status==='fulfilled')weightModels.value=weights.value
+    if(downloads.status==='fulfilled')remoteJobs.value=downloads.value
+    if(transfers.status==='fulfilled')localJobs.value=transfers.value.items||[]
+    if(runtime.status==='fulfilled')runtimes.value=runtime.value.runtimes||[]
+    const sections: [PromiseSettledResult<unknown>, string][] = [
+      [weights,'节点权重暂时无法读取。'],
+      [downloads,'节点下载任务暂时无法读取。'],
+      [transfers,'权重传输任务暂时无法读取。'],
+      [runtime,'节点推理运行状态暂时无法读取。'],
+    ]
+    detailErrors.value=sections.filter(([result])=>result.status==='rejected'&&!isSessionError(result.reason)).map(([,text])=>text)
+    detailsLoaded.value=true
   }catch(error){if(showErrors&&revision===requestRevision)failure.value=errorText(error)}
   finally{if(revision===requestRevision)refreshing=false}
 }
@@ -85,10 +100,9 @@ async function action(work:()=>Promise<void>, finished:string) {
   catch(error){failure.value=errorText(error)}
   finally{busy.value=false}
 }
-function deploy(){
-  const id=target.value
+function deploy(mode: NonNullable<Group['placement']>, id=target.value){
   if(!id)return
-  void action(async()=>{await props.request(base(id),{},'PUT');chosen.value=id},'部署已提交')
+  void action(async()=>{await props.request(base(id)+'?mode='+mode,{},'PUT');chosen.value=id},'部署已提交')
 }
 function displayRemove(){
   removeWeights.value=false
@@ -138,7 +152,19 @@ function progress(job:Job){
   return '—'
 }
 function reload(){loaded.value=false;void refresh(true)}
-watch(chosen,()=>{transport.value='download';weightModels.value=[];jobs.value=[];runtimes.value=[];void refresh(true)})
+watch(chosen, () => {
+  transport.value = 'download'
+  source.value = 'ollama'
+  modelID.value = ''
+  role.value = 'qa'
+  weightModels.value = []
+  localJobs.value = []
+  remoteJobs.value = []
+  detailErrors.value = []
+  runtimes.value = []
+  detailsLoaded.value = false
+  void refresh(true)
+})
 onMounted(()=>{void refresh(true);poll=setInterval(()=>{if(!busy.value&&!refreshing)void refresh()},6500)})
 onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
 </script>
@@ -146,28 +172,36 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
 <template>
  <section class="panel ollama-nodes">
   <div class="toolbar">
-   <h2>{{t('分节点 Ollama')}}</h2>
+   <h2>{{t('分节点后端')}}</h2>
    <button class="quiet" type="button" @click="reload">{{t('刷新')}}</button>
    <button class="quiet" type="button" @click="emit('api')">{{t('接入 API')}}</button>
   </div>
-  <form class="controls" @submit.prevent="deploy">
+  <form class="controls" @submit.prevent="deploy('managed')">
    <label>{{t('目标节点')}}<select v-model="target" required><option v-for="item in targets" :key="item.id" :value="item.id">{{item.name}} · {{item.profile}}</option></select></label>
-   <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)">{{t('部署或接入节点后端')}}</button>
+   <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)">{{t('部署独立后端')}}</button>
+   <button type="button" class="quiet" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)" @click="deploy('existing')">{{t('接入已有实例')}}</button>
   </form>
-  <p class="notes">{{t('部署启动节点后端和 Ollama 两个容器。准备权重后，可在对话、向量或重排角色上启动模型。')}}</p>
+  <p class="notes">{{t('独立部署只需目标节点具备 Docker，会使用独立端口和权重卷。接入已有实例会使用该实例的权重。')}}</p>
   <p v-if="message" role="status">{{message}}</p>
   <p v-if="failure" class="failure" role="alert">{{failure}}</p>
-  <div v-if="groups.length" class="node-switch">
-   <button v-for="item in groups" :key="item.node_id" class="quiet" :aria-pressed="chosen===item.node_id" @click="chosen=item.node_id">{{item.name}} · {{label(item.state)}}</button>
-  </div>
-  <p v-else-if="loaded" class="empty">{{t('尚无分节点 Ollama 部署。')}}</p>
-  <template v-if="group">
-   <div class="toolbar node-heading">
-    <h3>{{group.name}} · {{group.profile}}</h3>
-    <span>{{group.placement ? t(existing?'接入已有 V-Scheduler':'由本机部署') : label(group.state)}}</span>
-    <button v-if="canDeploy(group)" class="quiet" :disabled="busy" @click="target=group.node_id;deploy()">{{t('重试部署')}}</button>
-    <button class="quiet" :disabled="busy||['pending','removing'].includes(group.state)" @click="displayRemove">{{t('撤销部署')}}</button>
-   </div>
+  <div v-if="groups.length" class="node-list">
+   <article v-for="item in groups" :key="item.node_id" class="node-card">
+    <button class="node-toggle" type="button" :aria-expanded="chosen===item.node_id"
+      :aria-controls="'node-backend-'+item.node_id" :disabled="busy"
+      @click="chosen=chosen===item.node_id?'':item.node_id">
+     <span class="node-name"><strong>{{item.name}}</strong><small>{{item.profile}}</small></span>
+     <span class="node-status">
+      <span>{{label(item.state)}}</span>
+      <small v-if="item.placement">{{t(item.placement==='existing'?'接入已有 V-Scheduler':'由本机部署')}}</small>
+     </span>
+     <span class="node-chevron" aria-hidden="true">›</span>
+    </button>
+    <div v-if="chosen===item.node_id && group" :id="'node-backend-'+item.node_id" class="node-details">
+     <div class="toolbar node-heading">
+      <p v-if="existing" class="notes">{{t('权重和下载任务来自该节点已有的 Model Hub。')}}</p>
+      <button v-if="canDeploy(group)" class="quiet" :disabled="busy" @click="deploy(group.placement||'managed',group.node_id)">{{t('重试部署')}}</button>
+      <button class="quiet" :disabled="busy||['pending','removing'].includes(group.state)" @click="displayRemove">{{t('撤销部署')}}</button>
+     </div>
    <p v-if="group.last_error" role="status">{{t(group.last_error)}}</p>
    <template v-if="ready">
     <h3>{{t('准备模型权重')}}</h3>
@@ -177,10 +211,16 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
      <label>{{t('模型 ID')}}<input v-model="modelID" required :placeholder="source==='ollama'?'name:tag':'org/repo'"></label>
      <button :disabled="busy||!modelID.trim()">{{t('准备权重')}}</button>
     </form>
-    <table v-if="jobs.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('进度')}}</th><th>{{t('操作')}}</th></tr></thead>
+    <p v-if="!detailsLoaded && !failure" class="notes" role="status">{{t('正在读取节点后端信息…')}}</p>
+    <p v-for="error in detailErrors" :key="error" class="notes" role="status">{{t(error)}}</p>
+    <details v-if="jobs.length" class="node-section">
+     <summary>{{t('权重准备任务')}} <small>{{jobs.length}}</small></summary>
+     <table class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('进度')}}</th><th>{{t('操作')}}</th></tr></thead>
      <tbody><tr v-for="job in jobs" :key="job.id||job.task_id"><td>{{job.model_id}}</td><td>{{label(job.phase||job.state)}}<small v-if="job.error||job.error_msg">{{t(job.error||job.error_msg||'')}}</small></td><td>{{progress(job)}}</td><td><button v-if="job.state==='failed'||job.phase==='FAILED'" class="quiet" :disabled="busy" @click="retryPreparation(job)">{{t('续传权重')}}</button></td></tr></tbody>
-    </table>
-    <h3>{{t('节点权重')}}</h3>
+     </table>
+    </details>
+    <details v-if="detailsLoaded" class="node-section">
+     <summary>{{t('节点权重')}} <small>{{weightModels.length}}</small></summary>
     <label>{{t('启动目标')}}<select v-model="role"><option v-for="item in group.roles" :key="item.role" :value="item.role">{{t(roleNames[item.role])}}</option></select></label>
     <table v-if="weightModels.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
      <tbody><tr v-for="model in weightModels" :key="model.model_id"><td>{{model.model_id}}</td><td>{{label(model.status.toUpperCase())}}</td><td class="row-actions">
@@ -189,19 +229,27 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
       <button class="quiet" :disabled="busy||model.status==='pulling'" @click="deleteModel(model)">{{t('删除权重')}}</button>
      </td></tr></tbody>
     </table>
-    <p v-else class="empty">{{t('该节点尚无模型权重。')}}</p>
-    <div class="toolbar node-heading"><h3>{{t('运行中的模型')}}</h3><button class="quiet" @click="emit('models')">{{t('查看模型与上游及访问 Key')}}</button></div>
+    <p v-else-if="!detailErrors.includes('节点权重暂时无法读取。')" class="empty">{{t('该节点尚无模型权重。')}}</p>
+    </details>
+    <details v-if="detailsLoaded" class="node-section">
+     <summary>{{t('运行中的模型')}} <small>{{runtimes.reduce((count,row)=>count+(row.running_models?.length||0),0)}}</small></summary>
+     <div class="toolbar"><button class="quiet" @click="emit('models')">{{t('查看模型与上游及访问 Key')}}</button></div>
     <article v-for="item in group.roles" :key="item.role" class="runtime">
      <strong>Ollama · {{t(roleNames[item.role])}}</strong><small v-if="item.port">{{t('节点固定端口')}} {{item.port}}</small>
      <code>{{item.endpoint}}</code>
+     <p v-if="runtimes.find(row=>row.id===item.role)?.gateway_reachable===false" class="notes">{{t('主网关暂不可达。若持续出现，请检查该角色端口的 SSH 转发。')}}</p>
      <p v-if="runtimes.find(row=>row.id===item.role)?.error">{{runtimes.find(row=>row.id===item.role)?.error}}</p>
      <ul><li v-for="model in runtimes.find(row=>row.id===item.role)?.running_models||[]" :key="model.model||model.name">
       <code>{{item.model_prefix}}/{{model.model||model.name}}</code>
       <button class="quiet" :disabled="busy" @click="modelAction(item.role,model.model||model.name||'','stop')">{{t('停止模型')}}</button>
      </li></ul>
     </article>
+    </details>
    </template>
-  </template>
+    </div>
+   </article>
+  </div>
+  <p v-else-if="loaded" class="empty">{{t('尚无分节点后端部署。')}}</p>
   <dialog ref="removal">
    <h3>{{t('撤销部署')}}</h3>
    <p>{{t(existing?'撤销主节点的管理接入，保留节点上已有的 V-Scheduler。':'停止并移除本次部署的服务容器。')}}</p>
@@ -213,7 +261,7 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
 
 <style scoped>
 .ollama-nodes {display:grid;gap:1rem}
-.toolbar,.controls,.node-switch,.row-actions {display:flex;align-items:end;flex-wrap:wrap;gap:.65rem}
+.toolbar,.controls,.row-actions {display:flex;align-items:end;flex-wrap:wrap;gap:.65rem}
 .toolbar h2,.toolbar h3 {margin:0;margin-inline-end:auto}
 label {display:grid;gap:.35rem}
 .controls input,.controls select {max-width:100%;min-width:10rem}
@@ -221,7 +269,20 @@ label {display:grid;gap:.35rem}
 small {display:block}
 .failure {color:#a0232a}
 .node-heading {margin-top:.5rem}
-.node-switch [aria-pressed="true"] {font-weight:700}
+.node-list {display:grid;gap:.65rem}
+.node-card {border:1px solid #d5dfec;border-radius:.6rem;overflow:hidden}
+.node-toggle {display:flex;align-items:center;gap:1rem;width:100%;padding:.8rem 1rem;border:0;border-radius:0;background:#f6f8fb;color:inherit;text-align:start}
+.node-toggle:hover,.node-toggle[aria-expanded="true"] {background:#eaf0f7}
+.node-name {flex:1;min-width:0;overflow-wrap:anywhere}
+.node-status {text-align:end}
+.node-chevron {font-size:1.35rem;line-height:1}
+.node-toggle[aria-expanded="true"] .node-chevron {transform:rotate(90deg)}
+.node-details {padding:0 1rem 1rem}
+.node-details .node-heading {justify-content:end}
+.node-details .notes {margin-inline-end:auto}
+.node-section {margin-top:.75rem;border-top:1px solid #d5dfec}
+.node-section summary {cursor:pointer;padding:.7rem 0;font-weight:600}
+.node-section summary small {display:inline;margin-inline-start:.4rem;font-weight:400}
 .runtime {display:grid;gap:.3rem;padding:.75rem;border:1px solid #d5dfec;border-radius:.5rem}
 .runtime li {margin:.25rem 0}
 .runtime li button {margin-inline-start:.75rem}

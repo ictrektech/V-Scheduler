@@ -160,7 +160,7 @@ async fn prepare(g: &Gateway, role: &str, generation: u64, model: &str) -> anyho
         g.residency.seconds() > 0,
         "enable model idle retention before preloading"
     );
-    let origin = format!("http://v-scheduler-ollama-{role}:11434");
+    let origin = crate::node_backend::ollama_native(role);
     let tags = format!("{origin}/api/tags");
     let wait = async {
         loop {

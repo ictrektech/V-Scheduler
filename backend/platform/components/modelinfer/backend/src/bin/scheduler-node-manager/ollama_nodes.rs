@@ -174,7 +174,7 @@ fn parse_destinations(output: &str) -> Option<(Placement, Destinations)> {
         let [role, ip, port] = line.split_whitespace().collect::<Vec<_>>()[..] else {
             return None;
         };
-        if !MANAGEMENT_ROLES.contains(&role) {
+        if ip != "127.0.0.1" || !MANAGEMENT_ROLES.contains(&role) {
             return None;
         }
         if endpoints
@@ -644,6 +644,38 @@ fn allowed(role: &str, method: &Method, path: &str) -> bool {
     }
 }
 
+const HUB_REPLY_LIMIT: usize = 8 << 20;
+
+// The destination comes from the node inspection allowlist. OpenSSH forwarding
+// may be disabled independently of the existing SSH command channel.
+fn hub_request_command(
+    destination: SocketAddrV4,
+    parts: &axum::http::request::Parts,
+    path: &str,
+    has_body: bool,
+) -> Option<String> {
+    use modelinfer::deploy::script::sh_quote;
+    let mut url = format!("http://{destination}/{path}");
+    if let Some(query) = parts.uri.query() {
+        url.push('?');
+        url.push_str(query);
+    }
+    let data = if has_body {
+        let kind = parts.headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+        if !matches!(kind, "application/json" | "application/octet-stream") {
+            return None;
+        }
+        format!("--header 'Content-Type: {kind}' --data-binary @- ")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "curl --silent --globoff --noproxy '*' --max-time 600 --max-filesize {HUB_REPLY_LIMIT} \
+         --request {} {data}--write-out '\\n%{{http_code}}' {}",
+        parts.method, sh_quote(&url)
+    ))
+}
+
 pub async fn proxy(
     State(app): App,
     Path((id, owner, role, path)): Path<(String, String, String, String)>,
@@ -676,12 +708,33 @@ pub async fn proxy(
     let Ok(body) = to_bytes(body, 32 << 20).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
+    if role == "hub" {
+        let Some(command) = hub_request_command(destination, &parts, &path, !body.is_empty()) else {
+            return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+        };
+        let Ok(output) = app.ssh.run_with_input(
+            &nodes::ssh_target_of(&node), &command, body.to_vec(), Duration::from_secs(605),
+        ).await else { return unavailable(); };
+        let Some((payload, status)) = output.stdout.rsplit_once('\n') else {
+            return unavailable();
+        };
+        let Some(status) = status.parse::<u16>().ok()
+            .filter(|status| (200..=599).contains(status))
+            .and_then(|status| StatusCode::from_u16(status).ok()) else {
+            return unavailable();
+        };
+        if !output.success() || payload.len() > HUB_REPLY_LIMIT {
+            return unavailable();
+        }
+        return (status, [(header::CONTENT_TYPE, "application/json")], payload.to_owned()).into_response();
+    }
+    let tunnel_unavailable = || (StatusCode::SERVICE_UNAVAILABLE, "OLLAMA_NODE_INFERENCE_TUNNEL_UNAVAILABLE").into_response();
     let Ok(local) = app
         .ssh
         .tcp_relay(nodes::ssh_target_of(&node), destination)
         .await
     else {
-        return unavailable();
+        return tunnel_unavailable();
     };
     let client = CLIENT.get_or_init(|| {
         reqwest::Client::builder()
@@ -706,7 +759,7 @@ pub async fn proxy(
         upstream = upstream.header(header::CONTENT_TYPE, value);
     }
     let Ok(response) = upstream.send().await else {
-        return unavailable();
+        return tunnel_unavailable();
     };
     let status = response.status();
     let content = response.headers().get(header::CONTENT_TYPE).cloned();
@@ -731,6 +784,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hub_exec_keeps_the_destination_and_content_type_fixed() {
+        let destination = "127.0.0.1:36005".parse().unwrap();
+        let (parts, _) = axum::http::Request::builder()
+            .method(Method::GET)
+            .uri("/api/v1/models?status=all")
+            .body(Body::empty()).unwrap().into_parts();
+        let command = hub_request_command(destination, &parts, "api/v1/models", false).unwrap();
+        assert!(command.contains("--request GET"));
+        assert!(command.contains("'http://127.0.0.1:36005/api/v1/models?status=all'"));
+        assert!(!command.contains("--data-binary"));
+        let (mut parts, _) = axum::http::Request::builder()
+            .method(Method::PUT)
+            .uri("/api/v1/node-weights/transfers/file/0?offset=18")
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::empty()).unwrap().into_parts();
+        let command = hub_request_command(destination, &parts, "api/v1/node-weights/transfers/file/0", true).unwrap();
+        assert!(command.contains("--data-binary @-"));
+        assert!(command.contains("?offset=18'"));
+        parts.headers.insert(header::CONTENT_TYPE, "text/html".parse().unwrap());
+        assert!(hub_request_command(destination, &parts, "api/v1/models", true).is_none());
+    }
+
+    #[test]
     fn local_weights_keep_all_three_model_sources_in_read_only_subdirectories() {
         let volume = LocalExport::Volume("verified-volume".into());
         assert!(volume.mount_args().contains("volume-subpath=export,volume-nocopy,readonly"));
@@ -741,6 +817,18 @@ mod tests {
             "bind /srv/modelhub/export /modelhub-shared/export false",
             "bind /srv/modelhub/ollama/models /modelhub-shared/ollama/models false",
         ]);
+    }
+
+    #[test]
+    fn independent_deployment_probes_only_the_managed_bundle() {
+        let owner = "a".repeat(32);
+        let managed = inspect_script("amd-cpu", &owner, Some(Placement::Managed));
+        assert!(!managed.contains("vos-app-com-ictrek-v-scheduler-"));
+        assert!(managed.contains(PREFIX));
+        assert!(managed.contains("ownership_conflict"));
+        assert!(managed.contains("hub 127.0.0.1 43005"));
+        let existing = inspect_script("amd-cpu", &owner, Some(Placement::Existing));
+        assert!(existing.contains("vos-app-com-ictrek-v-scheduler-"));
     }
 
     #[test]

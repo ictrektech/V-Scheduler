@@ -23,7 +23,7 @@ pub(crate) async fn prepare_model_change(model: &str) -> anyhow::Result<()> {
         let upstream = Upstream {
             id: format!("v-scheduler/ollama-{role}"),
             source: "v-scheduler".into(),
-            base_url: format!("http://v-scheduler-ollama-{role}:11535/v1"),
+            base_url: format!("{}/v1", crate::node_backend::ollama_gateway(role)),
             ..Default::default()
         };
         let key = format!("{}/{model}", upstream.id);
@@ -53,9 +53,7 @@ pub(crate) async fn prepare_model_change(model: &str) -> anyhow::Result<()> {
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let response = g
             .client
-            .post(format!(
-                "http://v-scheduler-ollama-{role}:11434/api/scheduler/confirm-stopped"
-            ))
+            .post(format!("{}/api/scheduler/confirm-stopped", crate::node_backend::ollama_native(role)))
             .timeout(Duration::from_secs(5))
             .json(&json!({"model":model,"nonce":nonce}))
             .send()

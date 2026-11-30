@@ -1,8 +1,8 @@
-# 分节点 Ollama / Remote Ollama
+# 分节点后端 / Remote Node Backends
 
 ## 部署和调用
 
-1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记具备 Docker 的节点，指定已支持的固定硬件 Profile。打开「节点管理 → 分节点 Ollama」，选择目标，点击「部署或接入节点后端」。新部署从已安装软件包的发布清单选择目标架构镜像，并启动节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量和重排。全部以空闲状态启动。节点上已运行同 Profile 的 VOS V-Scheduler 时使用现有服务。
+1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记有 Docker 的节点，并指定硬件 Profile。在「节点管理 → 分节点后端」选择节点，点击「部署独立后端」或「接入已有实例」。独立部署创建权重管理和 Ollama 两个容器，使用专用 Docker 卷和端口，目标只需 SSH 和 Docker。接入已有实例使用该实例的 Model Hub 和 Ollama。每个节点默认折叠，展开后可查看和操作权重及运行状态。
 2. 在分节点的「准备模型权重」选择来源 `ollama`、`hf` 或 `ms`。目标节点直接下载支持 Ollama 模型名或 HF/MS 的 `org/repo`。只读 NFS 从已挂载的主 Model Hub 读取，SSH 从主节点的 Model Hub 复制并验证 SHA-256。NFS 共享未就绪时可选择 SSH 或在目标节点下载。已有 VOS 实例使用其自己的 Model Hub。
 3. 等待任务完成。对 Ollama 权重选择对话、向量或重排并启动模型。HF/MS 文件可由目标节点上的兼容推理服务使用。Ollama 启动需要已导入的 Ollama 模型名。按模型实际能力选择服务。
 4. 在「模型与上游」按目标节点名称找到模型。复制「调用方式」的地址与完整模型 ID。使用管理员签发的模型访问 Key 或有权限的 VOS 用户令牌。在需要调度策略时为该上游设置资源预算和绑定，管理员也可以明确对单个模型直接放行。
@@ -14,7 +14,7 @@
 
 ## Deploy and invoke
 
-1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Select it under **Node Management → Remote Ollama** and select **Deploy or attach node backend**. Provisioning uses published images for the target Profile and starts chat, embedding, rerank and weight-management services without warming models. A running VOS V-Scheduler on the same Profile can be attached.
+1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Under **Remote Node Backends**, select **Deploy standalone backend** or **Attach existing instance**. Standalone deployment creates the Model Hub and Ollama containers with dedicated ports and a Docker volume. The target needs SSH and Docker. Attaching uses that instance’s Model Hub and Ollama. Expand a node to manage its weights and runtime.
 2. Select `ollama`, `hf` or `ms` in **Prepare model weights**. Use an Ollama model name or a Hugging Face or ModelScope `org/repo`. Direct downloads run on the target node. Read-only NFS reads verified files from the primary Model Hub share. SSH copies selected files from the primary hub and verifies SHA-256. If the share is unavailable, choose SSH or direct download. An attached VOS instance uses its existing Model Hub.
 3. After preparation, start a compatible Ollama model on chat, embedding or rerank. HF/MS files are available to compatible runtimes on the target. Ollama expects an imported Ollama model name.
 4. Under **Models & upstreams**, find the target by name and open its invocation examples. Use the qualified model ID and a scoped model access key or an authorized VOS user token. Configure a resource budget and binding when required. An administrator may explicitly allow direct routing for a model.
@@ -38,16 +38,20 @@ Deploy, inspect and removal scripts use `/bin/sh` over managed SSH stdin. Nodes 
 
 Existing clients can keep their Model Hub and gateway URLs. New container clients can use `http://v-scheduler-node-backend:6005`. See [Model Hub API compatibility and migration](model-management.md).
 
+权重管理使用 SSH 上已授权的固定操作，推理入口仍要求目标允许转发到对应的 Ollama 回环端口。可读取权重时，推理仍可能不可达。需调用分节点推理时，在目标 SSH 策略中开放该实例的对应推理端口，再从主网关验证。
+
+Weight management uses fixed operations over the authorized SSH connection. Inference requires SSH forwarding to the matching Ollama loopback ports. If weights are readable but inference is unavailable, check the target’s forwarding policy for those ports and verify through the primary gateway.
+
 ## 管理接口 / Management API
 
-Use the VOS same-origin base `/api/com.ictrek.v-scheduler/scheduler/api/v1` or `http://v-scheduler:38120/api/v1` from an application container. Send a VOS administrator Bearer token. JSON mutations use `Content-Type: application/json`. In the app open **API Documentation → Scheduling Management API → Remote Ollama** for types, responses and errors.
+Use the VOS same-origin base `/api/com.ictrek.v-scheduler/scheduler/api/v1` or `http://v-scheduler:38120/api/v1` from an application container. Send a VOS administrator Bearer token. JSON mutations use `Content-Type: application/json`. In the app open **API Documentation → Scheduling Management API → Remote Node Backends** for types, responses and errors.
 
-以下路径以调度管理 API 为基址，使用 VOS 管理员 Bearer 令牌。成功响应为 `code=OK` 和 `data`。应用内「API 文档 → 调度管理 API → 分节点 Ollama」列出字段、响应和错误。
+以下路径以调度管理 API 为基址，使用 VOS 管理员 Bearer 令牌。成功响应为 `code=OK` 和 `data`。应用内「API 文档 → 调度管理 API → 分节点后端」列出字段、响应和错误。
 
 | HTTP | Path | Data / 用法 |
 | --- | --- | --- |
 | GET | `/ollama-nodes` | Up to 200 groups in `data.items` / 最多 200 条部署 |
-| PUT, GET, DELETE | `/ollama-nodes/{id}` | Deploy or retry, inspect, or remove by registered SSH node ID. DELETE accepts optional `delete_weights` boolean / 按节点 ID 部署、重试、查看和撤销，默认保留权重 |
+| PUT, GET, DELETE | `/ollama-nodes/{id}` | PUT accepts optional `mode=managed|existing`. An omitted mode defaults to standalone on first deployment and keeps the current mode on retry. Switching an existing deployment requires removal first (409 `OLLAMA_NODE_MODE_CONFLICT`). DELETE accepts optional `delete_weights` (default false) / 首次部署默认独立，重试沿用已有方式。切换须先撤销。默认保留权重 |
 | GET, DELETE | `/ollama-nodes/{id}/models` | GET accepts `status` (`ready` by default, `all`, `pulling`, `failed`, `deleting`). DELETE requires `model_id` / 列出或按 ID 删除权重 |
 | GET | `/ollama-nodes/{id}/models/files?model_id=…` | List HF/MS files / 列出节点仓库文件 |
 | POST | `/ollama-nodes/{id}/models/update?model_id=…` | Update a direct-download model / 从目标节点更新直接下载的模型 |
@@ -56,7 +60,7 @@ Use the VOS same-origin base `/api/com.ictrek.v-scheduler/scheduler/api/v1` or `
 | GET | `/ollama-nodes/{id}/downloads/{task_id}` | Inspect a native Model Hub download / 查看下载阶段 |
 | GET, POST | `/ollama-nodes/{id}/transfers` | Inspect or submit `method` (`download`, `nfs` or `ssh`), `source` (`hf`, `ms`, `ollama`), and `model_id` / 查询或提交权重传输 |
 | POST | `/ollama-nodes/{id}/transfers/{job_id}/retry` | Retry the same failed preparation / 续传同一失败任务 |
-| GET | `/ollama-nodes/{id}/runtime` | `data.runtimes` contains actual running models / 查看三个 Ollama 的实际运行模型 |
+| GET | `/ollama-nodes/{id}/runtime` | `data.runtimes` contains runtime state and `gateway_reachable` for each role. False includes pending discovery / 查看各角色运行模型与主网关连通状态，探测未完成也为 false |
 | POST | `/ollama-nodes/{id}/runtime/{role}/{action}` | `qa`, `embedding`, `rerank` and `start` or `stop`. Body contains `model`. When starting, optional `keep_alive` controls residency. Check `confirmed` / 指定角色和模型启停，检查确认回执 |
 
 Deployments report `pending`, `ready`, `failed`, `removing`, `removed` or `remove_failed`. The list hides removed deployments. The new worker uses `placement=managed`. Attached instances use `placement=existing`. `placement=null` means placement is still unresolved. Check `last_error` when a deployment fails or a previously ready node becomes unreachable.
@@ -90,9 +94,9 @@ curl -fsS "$BASE/v1/chat/completions" \
 
 ### 统一准备和续传 / Unified preparation and resume
 
-管理员在「分节点 Ollama → 准备模型权重」选择来源 `hf`、`ms` 或 `ollama`，填写模型 ID，并选择目标下载、NFS 或 SSH。通过 `POST /ollama-nodes/{id}/transfers` 提交 `{"source":"hf","model_id":"org/repo","method":"download"}`。选 SSH 或 NFS 时分别传 `ssh` 或 `nfs`。所有方式从同一任务列表返回 `queued`、`running`、`succeeded` 或 `failed`。相同活动请求返回原任务，同一节点上其他权重准备返回 `409 OLLAMA_NODE_TRANSFER_BUSY`。失败后点击「续传权重」，或空请求体调用 `POST /ollama-nodes/{id}/transfers/{job_id}/retry`，使用 32 位小写十六进制任务 ID。运行中的任务可安全重试请求，成功的任务返回 `409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED`。认证、节点权限和旧的 `/downloads` API 保持兼容。
+管理员在「分节点后端 → 准备模型权重」选择来源 `hf`、`ms` 或 `ollama`，填写模型 ID，并选择目标下载、NFS 或 SSH。通过 `POST /ollama-nodes/{id}/transfers` 提交 `{"source":"hf","model_id":"org/repo","method":"download"}`。选 SSH 或 NFS 时分别传 `ssh` 或 `nfs`。所有方式从同一任务列表返回 `queued`、`running`、`succeeded` 或 `failed`。相同活动请求返回原任务，同一节点上其他权重准备返回 `409 OLLAMA_NODE_TRANSFER_BUSY`。失败后点击「续传权重」，或空请求体调用 `POST /ollama-nodes/{id}/transfers/{job_id}/retry`，使用 32 位小写十六进制任务 ID。运行中的任务可安全重试请求，成功的任务返回 `409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED`。认证、节点权限和旧的 `/downloads` API 保持兼容。
 
-Administrators use **Remote Ollama → Prepare model weights** and choose `hf`, `ms` or `ollama`, a model ID, and the download, NFS, or SSH method. POST `{"source":"hf","model_id":"org/repo","method":"download"}` to `/ollama-nodes/{id}/transfers`. Use `ssh` or `nfs` for the other methods. All appear in the same task list as `queued`, `running`, `succeeded`, or `failed`. A matching active request returns the existing job. Other preparations on the same node yield `409 OLLAMA_NODE_TRANSFER_BUSY`. Click **Resume weights** on a failed job or send empty-body `POST /ollama-nodes/{id}/transfers/{job_id}/retry`, using the 32-character lowercase hex ID. Repeating the request for an active job is safe. A successful job yields `409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED`. The previous `/downloads` API remains available.
+Administrators use **Remote Node Backends → Prepare model weights** and choose `hf`, `ms` or `ollama`, a model ID, and the download, NFS, or SSH method. POST `{"source":"hf","model_id":"org/repo","method":"download"}` to `/ollama-nodes/{id}/transfers`. Use `ssh` or `nfs` for the other methods. All appear in the same task list as `queued`, `running`, `succeeded`, or `failed`. A matching active request returns the existing job. Other preparations on the same node yield `409 OLLAMA_NODE_TRANSFER_BUSY`. Click **Resume weights** on a failed job or send empty-body `POST /ollama-nodes/{id}/transfers/{job_id}/retry`, using the 32-character lowercase hex ID. Repeating the request for an active job is safe. A successful job yields `409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED`. The previous `/downloads` API remains available.
 
 SSH 根据目标确认的每个文件偏移与 SHA-256 清单续传。HF 和 ModelScope 重用同一 revision 的已下载文件及未完成文件，源站接受 Range 时按字节续传。Ollama 重用其下载器保留的 blob 与分片。NFS 重新校验共享。主节点重启后队列重新接管未完成任务。切换方式时，各方式仍使用各自的暂存文件及对应校验，原来源的部分数据不拼接。响应的 `bytes_received` 和 `bytes_total` 为字节；目标下载若只能获取比例，则通过 `progress` 返回 0 至 1，分母未知时 `bytes_total=null`。
 

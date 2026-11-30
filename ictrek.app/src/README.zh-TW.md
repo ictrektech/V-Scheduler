@@ -58,12 +58,12 @@ ARM CPU 主節點的 Image Studio SD Turbo 會在權重就緒後自動註冊已�
 | 統一推理、閘道管理及統一介面 | `v-scheduler:8080`; 相容：`v-scheduler-gateway:8080`、`v-router:8080`、`v-router-backend:8080` | `<vos-host>:22888` | `/v1/*` 推理；`/api/v1/*` 閘道管理；`/` 介面 |
 | 調度接管與資源管理 | `v-scheduler:38120`; 相容：`v-scheduler-backend:38120`、`v-scheduler-frontend:38120` | `<vos-host>:38120` | `/api/v1/*` 任務、許可、節點、執行器及統計 |
 | 模型倉庫管理 | `v-scheduler:6005`; 相容：`v-scheduler-model-hub:6005`、`v-scheduler-model-hub-backend:6005` | `<vos-host>:36005` | `/api/v1/*` 模型、選取檔案下載、更新、匯入、別名、引用與後端管理；`/openapi.json` |
-| Ollama QA 原生管理 | `v-scheduler-ollama-qa:11434` | `<vos-host>:12434` | `/api/*` 模型清單、拉取、詳情、載入/卸載及原生推理 |
-| Ollama QA 推理閘道 | `v-scheduler-ollama-qa:11535` | `<vos-host>:12535` | `/v1/chat/completions` 聊天；`/metrics` 指標 |
-| Ollama Embedding 原生管理 | `v-scheduler-ollama-embedding:11434` | `<vos-host>:12435` | `/api/*` 原生模型管理及向量推理 |
-| Ollama Embedding 推理閘道 | `v-scheduler-ollama-embedding:11535` | `<vos-host>:12536` | `/v1/embeddings` 向量；`/metrics` 指標 |
-| Ollama Rerank 原生管理 | `v-scheduler-ollama-rerank:11434` | `<vos-host>:12436` | `/api/*` 原生模型管理及重排推理 |
-| Ollama Rerank 推理閘道 | `v-scheduler-ollama-rerank:11535` | `<vos-host>:12537` | `/v1/rerank` 重排；`/metrics` 指標 |
+| Ollama QA 原生管理 | `v-scheduler-ollama:11434` | `<vos-host>:12434` | `/api/*` 模型清單、拉取、詳情、載入/卸載及原生推理 |
+| Ollama QA 推理閘道 | `v-scheduler-ollama:11535` | `<vos-host>:12535` | `/v1/chat/completions` 聊天；`/metrics` 指標 |
+| Ollama Embedding 原生管理 | `v-scheduler-ollama:11435` | `<vos-host>:12435` | `/api/*` 原生模型管理及向量推理 |
+| Ollama Embedding 推理閘道 | `v-scheduler-ollama:11536` | `<vos-host>:12536` | `/v1/embeddings` 向量；`/metrics` 指標 |
+| Ollama Rerank 原生管理 | `v-scheduler-ollama:11436` | `<vos-host>:12436` | `/api/*` 原生模型管理及重排推理 |
+| Ollama Rerank 推理閘道 | `v-scheduler-ollama:11537` | `<vos-host>:12537` | `/v1/rerank` 重排；`/metrics` 指標 |
 
 可設定的外部連接埠參數：
 

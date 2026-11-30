@@ -17,10 +17,10 @@ pub fn runtime(id: &str) -> Result<Value> {
     let upper = id.to_uppercase();
     let base = env(
         &format!("OLLAMA_{upper}_API_URL"),
-        &format!("http://v-scheduler-ollama-{id}:11434"),
+        &crate::node_backend::ollama_native(id),
     );
     Ok(
-        json!({"id":id,"service_id":format!("v-scheduler-ollama-{id}"),"name":format!("Ollama {upper}"),"kind":"ollama","role":role,"base_url":base,"api_url":base,"gateway_url":env(&format!("OLLAMA_{upper}_GATEWAY_URL"),&format!("http://v-scheduler-ollama-{id}:11535")),"preload_model":env(&format!("OLLAMA_{upper}_MODEL"),model),"num_parallel":number(&format!("OLLAMA_{upper}_NUM_PARALLEL"),slots),"context_length":number(if id=="qa" {"OLLAMA_CONTEXT_LENGTH"} else if id=="embedding" {"OLLAMA_EMBEDDING_CONTEXT_LENGTH"} else {"OLLAMA_RERANK_CONTEXT_LENGTH"},context),"keep_alive":env("OLLAMA_KEEP_ALIVE","-1m"),"api_contract":ollama_contract(),"metadata":{"builtin":true}}),
+        json!({"id":id,"service_id":format!("v-scheduler-ollama-{id}"),"name":format!("Ollama {upper}"),"kind":"ollama","role":role,"base_url":base,"api_url":base,"gateway_url":env(&format!("OLLAMA_{upper}_GATEWAY_URL"),&crate::node_backend::ollama_gateway(id)),"preload_model":env(&format!("OLLAMA_{upper}_MODEL"),model),"num_parallel":number(&format!("OLLAMA_{upper}_NUM_PARALLEL"),slots),"context_length":number(if id=="qa" {"OLLAMA_CONTEXT_LENGTH"} else if id=="embedding" {"OLLAMA_EMBEDDING_CONTEXT_LENGTH"} else {"OLLAMA_RERANK_CONTEXT_LENGTH"},context),"keep_alive":env("OLLAMA_KEEP_ALIVE","-1m"),"api_contract":ollama_contract(),"metadata":{"builtin":true}}),
     )
 }
 pub fn ollama_contract() -> Value {

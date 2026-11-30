@@ -1326,7 +1326,10 @@ fn approved_upstream(executor: &Executor, value: &str) -> bool {
     executor
         .upstream_urls
         .iter()
-        .any(|allowed| canonical(allowed).as_deref() == Some(target.as_str()))
+        .any(|allowed| canonical(allowed).is_some_and(|allowed| {
+            allowed == target || (executor.app_id == ollama::OWNER
+                && crate::node_backend::same_builtin_ollama_gateway(&allowed, &target))
+        }))
 }
 // Configuration inspection never creates a permit or promises free capacity.
 async fn permit_inspect(
@@ -1713,7 +1716,7 @@ async fn permit_resident_transition(a: App, h: HeaderMap, id: String, b: Residen
             || e.id.starts_with("builtin-ollama-calibrated-"))
         || !["qa", "embedding", "rerank"]
             .iter()
-            .any(|role| b.upstream_url == format!("http://v-scheduler-ollama-{role}:11535/v1"))
+            .any(|role| crate::node_backend::is_ollama_gateway(role, &b.upstream_url))
     {
         return Err(Error(StatusCode::FORBIDDEN, "UPSTREAM_NOT_APPROVED"));
     }

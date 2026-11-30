@@ -10,14 +10,14 @@ x-model-storage-env: &model-storage-env
   HF_ENDPOINT: "${HF_ENDPOINT:-https://hf-mirror.com}"
   HF_MIRROR_ENABLED: "${HF_MIRROR_ENABLED:-false}"
   HF_HUB_DISABLE_XET: "${HF_HUB_DISABLE_XET:-1}"
-  OLLAMA_API_URL: http://v-scheduler-ollama-qa:11434
-  OLLAMA_GATEWAY_URL: http://v-scheduler-ollama-qa:11535
-  OLLAMA_QA_API_URL: http://v-scheduler-ollama-qa:11434
-  OLLAMA_QA_GATEWAY_URL: http://v-scheduler-ollama-qa:11535
-  OLLAMA_EMBEDDING_API_URL: http://v-scheduler-ollama-embedding:11434
-  OLLAMA_EMBEDDING_GATEWAY_URL: http://v-scheduler-ollama-embedding:11535
-  OLLAMA_RERANK_API_URL: http://v-scheduler-ollama-rerank:11434
-  OLLAMA_RERANK_GATEWAY_URL: http://v-scheduler-ollama-rerank:11535
+  OLLAMA_API_URL: http://v-scheduler-ollama:11434
+  OLLAMA_GATEWAY_URL: http://v-scheduler-ollama:11535
+  OLLAMA_QA_API_URL: http://v-scheduler-ollama:11434
+  OLLAMA_QA_GATEWAY_URL: http://v-scheduler-ollama:11535
+  OLLAMA_EMBEDDING_API_URL: http://v-scheduler-ollama:11435
+  OLLAMA_EMBEDDING_GATEWAY_URL: http://v-scheduler-ollama:11536
+  OLLAMA_RERANK_API_URL: http://v-scheduler-ollama:11436
+  OLLAMA_RERANK_GATEWAY_URL: http://v-scheduler-ollama:11537
   OLLAMA_QA_MODEL: "${OLLAMA_QA_MODEL:-qwen3.5:2b}"
   OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-bge-m3}"
   OLLAMA_RERANK_MODEL: "${OLLAMA_RERANK_MODEL:-qllama/bge-reranker-v2-m3:q8_0}"
@@ -64,9 +64,9 @@ x-router-environment: &router-environment
     VOS_OIDC_USERINFO_URL: "${VOS_OIDC_USERINFO_URL:-}"
     V_ROUTER_AUTH_DISABLED: "${V_ROUTER_AUTH_DISABLED:-false}"
     V_ROUTER_MODEL_HUB_URL: ""
-    V_SCHEDULER_OLLAMA_QA_URL: http://v-scheduler-ollama-qa:11535
-    V_SCHEDULER_OLLAMA_EMBEDDING_URL: http://v-scheduler-ollama-embedding:11535
-    V_SCHEDULER_OLLAMA_RERANK_URL: http://v-scheduler-ollama-rerank:11535
+    V_SCHEDULER_OLLAMA_QA_URL: http://v-scheduler-ollama:11535
+    V_SCHEDULER_OLLAMA_EMBEDDING_URL: http://v-scheduler-ollama:11536
+    V_SCHEDULER_OLLAMA_RERANK_URL: http://v-scheduler-ollama:11537
     V_ROUTER_IMAGE_STUDIO_URL: "${V_ROUTER_IMAGE_STUDIO_URL:-http://image-studio-backend:5000}"
     V_ROUTER_V_SUB_URLS: "${V_ROUTER_V_SUB_URLS:-http://v-sub-backend:7090,http://host.docker.internal:22703}"
     V_ROUTER_V_VOICE_URLS: "${V_ROUTER_V_VOICE_URLS:-http://v-voice-backend:7070,http://host.docker.internal:22700}"
@@ -237,8 +237,8 @@ x-ollama: &ollama
         OLLAMA_NUM_PARALLEL="$$3" OLLAMA_CONTEXT_LENGTH="$$4" \
         OLLAMA_PRELOAD_MODEL="$$5" OLLAMA_PRELOAD_MODE="$$6" \
         MODEL_HUB_SERVICE_ID="v-scheduler-ollama-$$7" MODEL_HUB_SERVICE_NAME="V-Scheduler Ollama $$8" \
-        MODEL_HUB_SERVICE_BASE_URL="http://v-scheduler-ollama-$$7:11434" \
-        MODEL_HUB_SERVICE_GATEWAY_URL="http://v-scheduler-ollama-$$7:11535" \
+        MODEL_HUB_SERVICE_BASE_URL="http://v-scheduler-ollama:$$1" \
+        MODEL_HUB_SERVICE_GATEWAY_URL="http://v-scheduler-ollama:$$2" \
         MODEL_HUB_SERVICE_ROLE="$$6" /usr/bin/ollama serve &
         pids+=("$$!")
       }

@@ -80,12 +80,12 @@ The primary runs three containers: the PGV-backed controller, an independent nod
 | Unified inference, gateway management and UI | `v-scheduler:8080`; compatibility: `v-scheduler-gateway:8080`, `v-router:8080`, `v-router-backend:8080` | `<vos-host>:22888` | `/v1/*`, `/api/v1/*`, `/`; `V_ROUTER_HOST_PORT` |
 | Scheduling, takeover and resources | `v-scheduler:38120`; compatibility: `v-scheduler-backend:38120`, `v-scheduler-frontend:38120` | `<vos-host>:38120` | `/api/v1/*`; `SCHEDULER_HOST_PORT` |
 | Model library management | `v-scheduler:6005`; compatibility: `v-scheduler-model-hub:6005`, `v-scheduler-model-hub-backend:6005` | `<vos-host>:36005` | `/api/v1/*`, `/openapi.json`; `MODEL_HUB_BACKEND_HOST_PORT` |
-| Ollama QA native management | `v-scheduler-ollama-qa:11434` | `<vos-host>:12434` | `/api/*`; `OLLAMA_QA_HOST_PORT` |
-| Ollama QA inference and metrics | `v-scheduler-ollama-qa:11535` | `<vos-host>:12535` | `/v1/chat/completions`, `/metrics`; `OLLAMA_QA_GATEWAY_HOST_PORT` |
-| Ollama embedding native management | `v-scheduler-ollama-embedding:11434` | `<vos-host>:12435` | `/api/*`; `OLLAMA_EMBEDDING_HOST_PORT` |
-| Ollama embedding inference and metrics | `v-scheduler-ollama-embedding:11535` | `<vos-host>:12536` | `/v1/embeddings`, `/metrics`; `OLLAMA_EMBEDDING_GATEWAY_HOST_PORT` |
-| Ollama rerank native management | `v-scheduler-ollama-rerank:11434` | `<vos-host>:12436` | `/api/*`; `OLLAMA_RERANK_HOST_PORT` |
-| Ollama rerank inference and metrics | `v-scheduler-ollama-rerank:11535` | `<vos-host>:12537` | `/v1/rerank`, `/metrics`; `OLLAMA_RERANK_GATEWAY_HOST_PORT` |
+| Ollama QA native management | `v-scheduler-ollama:11434` | `<vos-host>:12434` | `/api/*`; `OLLAMA_QA_HOST_PORT` |
+| Ollama QA inference and metrics | `v-scheduler-ollama:11535` | `<vos-host>:12535` | `/v1/chat/completions`, `/metrics`; `OLLAMA_QA_GATEWAY_HOST_PORT` |
+| Ollama embedding native management | `v-scheduler-ollama:11435` | `<vos-host>:12435` | `/api/*`; `OLLAMA_EMBEDDING_HOST_PORT` |
+| Ollama embedding inference and metrics | `v-scheduler-ollama:11536` | `<vos-host>:12536` | `/v1/embeddings`, `/metrics`; `OLLAMA_EMBEDDING_GATEWAY_HOST_PORT` |
+| Ollama rerank native management | `v-scheduler-ollama:11436` | `<vos-host>:12436` | `/api/*`; `OLLAMA_RERANK_HOST_PORT` |
+| Ollama rerank inference and metrics | `v-scheduler-ollama:11537` | `<vos-host>:12537` | `/v1/rerank`, `/metrics`; `OLLAMA_RERANK_GATEWAY_HOST_PORT` |
 
 Aliases in one row reach the same container/port. `host.docker.internal` is the gateway container's `host-gateway` alias for the Docker host, e.g. `host.docker.internal:38120`; it is not a separate service or port.
 

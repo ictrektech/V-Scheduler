@@ -40,6 +40,46 @@ pub(crate) fn split() -> bool {
     control_dir().is_some()
 }
 
+fn ollama_origin(role: &str, port: u16) -> String {
+    if split() || std::env::var("SCHEDULER_OLLAMA_MERGED").as_deref() == Ok("true") {
+        merged_ollama_origin(role, port)
+    } else {
+        format!("http://v-scheduler-ollama-{role}:{port}")
+    }
+}
+
+fn merged_ollama_origin(role: &str, port: u16) -> String {
+    let offset = match role {
+        "embedding" => 1,
+        "rerank" => 2,
+        _ => 0,
+    };
+    format!("http://v-scheduler-ollama:{}", port + offset)
+}
+
+pub(crate) fn ollama_native(role: &str) -> String {
+    ollama_origin(role, 11434)
+}
+
+pub(crate) fn ollama_gateway(role: &str) -> String {
+    ollama_origin(role, 11535)
+}
+
+pub(crate) fn is_ollama_gateway(role: &str, url: &str) -> bool {
+    url == format!("{}/v1", merged_ollama_origin(role, 11535))
+        || url == legacy_ollama_gateway(role)
+}
+
+pub(crate) fn legacy_ollama_gateway(role: &str) -> String {
+    format!("http://v-scheduler-ollama-{role}:11535/v1")
+}
+
+pub(crate) fn same_builtin_ollama_gateway(left: &str, right: &str) -> bool {
+    ["qa", "embedding", "rerank"].iter().any(|role| {
+        is_ollama_gateway(role, left) && is_ollama_gateway(role, right)
+    })
+}
+
 fn socket_path() -> Option<PathBuf> {
     control_dir().map(|dir| dir.join("controller.sock"))
 }
@@ -281,5 +321,26 @@ mod tests {
         drop(mutation);
         assert!(file_guard(path.clone(), false).is_ok());
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod ollama_origin_tests {
+    use super::*;
+
+    #[test]
+    fn merged_addresses_are_role_specific_and_legacy_identity_is_preserved() {
+        for (role, native, gateway) in [
+            ("qa", 11434, 11535),
+            ("embedding", 11435, 11536),
+            ("rerank", 11436, 11537),
+        ] {
+            let origin = format!("http://v-scheduler-ollama:{gateway}/v1");
+            assert_eq!(merged_ollama_origin(role, 11434), format!("http://v-scheduler-ollama:{native}"));
+            assert_eq!(format!("{}/v1", merged_ollama_origin(role, 11535)), origin);
+            for other in ["qa", "embedding", "rerank"] {
+                assert_eq!(same_builtin_ollama_gateway(&origin, &legacy_ollama_gateway(other)), role == other);
+            }
+        }
     }
 }

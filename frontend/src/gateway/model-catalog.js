@@ -4,7 +4,7 @@ const capabilityLabels=Object.fromEntries(CAPABILITIES);
 export function sourceLabel(source) {
   return ({api: '外部上游', registered: '主动注册', 'v-scheduler': 'V-Scheduler',
     'v-voice': 'V-Voice', 'image-studio': 'Image Studio', 'ml-server': 'ML Server',
-    'ollama-node': '分节点 Ollama', auto: '内置路由', 'v-sub': 'V-Sub', 'video-structure': '视频结构化', 'model-hub': 'Model Hub'})[source] || source || '其他来源';
+    'ollama-node': '分节点后端', auto: '内置路由', 'v-sub': 'V-Sub', 'video-structure': '视频结构化', 'model-hub': 'Model Hub'})[source] || source || '其他来源';
 }
 
 export function groupCatalog(upstreams, models, mode = 'upstream', query = '', translate = label=>label) {

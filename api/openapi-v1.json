@@ -11543,15 +11543,15 @@
         ]
       },
       "put": {
-        "summary": "Deploy or attach all three Ollama services",
-        "description": "No request body. Uses the published images for the node’s fixed Profile. Replay returns the same deployment or retries a failure. Poll state.",
+        "summary": "Deploy a standalone node backend or attach an existing instance",
+        "description": "Uses published images for the fixed node Profile. Send no body. A retry keeps the current mode unless a deployment has been removed. Poll state.",
         "x-summary": {
-          "zh-CN": "部署或接入三种 Ollama",
-          "en": "Deploy or attach all three Ollama services"
+          "zh-CN": "部署独立后端或接入已有实例",
+          "en": "Deploy a standalone node backend or attach an existing instance"
         },
         "x-description": {
-          "zh-CN": "无需请求体。根据节点固定 Profile 选择已发布镜像。重放同一节点会返回原有记录，失败后可重试。轮询 state。",
-          "en": "No request body. Uses the published images for the node’s fixed Profile. Replay returns the same deployment or retries a failure. Poll state."
+          "zh-CN": "根据节点固定 Profile 选择已发布镜像。无需请求体。重试时沿用已有方式，撤销后可切换。轮询 state。",
+          "en": "Uses published images for the fixed node Profile. Send no body. A retry keeps the current mode unless a deployment has been removed. Poll state."
         },
         "security": [
           {
@@ -11641,10 +11641,10 @@
             }
           },
           "409": {
-            "description": "Node, deployment or model state blocks the operation.",
+            "description": "The node or deployment is busy, incompatible, or uses another mode (OLLAMA_NODE_MODE_CONFLICT). Remove the current deployment before switching modes.",
             "x-description": {
-              "zh-CN": "节点、部署或模型状态不允许该操作。",
-              "en": "Node, deployment or model state blocks the operation."
+              "zh-CN": "节点或部署状态冲突，或当前部署方式不同（OLLAMA_NODE_MODE_CONFLICT）。切换前先撤销当前部署。",
+              "en": "The node or deployment is busy, incompatible, or uses another mode (OLLAMA_NODE_MODE_CONFLICT). Remove the current deployment before switching modes."
             },
             "content": {
               "application/json": {
@@ -11696,6 +11696,19 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "description": "managed creates an independent Docker backend and is the default for a new node. existing attaches an existing compatible instance. / managed 为首次默认，创建独立 Docker 后端。existing 接入已有兼容实例。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "managed",
+                "existing"
+              ]
+            }
           }
         ]
       },
@@ -18336,6 +18349,10 @@
       "OllamaNodeInferenceServiceStatus": {
         "type": "object",
         "properties": {
+          "gateway_reachable": {
+            "type": "boolean",
+            "description": "Whether the primary gateway’s latest discovery probe reached the role. False also covers discovery pending. / 主网关最近一次发现是否连通该角色。探测未完成时也为 false。"
+          },
           "service_id": {
             "type": "string"
           },

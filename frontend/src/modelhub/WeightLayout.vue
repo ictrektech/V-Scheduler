@@ -28,7 +28,7 @@ const paths = [
     </ol>
 
     <h3>{{t('分节点准备与续传')}}</h3>
-    <p>{{t('目标下载、SSH 复制和 NFS 共用准备任务。失败后在「分节点 Ollama」点「续传权重」。目标下载保留下载器的暂存数据，SSH 复制从目标机确认的偏移继续，NFS 重新校验共享文件。')}}</p>
+    <p>{{t('目标下载、SSH 复制和 NFS 共用准备任务。失败后在「分节点后端」点「续传权重」。目标下载保留下载器的暂存数据，SSH 复制从目标机确认的偏移继续，NFS 重新校验共享文件。')}}</p>
     <p><code>POST /ollama-nodes/{id}/transfers</code><br><code>POST /ollama-nodes/{id}/transfers/{job_id}/retry</code></p>
     <button class="quiet" type="button" @click="emit('weightDocs')">{{t('跨节点模型权重传输')}}</button>
   </section>

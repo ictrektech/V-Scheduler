@@ -258,7 +258,7 @@ pub(super) fn start(g: Arc<Gateway>) -> Vec<tokio::task::JoinHandle<()>> {
 pub(super) async fn ollama(g: &Gateway, role: &str) {
     let base = env(
         &format!("V_SCHEDULER_OLLAMA_{}_URL", role.to_ascii_uppercase()),
-        &format!("http://v-scheduler-ollama-{role}:11535"),
+        &crate::node_backend::ollama_gateway(role),
     )
     .trim_end_matches('/')
     .to_string();

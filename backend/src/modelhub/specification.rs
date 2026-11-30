@@ -5,7 +5,7 @@ pub fn integration() -> Value {
         json!({"name":"Unified inference","internal":"http://v-scheduler:8080","host_port":env("V_ROUTER_HOST_PORT","22888"),"path":"/v1","authentication":"Gateway API key / VOS account policy"}),
         json!({"name":"Gateway management","internal":"http://v-scheduler:8080","host_port":env("V_ROUTER_HOST_PORT","22888"),"path":"/api/v1","authentication":"Gateway API key / VOS account policy"}),
         json!({"name":"Scheduler management","internal":"http://v-scheduler:38120","host_port":env("SCHEDULER_HOST_PORT","38120"),"path":"/api/v1","authentication":"Scoped service bearer or VOS administrator"}),
-        json!({"name":"Model management","internal":"http://v-scheduler:6005","host_port":env("MODEL_HUB_BACKEND_HOST_PORT","36005"),"path":"/api/v1","authentication":"Same API contract as Model Hub; restrict management ports to trusted network"}),
+        json!({"name":"Model management","internal":if crate::node_backend::split() {"http://v-scheduler-node-backend:6005"} else {"http://v-scheduler:6005"},"host_port":env("MODEL_HUB_BACKEND_HOST_PORT","36005"),"path":"/api/v1","authentication":"Same API contract as Model Hub; restrict management ports to trusted network"}),
     ];
     // The deployment keeps the legacy service addresses available.
     for endpoint in &mut endpoints {
@@ -25,7 +25,7 @@ pub fn integration() -> Value {
                 ),
                 "Model management" => (
                     if crate::node_backend::split() {
-                        vec!["v-scheduler-node-backend:6005"]
+                        vec!["v-scheduler:6005"]
                     } else {
                         vec![]
                     },
@@ -45,8 +45,8 @@ pub fn integration() -> Value {
         ("rerank", "12436", "12537"),
     ] {
         let upper = role.to_uppercase();
-        endpoints.push(json!({"name":format!("Ollama {role} native management"),"internal":format!("http://v-scheduler-ollama-{role}:11434"),"host_port":env(&format!("OLLAMA_{upper}_HOST_PORT"),api),"path":"/api","authentication":"Ollama native API; trusted network"}));
-        endpoints.push(json!({"name":format!("Ollama {role} metered gateway"),"internal":format!("http://v-scheduler-ollama-{role}:11535"),"host_port":env(&format!("OLLAMA_{upper}_GATEWAY_HOST_PORT"),gateway),"path":"/v1","authentication":"Ollama gateway policy"}));
+        endpoints.push(json!({"name":format!("Ollama {role} native management"),"internal":crate::node_backend::ollama_native(role),"host_port":env(&format!("OLLAMA_{upper}_HOST_PORT"),api),"path":"/api","authentication":"Ollama native API; trusted network","compatibility_aliases":[format!("v-scheduler-ollama-{role}:11434")]}));
+        endpoints.push(json!({"name":format!("Ollama {role} metered gateway"),"internal":crate::node_backend::ollama_gateway(role),"host_port":env(&format!("OLLAMA_{upper}_GATEWAY_HOST_PORT"),gateway),"path":"/v1","authentication":"Ollama gateway policy","compatibility_aliases":[format!("v-scheduler-ollama-{role}:11535")]}));
     }
     json!({"endpoints":endpoints,"shared_path":env("MODEL_HUB_SHARED_MODELS_PATH","/data/vos_workspace/model_hub"),"internal_storage_root":"/data","api_prefix":"/app/com.ictrek.v-scheduler/model-hub","preloads_default":false})
 }

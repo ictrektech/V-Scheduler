@@ -20,16 +20,16 @@ These are defaults; all published ports are installation parameters. The applica
 
 | Function | Docker host alias : internal port | VOS host : published port | API root |
 |---|---|---|---|
-| Unified model inference | `v-router:8080` | `<vos-host>:22888` | `/v1` |
-| Gateway management | `v-router:8080` | `<vos-host>:22888` | `/api/v1` |
+| Unified model inference | `v-scheduler:8080` | `<vos-host>:22888` | `/v1` |
+| Gateway management | `v-scheduler:8080` | `<vos-host>:22888` | `/api/v1` |
 | Scheduler management/takeover | `v-scheduler:38120` | `<vos-host>:38120` | `/api/v1` |
-| Model management | `v-scheduler:6005` | `<vos-host>:36005` | `/api/v1` |
-| Ollama QA native management | `v-scheduler-ollama-qa:11434` | `<vos-host>:12434` | `/api` |
-| Ollama QA metered inference | `v-scheduler-ollama-qa:11535` | `<vos-host>:12535` | `/v1` |
-| Ollama embedding native management | `v-scheduler-ollama-embedding:11434` | `<vos-host>:12435` | `/api` |
-| Ollama embedding metered inference | `v-scheduler-ollama-embedding:11535` | `<vos-host>:12536` | `/v1` |
-| Ollama rerank native management | `v-scheduler-ollama-rerank:11434` | `<vos-host>:12436` | `/api` |
-| Ollama rerank metered inference | `v-scheduler-ollama-rerank:11535` | `<vos-host>:12537` | `/v1` |
+| Model management | `v-scheduler-node-backend:6005` | `<vos-host>:36005` | `/api/v1` |
+| Ollama QA native management | `v-scheduler-ollama:11434` | `<vos-host>:12434` | `/api` |
+| Ollama QA metered inference | `v-scheduler-ollama:11535` | `<vos-host>:12535` | `/v1` |
+| Ollama embedding native management | `v-scheduler-ollama:11435` | `<vos-host>:12435` | `/api` |
+| Ollama embedding metered inference | `v-scheduler-ollama:11536` | `<vos-host>:12536` | `/v1` |
+| Ollama rerank native management | `v-scheduler-ollama:11436` | `<vos-host>:12436` | `/api` |
+| Ollama rerank metered inference | `v-scheduler-ollama:11537` | `<vos-host>:12537` | `/v1` |
 
 Model management moves old internal5005/host35005 to6005/36005, plus1000. Original Model Hub did not publish the three Ollama ports; the new role-specific host range starts at11434+1000 and11535+1000. Stable aliases are unique to V-Scheduler; the old `model-hub-*` aliases remain owned by Model Hub.
 
@@ -65,7 +65,7 @@ HF mirroring defaults off. Enabling `HF_MIRROR_ENABLED` uses `HF_ENDPOINT`; othe
 
 ## Runtime and external backends
 
-The three Ollamas share downloaded blobs/manifests while retaining separate slot/context settings. All preload switches default false. Runtime cards expose installed/running models, memory, slots, phases, throughput and confirmed start/stop. Raw native11434 calls bypass gateway metrics; use11535 for backend inference metrics, or V-Router for unified calls with resource admission.
+The three Ollamas share downloaded blobs/manifests while retaining separate slot/context settings. All preload switches default false. Runtime cards expose installed/running models, memory, slots, phases, throughput and confirmed start/stop. Native management uses ports 11434–11436. For per-role inference with metrics, use ports 11535–11537. V-Scheduler’s unified gateway applies scheduler admission. The legacy role aliases retain ports 11434 and 11535, with routing by HTTP Host.
 
 Register external services with `POST /api/v1/inference-services/register`. Fields: `service_id`, `name`, `kind` (`ollama`, `openai_compatible`, `custom`), `base_url`, optional `gateway_url`, `role`, `metadata`, `api_contract`. Ollama contracts are filled from native APIs. Other kinds require actual implemented contract paths: `health_path`, `version_path`, `models_path`, `running_models_path`, `runtime_status_path`, `metrics_path`, `start_model_path`, `stop_model_path`, `model_action_status_path`. Start/stop sends `{model,mode?,keep_alive?}`; confirmation uses running-state polling and optionally `model/action` query parameters on the action-status path. `accepted` does not imply `confirmed`. Plain vLLM does not supply custom lifecycle endpoints automatically.
 
