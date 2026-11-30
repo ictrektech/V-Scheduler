@@ -149,8 +149,14 @@ class ModelManagementPackagingTests(unittest.TestCase):
             if name.startswith('controller-'):
                 env=service['environment']
                 self.assertEqual(env['V_ROUTER_MODEL_HUB_URL'],'')
-                for role in ('QA','EMBEDDING','RERANK'):
-                    self.assertEqual(env[f'V_SCHEDULER_OLLAMA_{role}_URL'],f'http://v-scheduler-ollama-{role.lower()}:11535')
+                for role, native, gateway in (
+                    ('QA', 11434, 11535),
+                    ('EMBEDDING', 11435, 11536),
+                    ('RERANK', 11436, 11537),
+                ):
+                    self.assertEqual(env[f'V_SCHEDULER_OLLAMA_{role}_URL'], f'http://v-scheduler-ollama:{gateway}')
+                    self.assertEqual(env[f'OLLAMA_{role}_API_URL'], f'http://v-scheduler-ollama:{native}')
+                    self.assertEqual(env[f'OLLAMA_{role}_GATEWAY_URL'], f'http://v-scheduler-ollama:{gateway}')
 
     def test_router_is_embedded_and_legacy_addresses_remain_compatible(self):
         self.assertFalse(any(name.startswith('gateway-') for name in self.compose['services']))
