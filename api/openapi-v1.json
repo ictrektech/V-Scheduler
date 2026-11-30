@@ -11033,6 +11033,2781 @@
           }
         }
       }
+    },
+    "/ollama-nodes": {
+      "get": {
+        "summary": "List remote Ollama nodes",
+        "description": "List remote Ollama nodes",
+        "x-summary": {
+          "zh-CN": "列出分节点 Ollama",
+          "en": "List remote Ollama nodes"
+        },
+        "x-description": {
+          "zh-CN": "列出分节点 Ollama",
+          "en": "List remote Ollama nodes"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/OllamaNode"
+                              }
+                            }
+                          },
+                          "required": [
+                            "items"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ollama-nodes/{id}": {
+      "get": {
+        "summary": "Read a remote Ollama deployment",
+        "description": "Read a remote Ollama deployment",
+        "x-summary": {
+          "zh-CN": "查询分节点部署",
+          "en": "Read a remote Ollama deployment"
+        },
+        "x-description": {
+          "zh-CN": "查询分节点部署",
+          "en": "Read a remote Ollama deployment"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNode"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      },
+      "put": {
+        "summary": "Deploy or attach all three Ollama services",
+        "description": "No request body. Uses the published images for the node’s fixed Profile. Replay returns the same deployment or retries a failure. Poll state.",
+        "x-summary": {
+          "zh-CN": "部署或接入三种 Ollama",
+          "en": "Deploy or attach all three Ollama services"
+        },
+        "x-description": {
+          "zh-CN": "无需请求体。根据节点固定 Profile 选择已发布镜像。重放同一节点会返回原有记录，失败后可重试。轮询 state。",
+          "en": "No request body. Uses the published images for the node’s fixed Profile. Replay returns the same deployment or retries a failure. Poll state."
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNode"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Remove remote Ollama management",
+        "description": "Detach preserves an existing VOS instance. Poll the list until the record disappears.",
+        "x-summary": {
+          "zh-CN": "撤销分节点部署",
+          "en": "Remove remote Ollama management"
+        },
+        "x-description": {
+          "zh-CN": "撤销已有 VOS 实例的接入时保留它的原有服务。轮询列表直到记录消失。",
+          "en": "Detach preserves an existing VOS instance. Poll the list until the record disappears."
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNode"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "delete_weights",
+            "in": "query",
+            "description": "Defaults to false. Explicit true removes the private volume of a managed deployment.",
+            "x-description": {
+              "zh-CN": "默认保留。仅对新部署的节点有效，显式 true 删除该节点专用数据卷。",
+              "en": "Defaults to false. Explicit true removes the private volume of a managed deployment."
+            },
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/transfers": {
+      "get": {
+        "summary": "List cross-node weight preparations",
+        "description": "List cross-node weight preparations",
+        "x-summary": {
+          "zh-CN": "列出跨节点权重任务",
+          "en": "List cross-node weight preparations"
+        },
+        "x-description": {
+          "zh-CN": "列出跨节点权重任务",
+          "en": "List cross-node weight preparations"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/OllamaNodeTransfer"
+                              }
+                            }
+                          },
+                          "required": [
+                            "items"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      },
+      "post": {
+        "summary": "Prepare weights through NFS or SSH",
+        "description": "NFS reads from the read-only share. SSH copies a model from the primary. Retry the same input to resume from confirmed offsets.",
+        "x-summary": {
+          "zh-CN": "提交 NFS 或 SSH 权重准备",
+          "en": "Prepare weights through NFS or SSH"
+        },
+        "x-description": {
+          "zh-CN": "NFS 读取只读共享，SSH 从主节点的模型文件复制。失败后重试相同参数可按已确认偏移继续。",
+          "en": "NFS reads from the read-only share. SSH copies a model from the primary. Retry the same input to resume from confirmed offsets."
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodeTransfer"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "nfs",
+                      "ssh"
+                    ]
+                  },
+                  "source": {
+                    "enum": [
+                      "hf",
+                      "ms",
+                      "ollama"
+                    ]
+                  },
+                  "model_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "method",
+                  "source",
+                  "model_id"
+                ]
+              },
+              "example": {
+                "method": "ssh",
+                "source": "ollama",
+                "model_id": "smollm2:135m"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ollama-nodes/{id}/models": {
+      "get": {
+        "summary": "List node weights",
+        "description": "List node weights",
+        "x-summary": {
+          "zh-CN": "列出节点权重",
+          "en": "List node weights"
+        },
+        "x-description": {
+          "zh-CN": "列出节点权重",
+          "en": "List node weights"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/OllamaNodeModel"
+                          }
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Defaults to ready.",
+            "x-description": {
+              "zh-CN": "默认 ready。",
+              "en": "Defaults to ready."
+            },
+            "schema": {
+              "enum": [
+                "all",
+                "ready",
+                "pulling",
+                "failed",
+                "deleting"
+              ]
+            },
+            "required": false
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete a model from the node",
+        "description": "Delete a model from the node",
+        "x-summary": {
+          "zh-CN": "删除节点模型权重",
+          "en": "Delete a model from the node"
+        },
+        "x-description": {
+          "zh-CN": "删除节点模型权重",
+          "en": "Delete a model from the node"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "model_id": {
+                              "type": "string"
+                            },
+                            "deleted": {
+                              "type": "boolean"
+                            },
+                            "freed_bytes": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "model_id",
+                            "deleted",
+                            "freed_bytes",
+                            "message"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "description": "Full model ID from the node weight inventory.",
+            "x-description": {
+              "zh-CN": "节点权重目录的完整模型 ID。",
+              "en": "Full model ID from the node weight inventory."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/models/files": {
+      "get": {
+        "summary": "List HF or MS files on the node",
+        "description": "List HF or MS files on the node",
+        "x-summary": {
+          "zh-CN": "查询节点的 HF 或 MS 文件",
+          "en": "List HF or MS files on the node"
+        },
+        "x-description": {
+          "zh-CN": "查询节点的 HF 或 MS 文件",
+          "en": "List HF or MS files on the node"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodeFiles"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "description": "Full model ID from the node weight inventory.",
+            "x-description": {
+              "zh-CN": "节点权重目录的完整模型 ID。",
+              "en": "Full model ID from the node weight inventory."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/models/update": {
+      "post": {
+        "summary": "Update a model on the node",
+        "description": "Update a model on the node",
+        "x-summary": {
+          "zh-CN": "在节点更新模型",
+          "en": "Update a model on the node"
+        },
+        "x-description": {
+          "zh-CN": "在节点更新模型",
+          "en": "Update a model on the node"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodePullResponse"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "description": "Full model ID from the node weight inventory.",
+            "x-description": {
+              "zh-CN": "节点权重目录的完整模型 ID。",
+              "en": "Full model ID from the node weight inventory."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/models/check-update": {
+      "post": {
+        "summary": "Check a node model for updates",
+        "description": "Check a node model for updates",
+        "x-summary": {
+          "zh-CN": "检查节点模型的上游版本",
+          "en": "Check a node model for updates"
+        },
+        "x-description": {
+          "zh-CN": "检查节点模型的上游版本",
+          "en": "Check a node model for updates"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodeUpdateCheck"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "description": "Full model ID from the node weight inventory.",
+            "x-description": {
+              "zh-CN": "节点权重目录的完整模型 ID。",
+              "en": "Full model ID from the node weight inventory."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/downloads": {
+      "get": {
+        "summary": "List model downloads on the target",
+        "description": "List model downloads on the target",
+        "x-summary": {
+          "zh-CN": "列出目标节点下载任务",
+          "en": "List model downloads on the target"
+        },
+        "x-description": {
+          "zh-CN": "列出目标节点下载任务",
+          "en": "List model downloads on the target"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/OllamaNodeTask"
+                          }
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      },
+      "post": {
+        "summary": "Download directly on the target",
+        "description": "Download directly on the target",
+        "x-summary": {
+          "zh-CN": "让目标节点直接下载",
+          "en": "Download directly on the target"
+        },
+        "x-description": {
+          "zh-CN": "让目标节点直接下载",
+          "en": "Download directly on the target"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodePullResponse"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OllamaNodePullRequest"
+              },
+              "example": {
+                "source": "hf",
+                "model_id": "org/repo"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ollama-nodes/{id}/downloads/{task_id}": {
+      "get": {
+        "summary": "Read a target-node download",
+        "description": "Read a target-node download",
+        "x-summary": {
+          "zh-CN": "查询目标节点下载",
+          "en": "Read a target-node download"
+        },
+        "x-description": {
+          "zh-CN": "查询目标节点下载",
+          "en": "Read a target-node download"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodeTask"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "description": "Download task ID.",
+            "x-description": {
+              "zh-CN": "下载任务 ID。",
+              "en": "Download task ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/runtime": {
+      "get": {
+        "summary": "Inspect all three Ollama runtimes",
+        "description": "Inspect all three Ollama runtimes",
+        "x-summary": {
+          "zh-CN": "查询节点上的三个 Ollama 运行时",
+          "en": "Inspect all three Ollama runtimes"
+        },
+        "x-description": {
+          "zh-CN": "查询节点上的三个 Ollama 运行时",
+          "en": "Inspect all three Ollama runtimes"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "runtimes": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/OllamaNodeInferenceServiceStatus"
+                              }
+                            }
+                          },
+                          "required": [
+                            "runtimes"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ]
+      }
+    },
+    "/ollama-nodes/{id}/runtime/{role}/{action}": {
+      "post": {
+        "summary": "Start or stop a model on a node",
+        "description": "Start or stop a model on a node",
+        "x-summary": {
+          "zh-CN": "启动或停止节点模型",
+          "en": "Start or stop a model on a node"
+        },
+        "x-description": {
+          "zh-CN": "启动或停止节点模型",
+          "en": "Start or stop a model on a node"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodeActionResult"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "description": "Chat, embedding or rerank.",
+            "x-description": {
+              "zh-CN": "对话、向量或重排。",
+              "en": "Chat, embedding or rerank."
+            },
+            "schema": {
+              "enum": [
+                "qa",
+                "embedding",
+                "rerank"
+              ]
+            },
+            "required": true
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "description": "Start or stop.",
+            "x-description": {
+              "zh-CN": "启动或停止。",
+              "en": "Start or stop."
+            },
+            "schema": {
+              "enum": [
+                "start",
+                "stop"
+              ]
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OllamaNodeModelAction"
+              },
+              "example": {
+                "model": "smollm2:135m",
+                "keep_alive": "-1m"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -14820,6 +17595,837 @@
           "items"
         ],
         "additionalProperties": false
+      },
+      "OllamaNodeModel": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "examples": [
+              "hf://org/repo",
+              "ms://org/repo",
+              "ollama://qwen3.5:2b"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ollama",
+              "hf",
+              "ms"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pulling",
+              "ready",
+              "failed",
+              "deleting"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "access_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "weight_transport": {
+            "enum": [
+              "nfs",
+              "ssh"
+            ]
+          }
+        },
+        "required": [
+          "model_id",
+          "name",
+          "source",
+          "path",
+          "status"
+        ]
+      },
+      "OllamaNodePullRequest": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "examples": [
+              "hf://org/repo",
+              "ms://org/repo",
+              "ollama://qwen3.5:2b"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ollama",
+              "hf",
+              "ms"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "force": {
+            "type": "boolean",
+            "default": false
+          },
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "description": "Exact repository-relative file; no glob, absolute path or parent traversal"
+            },
+            "description": "Omit/null for full repository"
+          },
+          "append": {
+            "type": "boolean",
+            "default": false,
+            "description": "Add selected HF/MS files while retaining existing files"
+          }
+        },
+        "required": [
+          "model_id",
+          "source"
+        ]
+      },
+      "OllamaNodePullResponse": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "model_id": {
+            "type": "string",
+            "examples": [
+              "hf://org/repo",
+              "ms://org/repo",
+              "ollama://qwen3.5:2b"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "model_id"
+        ]
+      },
+      "OllamaNodeTask": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "model_id": {
+            "type": "string",
+            "examples": [
+              "hf://org/repo",
+              "ms://org/repo",
+              "ollama://qwen3.5:2b"
+            ]
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOWNLOADING",
+              "VERIFYING",
+              "READY",
+              "FAILED"
+            ]
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "New bytes per second; resumed bytes excluded"
+          },
+          "eta": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Remaining seconds"
+          },
+          "error_msg": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "append": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "model_id",
+          "phase",
+          "progress"
+        ]
+      },
+      "OllamaNodeFiles": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "examples": [
+              "hf://org/repo",
+              "ms://org/repo",
+              "ollama://qwen3.5:2b"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ollama",
+              "hf",
+              "ms"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "downloaded": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "path",
+                "downloaded"
+              ]
+            }
+          },
+          "total_size": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "model_id",
+          "source",
+          "files",
+          "total_size"
+        ]
+      },
+      "OllamaNodeUpdateCheck": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "examples": [
+              "hf://org/repo",
+              "ms://org/repo",
+              "ollama://qwen3.5:2b"
+            ]
+          },
+          "has_update": {
+            "type": "boolean"
+          },
+          "current_version": {
+            "type": "string"
+          },
+          "latest_version": {
+            "type": "string"
+          }
+        }
+      },
+      "OllamaNodeModelAction": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keep_alive": {
+            "type": [
+              "string",
+              "integer",
+              "null"
+            ]
+          },
+          "confirm_timeout_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 60,
+            "default": 8
+          }
+        },
+        "required": [
+          "model"
+        ]
+      },
+      "OllamaNodeActionResult": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "confirmed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "target_state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "stopped"
+            ]
+          },
+          "observed_running": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "result": {
+            "type": "object"
+          }
+        }
+      },
+      "OllamaNodeInferenceServiceStatus": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "gateway_url": {
+            "type": "string"
+          },
+          "api_url": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "preload_model": {
+            "type": "string"
+          },
+          "num_parallel": {
+            "type": "integer"
+          },
+          "context_length": {
+            "type": "integer"
+          },
+          "keep_alive": {
+            "type": "string"
+          },
+          "api_contract": {
+            "type": "object",
+            "properties": {
+              "health_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET health; any2xx is healthy"
+              },
+              "version_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET JSON version"
+              },
+              "models_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET installed models"
+              },
+              "running_models_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET authoritative running models"
+              },
+              "runtime_status_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET runtime phases, memory and throughput"
+              },
+              "metrics_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET JSON metrics"
+              },
+              "start_model_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "POST model/mode/keep_alive"
+              },
+              "stop_model_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "POST model/mode"
+              },
+              "model_action_status_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "GET with model and action query; return confirmed boolean"
+              }
+            }
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Service registration metadata; native extensions remain present."
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "running": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "phase": {
+                  "type": "string"
+                },
+                "active_slots": {
+                  "type": "integer"
+                },
+                "total_slots": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "runtime_metrics": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "active_slots": {
+                          "type": "integer"
+                        },
+                        "total_slots": {
+                          "type": "integer"
+                        },
+                        "tokens_per_second": {
+                          "type": "number"
+                        },
+                        "prefill_tokens_per_second": {
+                          "type": "number"
+                        },
+                        "decode_tokens_per_second": {
+                          "type": "number"
+                        },
+                        "phase": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tokens_per_second": {
+                  "type": "number"
+                },
+                "prefill_tokens_per_second": {
+                  "type": "number"
+                },
+                "decode_tokens_per_second": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "model",
+                "running",
+                "phase",
+                "active_slots",
+                "total_slots",
+                "runtime_metrics"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "running_models": {
+            "type": "array",
+            "items": {
+              "description": "Native running-model record retained from the backend. Normalized model state is in models[]."
+            }
+          },
+          "running_state_observed": {
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Native backend version response, retained without changing its protocol."
+          },
+          "runtime_status": {
+            "description": "Native backend runtime-status response, retained as configured in api_contract."
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "active_slots": {
+                "type": "integer"
+              },
+              "total_slots": {
+                "type": "integer"
+              },
+              "tokens_per_second": {
+                "type": "number"
+              },
+              "prefill_tokens_per_second": {
+                "type": "number"
+              },
+              "decode_tokens_per_second": {
+                "type": "number"
+              },
+              "phase": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": true
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_slots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "service_id",
+          "name",
+          "kind",
+          "base_url",
+          "healthy",
+          "online",
+          "models",
+          "running_models",
+          "running_state_observed",
+          "error",
+          "active_slots",
+          "total_slots"
+        ],
+        "additionalProperties": true
+      },
+      "OllamaNode": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ComputeProfileName"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "removing",
+              "removed",
+              "remove_failed"
+            ]
+          },
+          "placement": {
+            "enum": [
+              null,
+              "managed",
+              "existing"
+            ]
+          },
+          "nfs_available": {
+            "type": "boolean"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "can_delete_weights": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "enum": [
+                    "qa",
+                    "embedding",
+                    "rerank"
+                  ]
+                },
+                "port": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "upstream_id": {
+                  "type": "string"
+                },
+                "model_prefix": {
+                  "type": "string"
+                },
+                "endpoint": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "port",
+                "upstream_id",
+                "model_prefix",
+                "endpoint"
+              ]
+            }
+          }
+        },
+        "required": [
+          "node_id",
+          "name",
+          "profile",
+          "state",
+          "placement",
+          "nfs_available",
+          "last_error",
+          "updated_at",
+          "can_delete_weights",
+          "roles"
+        ]
+      },
+      "OllamaNodeTransfer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "hf",
+              "ms",
+              "ollama"
+            ]
+          },
+          "model_id": {
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "nfs",
+              "ssh"
+            ]
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "bytes_received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_total": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "node_id",
+          "source",
+          "model_id",
+          "method",
+          "state",
+          "bytes_received",
+          "bytes_total",
+          "error",
+          "updated_at"
+        ]
       }
     }
   }

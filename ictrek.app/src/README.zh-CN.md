@@ -1,5 +1,7 @@
 # V-Scheduler 资源调度
 
+在「节点管理 → 分节点 Ollama」一次部署三个 Ollama 服务，或接入同硬件 Profile 的已有 VOS V-Scheduler。选择目标节点直接下载、Model Hub 只读 NFS 或 SSH 复制准备权重。按角色启动模型，在「模型与上游」配置节点模型的访问 Key。撤销新部署默认保留私有权重。完整契约见「API 文档 → 调度管理 API → 分节点 Ollama」。
+
 从旧版升级时，在原有存储上显式选择标准硬件 Profile。`amd` 和 `arm` 分别迁移到 `amd-cuda` 和 `arm-cuda`。原 `amd-without-cuda` 和 `arm-without-cuda` 分别迁移到 `amd-cpu` 和 `arm-cpu`。`l4t` 迁移到 `jetson-orin`。`thor-spark` 按设备选择 `jetson-thor` 或 `dgx-spark`。设备只有旧的 `thor-spark` 标识时选择 `jetson-thor`。API 升级须传入新 Profile，回退时选旧包对应的 Profile。应用部署和推理 API 保持一致。
 
 打开「API 文档 → 应用接入 → 为接入应用指定执行节点」，在内置文档中查看目标节点部署、权重校验、模型登记以及指定节点执行的流程与请求示例。Scheduler API 契约保持一致。

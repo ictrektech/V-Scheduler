@@ -272,7 +272,7 @@ fn collect_files(base: &Path, dir: &Path, managed: &Path, items: &mut Vec<Value>
             continue;
         }
         let target = match path.canonicalize() {
-            Ok(p) if p.starts_with(managed) => p,
+            Ok(p) if p.starts_with(managed) || super::node_weights::allowed_share(&p) => p,
             _ => continue,
         };
         if path.is_dir() {

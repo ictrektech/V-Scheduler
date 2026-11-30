@@ -21,6 +21,7 @@ import ImageCatalog from './ImageCatalog.vue'
 import ImageRegistryApiDocs from './ImageRegistryApiDocs.vue'
 import ManagedComputeNodes from './ManagedComputeNodes.vue'
 import ApplicationBackends from './ApplicationBackends.vue'
+import RemoteOllamaNodes from './RemoteOllamaNodes.vue'
 import BackendDeploymentExamples from './BackendDeploymentExamples.vue'
 import {nodeIdentity} from './node-identity'
 import SchedulingActivity from './SchedulingActivity.vue'
@@ -50,7 +51,7 @@ const requestedPage=new URLSearchParams(location.search).get('page')||''
 const entryPage=(value:string)=>value==='cluster'?'nodes':value
 const vosPage=vosEmbedded&&pages.includes(entryPage(requestedPage))?entryPage(requestedPage):''
 const initialPage=vosPage||entryPage(location.hash.slice(1))
-const nodeTab=ref<'nodes'|'backends'>('nodes')
+const nodeTab=ref<'nodes'|'backends'|'ollama'>('nodes')
 const targetService=ref('')
 const page=ref(pages.includes(initialPage)?initialPage:'overview'),docMode=ref('gateway'),connected=ref(false),busy=ref(false),error=ref(''),tasks=ref<Task[]>([]),nodes=ref<Node[]>([]),reservations=ref<Reservation[]>([]),filter=ref('all'),search=ref(''),selected=ref<Task|null>(null),deleting=ref<Task|null>(null),confirmPermit=ref<Reservation|null>(null),stopEvidence=ref(''),copied=ref(false)
 const pendingTasks=ref(new Set<string>())
@@ -84,8 +85,8 @@ function selectOperation(key:string){
  else operationKey.value=key
  discoveryResult.value=null
 }
-const groupFor=(path:string)=>path==='/discovery'||path==='/openapi.json'?'公开发现':path.startsWith('/tasks')||path==='/events'?'任务接口':path.startsWith('/permits')?'资源许可':path.startsWith('/backend-deploy')?'应用后端部署':path.startsWith('/workers')||path.startsWith('/attempts')?'节点与执行':'管理接口'
-const groups=computed(()=>['公开发现','任务接口','资源许可','节点与执行','应用后端部署','管理接口'].map(name=>({name,items:visibleOperations.value.filter(op=>groupFor(op.path)===name)})).filter(group=>group.items.length))
+const groupFor=(path:string)=>path==='/discovery'||path==='/openapi.json'?'公开发现':path.startsWith('/tasks')||path==='/events'?'任务接口':path.startsWith('/permits')?'资源许可':path.startsWith('/ollama-nodes')?'分节点 Ollama':path.startsWith('/backend-deploy')?'应用后端部署':path.startsWith('/workers')||path.startsWith('/attempts')?'节点与执行':'管理接口'
+const groups=computed(()=>['公开发现','任务接口','资源许可','节点与执行','应用后端部署','分节点 Ollama','管理接口'].map(name=>({name,items:visibleOperations.value.filter(op=>groupFor(op.path)===name)})).filter(group=>group.items.length))
 function resolve(schema:any):any {if(!schema?.$ref)return schema||{};return schema.$ref.split('/').slice(1).reduce((obj:any,key:string)=>obj?.[key],spec.value)||{}}
 const requestSchema=computed(()=>resolve(operation.value?.requestBody?.content?.['application/json']?.schema))
 const fields=computed(()=>Object.entries(requestSchema.value.properties||{}).map(([name,value])=>({name,...resolve(value),required:requestSchema.value.required?.includes(name)})))
@@ -269,7 +270,9 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    <nav v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo" class="documentation-tabs" :aria-label="t('节点管理')">
     <button :class="{current:nodeTab==='nodes'}" @click="nodeTab='nodes'">{{t('节点与权限')}}</button>
     <button :class="{current:nodeTab==='backends'}" @click="nodeTab='backends'">{{t('应用后端')}}</button>
+    <button :class="{current:nodeTab==='ollama'}" @click="nodeTab='ollama'">{{t('分节点 Ollama')}}</button>
    </nav>
+   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" @models="openPage('models')" @api="openPage('api');docMode='scheduler';operationKey='GET /ollama-nodes'"/>
    <ApplicationBackends v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='backends'" :request="api" :t="t"
      @api="page='api';docMode='scheduler';operationKey='POST /backend-deployments'"/>
    <ManagedComputeNodes v-if="page==='nodes'&&connected&&(nodeViewerOnly||demo||nodeTab==='nodes')" :request="api" :locale="locale"/>

@@ -15,6 +15,7 @@ mod modelinfer_discovery;
 mod modelinfer_migration;
 mod modelinfer_runtime;
 mod ollama;
+pub(crate) mod ollama_nodes;
 mod vsub_bindings;
 use crate::model::*;
 use anyhow::{Context, ensure};
@@ -437,6 +438,7 @@ pub async fn serve(
     modelinfer_discovery::start();
     integrations::controls::start_loop(shared.clone());
     backend_deployments::run(a.db.clone());
+    ollama_nodes::run(a.db.clone());
     let ticker_state = shared.clone();
     tokio::spawn(async move {
         loop {
@@ -465,6 +467,17 @@ pub async fn serve(
         .route("/management", get(management::overview))
         .route("/node-sources/modelinfer/{id}", post(management::source_settings))
         .route("/node-sources/modelinfer/{id}/control", post(management::source_control))
+        .route("/ollama-nodes", get(ollama_nodes::list))
+        .route("/ollama-nodes/{id}", get(ollama_nodes::status).put(ollama_nodes::deploy).delete(ollama_nodes::remove))
+        .route("/ollama-nodes/{id}/transfers", get(ollama_nodes::transfers::list).post(ollama_nodes::transfers::enqueue))
+        .route("/ollama-nodes/{id}/models", get(ollama_nodes::management).delete(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/models/files", get(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/models/update", post(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/models/check-update", post(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/downloads", get(ollama_nodes::management).post(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/downloads/{task_id}", get(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/runtime", get(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/runtime/{role}/{action}", post(ollama_nodes::management))
         .route("/managed-nodes", get(managed_nodes::forward).post(managed_nodes::forward))
         .route("/managed-nodes/{id}", axum::routing::put(managed_nodes::forward).delete(managed_nodes::forward))
         .route("/managed-nodes/{id}/rescan", post(managed_nodes::forward))

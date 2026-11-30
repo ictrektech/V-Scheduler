@@ -9,7 +9,7 @@ const guide = ref<HTMLElement>()
 const contents = [
   ['addresses','接入地址'], ['keys','API Key 设置与修改'], ['key-responses','模型 Key 的请求与响应'], ['deepseek','DeepSeek Flash 调用'], ['auto','Auto 自动选型'],
   ['providers','模型与上游'], ['anthropic-auth','Anthropic 上游鉴权'], ['register','模型注册 API 与自动能力识别'],
-  ['scheduling','注册调度模式与直接放行'], ['reference','完整 API 索引与错误处理'], ['nodes','节点注册与资源查询'], ['application-backends','为接入应用指定执行节点'], ['lifecycle','节点、应用、预算与停止的统一流程'],
+  ['scheduling','注册调度模式与直接放行'], ['reference','完整 API 索引与错误处理'], ['nodes','节点注册与资源查询'], ['application-backends','为接入应用指定执行节点'], ['remote-ollama','分节点 Ollama'], ['lifecycle','节点、应用、预算与停止的统一流程'],
   ['controls','计算启动与停止 API'], ['queue','推理等待队列'],
   ['residency','模型驻留与卸载'], ['diagnostics','诊断日志'],
 ]
@@ -249,6 +249,22 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p>{{t('应用以自己的服务令牌删除其 SSH 后端，管理员也可调用。默认保留副本。can_delete_weights 为 true 时，可在删除时清理该部署的 /data/weight-transfers。轮询部署详情，removed 表示完成。cleanup_failed 时沿用同一选项重试。')}}</p>
   <pre>DELETE /backend-deployments/{id}?delete_weights=true</pre>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/application-backend-deployment.md" target="_blank" rel="noopener">{{t("通用后端接入与完整字段")}}</a></p>
+  <h3 id="integration-remote-ollama" tabindex="-1">{{t('分节点 Ollama')}}</h3>
+  <p>{{t('在节点管理中部署三种 Ollama 服务或接入已有 VOS 实例。部署后准备权重并启动一个模型。')}}</p>
+  <p>{{t('管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id} 后轮询 GET。downloads 用于目标节点直接下载，transfers 用于只读 NFS 或 SSH 复制。')}}</p>
+  <p>{{t('通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。')}}</p>
+  <p>{{t('完整字段、状态与响应见调度管理 API 的分节点 Ollama 分组。撤销默认保留权重。')}}</p>
+  <p>{{t('直接下载支持 hf、ms 与 ollama。准备共享或复制权重时，传入 source、model_id 和 method。使用 GET /ollama-nodes/{id} 查询 nfs_available。接入已有 VOS 时使用其下载服务，撤销时保留原容器和权重。')}}</p>
+  <p>{{t('应用调用主网关。对话用 /v1/chat/completions，向量用 /v1/embeddings，重排用 /v1/rerank。用 PUT /api/v1/models/access-key 配置模型 Key。请求用 VOS 管理员用户令牌，生成的明文 Key 只返回一次。')}}</p>
+  <pre><code>PUT /ollama-nodes/{id}
+POST /ollama-nodes/{id}/downloads
+{"source":"ollama","model_id":"smollm2:135m"}
+POST /ollama-nodes/{id}/runtime/qa/start
+{"model":"smollm2:135m","keep_alive":"-1m"}
+PUT /api/v1/models/access-key
+{"upstream_id":"ollama-node-NODE_ID-qa","model":"ollama-node-NODE_ID-qa/smollm2:135m","access_key":true}
+POST /v1/chat/completions
+{"model":"ollama-node-NODE_ID-qa/smollm2:135m","messages":[{"role":"user","content":"Hello"}]}</code></pre>
   <h3 id="integration-lifecycle" tabindex="-1">{{t('节点、应用、预算与停止的统一流程')}}</h3>
   <p>{{t('节点遥测由 VOS App 内置组件自动上报；应用登记已批准的执行器并定时心跳，停止请求经原生退出及权重卸载核验后释放预约。')}}</p>
   <p>{{t('节点约每 2 秒上报，超过 12 秒无心跳暂停新准入。应用按响应间隔心跳（当前 5 秒），超过 20 秒暂停该执行器新准入；心跳恢复后重新核验。用户无需 SSH 或手工部署 Agent。')}}</p>

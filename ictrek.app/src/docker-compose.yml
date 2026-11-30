@@ -89,6 +89,8 @@ x-controller: &controller
   environment: &controller-env
     <<: [*router-environment, *model-storage-env]
     SCHEDULER_EMBEDDED_MODEL_HUB: "true"
+    SCHEDULER_OLLAMA_NODE_IMAGES: >-
+      {"amd-cpu":{"scheduler":"${V_SCHEDULER_AMD_IMAGE}","ollama":"${OLLAMA_SERVER_AMD_IMAGE}"},"amd-cuda":{"scheduler":"${V_SCHEDULER_AMD_IMAGE}","ollama":"${OLLAMA_SERVER_AMD_IMAGE}"},"arm-cpu":{"scheduler":"${V_SCHEDULER_ARM_IMAGE}","ollama":"${OLLAMA_SERVER_ARM_WITHOUT_CUDA_IMAGE}"},"arm-cuda":{"scheduler":"${V_SCHEDULER_ARM_IMAGE}","ollama":"${OLLAMA_SERVER_ARM_IMAGE}"},"jetson-orin":{"scheduler":"${V_SCHEDULER_ARM_IMAGE}","ollama":"${OLLAMA_SERVER_L4T_IMAGE}"},"jetson-thor":{"scheduler":"${V_SCHEDULER_ARM_IMAGE}","ollama":"${OLLAMA_SERVER_THOR_SPARK_IMAGE}"},"dgx-spark":{"scheduler":"${V_SCHEDULER_ARM_IMAGE}","ollama":"${OLLAMA_SERVER_THOR_SPARK_IMAGE}"}}
     V_ROUTER_STATE_PATH: /gateway-data/state.json
     V_ROUTER_USAGE_PATH: /gateway-data/usage.jsonl
     SCHEDULER_EMBEDDED_AGENT: "true"

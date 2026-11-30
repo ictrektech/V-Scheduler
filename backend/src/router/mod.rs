@@ -609,6 +609,18 @@ pub(crate) async fn yield_idle_model() {
     }
 }
 
+pub(crate) fn remote_ollama_inflight(prefix: &str) -> bool {
+    MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade).is_some_and(|gateway| {
+        gateway.registry.lock().unwrap().inflight.iter().any(|(upstream, count)| upstream.starts_with(prefix) && *count > 0)
+    })
+}
+
+pub(crate) async fn refresh_remote_ollama() {
+    if let Some(gateway)=MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade) {
+        discovery::remote_ollama(&gateway).await;
+    }
+}
+
 pub(crate) use weights::{forget_builtin_model, prepare_model_change};
 
 #[cfg(test)]

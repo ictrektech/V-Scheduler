@@ -504,7 +504,7 @@ pub(super) async fn set_access(
     Ok(ok(json!(input)))
 }
 
-async fn managed_inventory() -> Api<Vec<Value>> {
+pub(super) async fn managed_inventory() -> Api<Vec<Value>> {
     client()
         .get(format!("{}/nodes", crate::managed_nodes::origin()))
         .timeout(Duration::from_secs(5))

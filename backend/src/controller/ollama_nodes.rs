@@ -1,0 +1,469 @@
+use super::*;
+pub(crate) mod transfers;
+use axum::{
+    body::to_bytes,
+    extract::Request,
+    http::{Method, header},
+};
+use std::{
+    net::Ipv4Addr,
+    sync::{OnceLock, RwLock},
+    time::Duration,
+};
+
+#[path = "../../platform/shared/ollama_node.rs"]
+mod wire;
+use wire::{Bundle, Images, Placement, ROLES, Runtime};
+
+#[derive(Clone)]
+pub(crate) struct Source {
+    pub node_id: String,
+    pub name: String,
+    pub role: &'static str,
+    pub origin: String,
+}
+
+type Sources = Vec<Source>;
+static CATALOG: OnceLock<RwLock<Sources>> = OnceLock::new();
+
+pub(crate) fn sources() -> Sources {
+    CATALOG
+        .get_or_init(Default::default)
+        .read()
+        .unwrap()
+        .clone()
+}
+
+pub(crate) fn routable(id: &str) -> bool {
+    CATALOG
+        .get_or_init(Default::default)
+        .read()
+        .unwrap()
+        .iter()
+        .any(|source| id == format!("ollama-node-{}-{}", source.node_id, source.role))
+}
+
+#[derive(sqlx::FromRow)]
+struct Node {
+    node_id: String,
+    owner: String,
+    name: String,
+    profile: String,
+    images: Value,
+    state: String,
+    placement: Option<String>,
+    nfs: bool,
+    delete_weights: bool,
+    last_error: Option<String>,
+    updated_at: DateTime<Utc>,
+}
+
+impl Node {
+    fn origin(&self, role: &str) -> String {
+        format!(
+            "{}/nodes/{}/ollama-bundle/{}/{role}",
+            crate::managed_nodes::origin(),
+            self.node_id,
+            self.owner
+        )
+    }
+
+    fn view(&self) -> Value {
+        json!({
+            "node_id":self.node_id, "name":self.name, "profile":self.profile, "state":self.state,
+            "placement":self.placement, "nfs_available":self.nfs,
+            "last_error":self.last_error,"updated_at":self.updated_at,
+            "can_delete_weights":self.placement.as_deref()==Some("managed"),
+            "roles": ROLES.map(|(role,port)|json!({
+                "role":role,"port":(self.placement.as_deref()==Some("managed")).then_some(port),
+                "upstream_id":format!("ollama-node-{}-{role}",self.node_id),
+                "model_prefix":format!("ollama-node-{}-{role}",self.node_id),
+                "endpoint":"http://v-scheduler:8080/v1"
+            })),
+        })
+    }
+}
+
+fn client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .expect("Ollama node client")
+    })
+}
+
+fn unavailable_node() -> Error {
+    Error(StatusCode::SERVICE_UNAVAILABLE, "OLLAMA_NODE_UNAVAILABLE")
+}
+
+fn missing() -> Error {
+    Error(StatusCode::NOT_FOUND, "OLLAMA_NODE_NOT_FOUND")
+}
+
+async fn get(db: &PgPool, id: &str) -> Api<Node> {
+    sqlx::query_as("SELECT * FROM vrs_ollama_nodes WHERE node_id=$1 AND state<>'removed'")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(missing)
+}
+
+async fn manage(app: &App, headers: &HeaderMap) -> Api<()> {
+    require(&auth(app, headers).await?, "admin")
+}
+
+pub(super) async fn list(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    manage(&app, &headers).await?;
+    let nodes: Vec<Node> = sqlx::query_as(
+        "SELECT * FROM vrs_ollama_nodes WHERE state<>'removed' ORDER BY name, node_id LIMIT 200",
+    )
+    .fetch_all(&app.db)
+    .await
+    .map_err(unavailable)?;
+    Ok(ok(
+        json!({"items":nodes.iter().map(Node::view).collect::<Vec<_>>()}),
+    ))
+}
+
+pub(super) async fn status(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Api<Json<Value>> {
+    manage(&app, &headers).await?;
+    Ok(ok(get(&app.db, &id).await?.view()))
+}
+
+pub(super) async fn deploy(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Api<Json<Value>> {
+    manage(&app, &headers).await?;
+    if !crate::managed_nodes::enabled() {
+        return Err(unavailable_node());
+    }
+    let inventory = super::backend_deployments::managed_inventory().await?;
+    let node = inventory
+        .iter()
+        .find(|n| n["id"] == id)
+        .ok_or_else(missing)?;
+    let profile = node["profile"]
+        .as_str()
+        .filter(|profile| wire::PROFILES.contains(profile))
+        .ok_or(Error(StatusCode::CONFLICT, "OLLAMA_NODE_USE_FIXED_PROFILE"))?;
+    let host = node["host"]
+        .as_str()
+        .filter(|s| s.parse::<Ipv4Addr>().is_ok())
+        .ok_or_else(invalid)?;
+    let catalog: HashMap<String, Images> =
+        serde_json::from_str(&std::env::var("SCHEDULER_OLLAMA_NODE_IMAGES").unwrap_or_default())
+            .map_err(|_| {
+                Error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "OLLAMA_NODE_IMAGE_CATALOG_MISSING",
+                )
+            })?;
+    let images = catalog
+        .get(profile)
+        .ok_or(Error(StatusCode::CONFLICT, "OLLAMA_NODE_IMAGE_UNAVAILABLE"))?;
+    let result=sqlx::query("INSERT INTO vrs_ollama_nodes(node_id,owner,name,host,profile,images,state)
+          VALUES ($1,$2,$3,$4,$5,$6,'pending')
+          ON CONFLICT(node_id) DO UPDATE SET state='pending',name=excluded.name,delete_weights=false,last_error=NULL,updated_at=now()
+          WHERE (vrs_ollama_nodes.state IN ('failed','removed')
+                OR (vrs_ollama_nodes.state='ready' AND vrs_ollama_nodes.last_error IS NOT NULL))
+                AND vrs_ollama_nodes.profile=excluded.profile
+                AND vrs_ollama_nodes.host=excluded.host")
+        .bind(&id).bind(Uuid::new_v4().simple().to_string()).bind(node["name"].as_str().unwrap_or(&id))
+        .bind(host).bind(profile).bind(json!(images)).execute(&app.db).await.map_err(unavailable)?;
+    let row = get(&app.db, &id).await?;
+    if result.rows_affected() == 0 && !matches!(row.state.as_str(), "ready" | "pending") {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_BUSY"));
+    }
+    Ok(ok(row.view()))
+}
+
+#[derive(Deserialize)]
+pub(super) struct Delete {
+    delete_weights: Option<bool>,
+}
+
+pub(super) async fn remove(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(input): Query<Delete>,
+    headers: HeaderMap,
+) -> Api<Json<Value>> {
+    manage(&app, &headers).await?;
+    let row = get(&app.db, &id).await?;
+    let purge = input.delete_weights.unwrap_or(row.delete_weights);
+    if purge && row.placement.as_deref() != Some("managed") {
+        return Err(Error(
+            StatusCode::CONFLICT,
+            "OLLAMA_NODE_WEIGHT_PURGE_UNSUPPORTED",
+        ));
+    }
+    if matches!(row.state.as_str(), "pending" | "removing") {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_BUSY"));
+    }
+    let mut tx = app.db.begin().await.map_err(unavailable)?;
+    let affected=sqlx::query("UPDATE vrs_ollama_nodes SET state='removing', delete_weights=$3, last_error=NULL,updated_at=now()
+                                    WHERE node_id=$1 AND state=$2")
+        .bind(&id).bind(&row.state).bind(purge).execute(&mut *tx).await.map_err(unavailable)?;
+    if affected.rows_affected() == 0 {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_BUSY"));
+    }
+    drop_catalog(&id);
+    // The gateway refuses new requests immediately. Existing work is checked again
+    // in the reconciler before the worker receives a remove command.
+    tx.commit().await.map_err(unavailable)?;
+    Ok(ok(get(&app.db, &id).await?.view()))
+}
+
+fn drop_catalog(id: &str) {
+    CATALOG
+        .get_or_init(Default::default)
+        .write()
+        .unwrap()
+        .retain(|s| s.node_id != id);
+}
+
+async fn operation(row: &Node, action: &str) -> Result<Runtime, String> {
+    let bundle = Bundle {
+        owner: row.owner.clone(),
+        profile: row.profile.clone(),
+        images: serde_json::from_value(row.images.clone())
+            .map_err(|_| "OLLAMA_NODE_IMAGE_UNAVAILABLE".to_owned())?,
+        hf_mirror: std::env::var("HF_MIRROR_ENABLED")
+            .is_ok_and(|value| matches!(value.as_str(), "true" | "1" | "yes"))
+            .then(|| {
+                std::env::var("HF_ENDPOINT").unwrap_or_else(|_| "https://hf-mirror.com".into())
+            }),
+    };
+    let endpoint = format!(
+        "{}/nodes/{}/ollama-bundle",
+        crate::managed_nodes::origin(),
+        row.node_id
+    );
+    let response=client().post(endpoint).timeout(Duration::from_secs(if action=="deploy" {3900} else {105}))
+        .json(&json!({"action":action,"bundle":bundle,"placement":row.placement,"delete_weights":row.delete_weights}))
+        .send().await.map_err(|_|"OLLAMA_NODE_UNAVAILABLE".to_owned())?;
+    let status = response.status();
+    let value = response
+        .json::<Value>()
+        .await
+        .map_err(|_| "OLLAMA_NODE_UNAVAILABLE".to_owned())?;
+    if status.is_success() && value.get("placement").is_some() {
+        return serde_json::from_value(value).map_err(|_| "OLLAMA_NODE_UNAVAILABLE".into());
+    }
+    let message = value["msg"].as_str().unwrap_or_default();
+    Err(match message {
+        "ollama_node_owned" => "OLLAMA_NODE_OWNERSHIP_CONFLICT",
+        "ollama_node_port_busy" => "OLLAMA_NODE_PORT_IN_USE",
+        "ollama_node_target_is_local" => "OLLAMA_NODE_TARGET_IS_LOCAL",
+        "ollama_node_profile_mismatch" => "OLLAMA_NODE_PROFILE_MISMATCH",
+        "ollama_node_existing_unavailable" => "OLLAMA_NODE_EXISTING_UNAVAILABLE",
+        "ollama_node_ambiguous" => "OLLAMA_NODE_EXISTING_AMBIGUOUS",
+        "backend_image_pull_failed" => "OLLAMA_NODE_IMAGE_PULL_FAILED",
+        _ => "OLLAMA_NODE_UNAVAILABLE",
+    }
+    .into())
+}
+
+async fn active(row: &Node) -> bool {
+    let base = format!("ollama-node-{}-", row.node_id);
+    if crate::router::remote_ollama_inflight(&base) {
+        return true;
+    }
+    let tasks = client()
+        .get(format!("{}/api/v1/tasks", row.origin("hub")))
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await;
+    if let Ok(response) = tasks {
+        if let Ok(value) = response.json::<Value>().await {
+            if let Some(items) = value.as_array() {
+                return items
+                    .iter()
+                    .any(|item| !matches!(item["phase"].as_str(), Some("READY" | "FAILED")));
+            }
+        }
+    }
+    false
+}
+
+async fn step(db: PgPool, row: Node) {
+    let requested = match row.state.as_str() {
+        "pending" => "deploy",
+        "removing" => "remove",
+        _ => "inspect",
+    };
+    let result = if requested == "remove"
+        && (active(&row).await || transfers::active(&db, &row.node_id).await.unwrap_or(true))
+    {
+        Err("OLLAMA_NODE_TASKS_ACTIVE".into())
+    } else {
+        operation(&row, requested).await
+    };
+    let (state, placement, nfs, error) = match result {
+        Ok(runtime) if requested == "remove" => ("removed", Some(runtime.placement), false, None),
+        Ok(runtime) if runtime.running => ("ready", Some(runtime.placement), runtime.nfs, None),
+        _ if requested == "inspect" => {
+            ("ready", None, false, Some("OLLAMA_NODE_UNAVAILABLE".into()))
+        }
+        Err(error) => (
+            if requested == "remove" {
+                "remove_failed"
+            } else {
+                "failed"
+            },
+            None,
+            false,
+            Some(error),
+        ),
+        _ => (
+            "failed",
+            None,
+            false,
+            Some("OLLAMA_NODE_UNAVAILABLE".into()),
+        ),
+    };
+    let placement = placement.map(|p| match p {
+        Placement::Managed => "managed",
+        Placement::Existing => "existing",
+    });
+    let receipt=sqlx::query("UPDATE vrs_ollama_nodes SET state=$3,placement=coalesce($4,placement),nfs=$5,last_error=$6,updated_at=now()
+                             WHERE node_id=$1 AND state=$2")
+        .bind(&row.node_id).bind(&row.state).bind(state).bind(placement).bind(nfs).bind(&error).execute(&db).await;
+    if receipt.is_ok_and(|r| r.rows_affected() == 1) {
+        let mut sources = CATALOG.get_or_init(Default::default).write().unwrap();
+        sources.retain(|s| s.node_id != row.node_id);
+        if state == "ready" && error.is_none() {
+            sources.extend(ROLES.map(|(role, _)| Source {
+                node_id: row.node_id.clone(),
+                name: row.name.clone(),
+                role,
+                origin: row.origin(role),
+            }));
+        }
+    }
+}
+
+pub(super) fn run(db: PgPool) {
+    transfers::run(db.clone());
+    tokio::spawn(async move {
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut running = std::collections::HashSet::new();
+        loop {
+            while let Some(result) = tasks.try_join_next() {
+                if let Ok(id) = result {
+                    running.remove(&id);
+                }
+            }
+            if running.len() < 4 {
+                let rows: Vec<Node>=sqlx::query_as("SELECT * FROM vrs_ollama_nodes
+                      WHERE state IN ('pending','removing') OR (state='ready' AND updated_at < now()-interval '30 seconds')
+                      ORDER BY CASE WHEN state='ready' THEN 1 ELSE 0 END, updated_at LIMIT 40")
+                    .fetch_all(&db).await.unwrap_or_default();
+                for row in rows {
+                    if running.len() >= 4 {
+                        break;
+                    }
+                    if running.insert(row.node_id.clone()) {
+                        let id = row.node_id.clone();
+                        let db = db.clone();
+                        tasks.spawn(async move {
+                            step(db, row).await;
+                            id
+                        });
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    });
+}
+
+pub(super) async fn management(
+    State(app): State<App>,
+    Path(params): Path<HashMap<String, String>>,
+    request: Request,
+) -> Api<Response> {
+    manage(&app, request.headers()).await?;
+    let id = params.get("id").ok_or_else(invalid)?.clone();
+    let path = request
+        .uri()
+        .path()
+        .splitn(4, '/')
+        .nth(3)
+        .ok_or_else(invalid)?
+        .to_owned();
+    let row = get(&app.db, &id).await?;
+    if row.state != "ready" || row.last_error.is_some() {
+        return Err(unavailable_node());
+    }
+    if request.method() != Method::GET && transfers::active(&app.db, &id).await? {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_TRANSFER_BUSY"));
+    }
+    let (parts, body) = request.into_parts();
+    let method = &parts.method;
+    let target = match (method.as_str(), path.as_str()) {
+        ("GET", "models") | ("DELETE", "models") => ("hub", "api/v1/models".to_owned()),
+        ("GET", "models/files") => ("hub", "api/v1/models/files".to_owned()),
+        ("GET", "downloads") => ("hub", "api/v1/tasks".to_owned()),
+        ("POST", "downloads") => ("hub", "api/v1/models/pull".to_owned()),
+        ("POST", "models/update") => ("hub", "api/v1/models/update".to_owned()),
+        ("POST", "models/check-update") => ("hub", "api/v1/models/check-update".to_owned()),
+        ("GET", "runtime") => ("hub", "api/v1/ollama/runtime".to_owned()),
+        ("GET", path) if path.starts_with("downloads/") => (
+            "hub",
+            path.replacen("downloads/", "api/v1/tasks/detail/", 1),
+        ),
+        ("POST", path) if path.starts_with("runtime/") => {
+            let (role, action) = path["runtime/".len()..]
+                .split_once('/')
+                .ok_or_else(invalid)?;
+            if !ROLES.iter().any(|(allowed, _)| *allowed == role)
+                || !matches!(action, "start" | "stop")
+            {
+                return Err(invalid());
+            }
+            (
+                "hub",
+                format!("api/v1/inference-services/v-scheduler-ollama-{role}/models/{action}"),
+            )
+        }
+        _ => return Err(missing()),
+    };
+    if *method == Method::DELETE && active(&row).await {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_TASKS_ACTIVE"));
+    }
+    let bytes = to_bytes(body, 2 << 20).await.map_err(|_| invalid())?;
+    let mut url = format!("{}/{}", row.origin(target.0), target.1);
+    if let Some(query) = parts.uri.query() {
+        url.push('?');
+        url.push_str(query);
+    }
+    let response = client()
+        .request(parts.method, url)
+        .timeout(Duration::from_secs(100))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(bytes)
+        .send()
+        .await
+        .map_err(|_| unavailable_node())?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(Error(status, "OLLAMA_NODE_MODEL_OPERATION_FAILED"));
+    }
+    let data: Value = response.json().await.map_err(|_| unavailable_node())?;
+    if path.starts_with("runtime/") {
+        crate::router::refresh_remote_ollama().await;
+    }
+    Ok(ok(data).into_response())
+}

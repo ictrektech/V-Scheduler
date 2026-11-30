@@ -1,0 +1,600 @@
+use super::*;
+use axum::{
+    body::{Body, to_bytes},
+    extract::Request as HttpRequest,
+    http::{Method, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use std::net::SocketAddrV4;
+
+#[path = "../../../../../../shared/ollama_node.rs"]
+pub mod wire;
+use wire::{Bundle, HUB_PORT, LABEL, Placement, ROLES, Runtime};
+
+type Destinations = HashMap<String, SocketAddrV4>;
+const PREFIX: &str = "v-scheduler-ollama-node";
+const MANAGED: [&str; 4] = ["hub", "qa", "embedding", "rerank"];
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Deploy,
+    Inspect,
+    Remove,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    action: Action,
+    bundle: Bundle,
+    placement: Option<Placement>,
+    #[serde(default)]
+    delete_weights: bool,
+}
+
+fn failed(code: &'static str) -> ModelinferError {
+    ModelinferError::new(codes::SSH_COMMAND_FAILED, code)
+}
+
+fn valid_mirror(value: &str) -> bool {
+    !value.contains('\'')
+        && !value.chars().any(char::is_whitespace)
+        && reqwest::Url::parse(value).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+}
+
+fn owned(name: &str, owner: &str) -> String {
+    format!("verify_owner '{PREFIX}-{name}' '{owner}'")
+}
+
+fn inspect_script(profile: &str, owner: &str, placement: Option<Placement>) -> String {
+    // Use compose project labels and the actual selected profile for existing installations.
+    let suffix = wire::service_suffix(profile).expect("validated profile");
+    let existing = if placement != Some(Placement::Managed) {
+        format!(
+            r#"
+for c in $(docker ps -q --filter 'label=com.docker.compose.service=controller-{suffix}'); do
+  project=$(docker inspect -f '{{{{index .Config.Labels "com.docker.compose.project"}}}}' "$c")
+  case "$project" in vos-app-com-ictrek-v-scheduler-*) ;; *) continue ;; esac
+  if ! docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' "$c" | grep -Fqx 'MODEL_HUB_PROFILE={profile}'; then continue; fi
+  set -- "$@" "$project"
+done
+if [ "$#" -gt 1 ]; then echo multiple_existing; exit 1; fi
+if [ "$#" -eq 1 ]; then
+  echo existing
+  emit_ip hub controller-{suffix} 6005 "$1"
+  {emit}
+  exit 0
+fi
+"#,
+            emit = ROLES
+                .iter()
+                .map(|(name, _)| format!("emit_ip {name} ollama-{name}-{suffix} 11434 \"$1\""))
+                .collect::<Vec<_>>()
+                .join("\n  ")
+        )
+    } else {
+        String::new()
+    };
+    let managed = if placement == Some(Placement::Existing) {
+        String::new()
+    } else {
+        format!(
+            "if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then\n{}\nprintf 'managed\\n'\n{}\nfi\n",
+            MANAGED
+                .iter()
+                .map(|name| format!("{} && running '{PREFIX}-{name}'", owned(name, owner)))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            std::iter::once(("hub", HUB_PORT))
+                .chain(ROLES)
+                .map(|(name, port)| format!("echo '{name} 127.0.0.1 {port}'"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    format!(
+        r#"set -eu
+set --
+verify_owner() {{
+  claim=$(docker inspect --format '{{{{index .Config.Labels "{LABEL}"}}}}' "$1")
+  if [ "$claim" != "$2" ]; then echo ownership_conflict; exit 1; fi
+}}
+running() {{
+  if [ "$(docker inspect --format '{{{{.State.Running}}}}' "$1")" != true ]; then echo stopped; exit 1; fi
+}}
+emit_ip() {{
+  id=$(docker ps -q --filter "label=com.docker.compose.project=$4" --filter "label=com.docker.compose.service=$2")
+  [ -n "$id" ]
+  ports=$(docker port "$id" "$3/tcp")
+  port=$(printf '%s\n' "$ports" | awk -F: '$1=="0.0.0.0" || $1=="127.0.0.1" {{print $2}}' | sort -u)
+  case "$port" in ''|*[!0-9]*) exit 1 ;; esac
+  printf '%s 127.0.0.1 %s\n' "$1" "$port"
+}}
+{existing}{managed}"#
+    )
+}
+
+fn parse_destinations(output: &str) -> Option<(Placement, Destinations)> {
+    let mut lines = output.lines();
+    let mode = match lines.next()? {
+        "managed" => Placement::Managed,
+        "existing" => Placement::Existing,
+        _ => return None,
+    };
+    let mut endpoints = HashMap::new();
+    for line in lines {
+        let [role, ip, port] = line.split_whitespace().collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        if !MANAGED.contains(&role) {
+            return None;
+        }
+        if endpoints
+            .insert(
+                role.to_owned(),
+                SocketAddrV4::new(ip.parse().ok()?, port.parse().ok()?),
+            )
+            .is_some()
+        {
+            return None;
+        }
+    }
+    (endpoints.len() == MANAGED.len()).then_some((mode, endpoints))
+}
+
+async fn inspect(
+    app: &Manager,
+    target: &SshTarget,
+    command: &Command,
+) -> std::result::Result<Option<(Placement, Destinations)>, ModelinferError> {
+    let out = app
+        .ssh
+        .run_with_timeout(
+            target,
+            &inspect_script(
+                &command.bundle.profile,
+                &command.bundle.owner,
+                command.placement,
+            ),
+            Duration::from_secs(15),
+        )
+        .await?;
+    if out.success() {
+        if out.stdout.trim().is_empty() {
+            return Ok(None);
+        }
+        return parse_destinations(&out.stdout)
+            .map(Some)
+            .ok_or_else(|| failed("ollama_node_incomplete"));
+    }
+    Err(failed(match out.stdout.lines().last() {
+        Some("ownership_conflict") => "ollama_node_owned",
+        Some("multiple_existing") => "ollama_node_ambiguous",
+        Some("stopped") => "ollama_node_stopped",
+        _ => "ollama_node_incomplete",
+    }))
+}
+
+fn deploy_script(bundle: &Bundle, mount: Option<String>) -> String {
+    let owner = &bundle.owner;
+    let volume = format!("{PREFIX}-{owner}-data");
+    let network = format!("{PREFIX}-{owner}-net");
+    let gpu = if wire::nvidia(&bundle.profile) {
+        "--runtime=nvidia"
+    } else {
+        ""
+    };
+    let share = mount
+        .map(|p| format!("--mount 'type=bind,src={p},dst=/modelhub-shared,readonly'"))
+        .unwrap_or_default();
+    let mut script = format!(
+        r#"set -eu
+for c in {PREFIX}-hub {PREFIX}-qa {PREFIX}-embedding {PREFIX}-rerank; do
+  if docker inspect "$c" >/dev/null 2>&1; then
+    [ "$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' "$c")" = '{owner}' ]
+  fi
+done
+docker network inspect '{network}' >/dev/null 2>&1 || docker network create --label '{LABEL}={owner}' '{network}' >/dev/null
+docker volume create --label '{LABEL}={owner}' '{volume}' >/dev/null
+ensure() {{
+  name=$1; shift
+  if docker inspect "$name" >/dev/null 2>&1; then docker start "$name" >/dev/null; else
+    docker run -d --pull=never --name "$name" --network '{network}' --label '{LABEL}={owner}' --restart unless-stopped \
+      --security-opt no-new-privileges --mount 'type=volume,src={volume},dst=/data' "$@" >/dev/null
+  fi
+}}
+"#
+    );
+    for (role, port) in ROLES {
+        script.push_str(&format!(
+            "ensure '{PREFIX}-{role}' --network-alias 'v-scheduler-ollama-{role}' -p '127.0.0.1:{port}:11434' {gpu} -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /usr/bin/ollama '{}' serve\n",
+            bundle.images.ollama));
+    }
+    let mirror = bundle
+        .hf_mirror
+        .as_ref()
+        .map(|endpoint| format!("-e HF_MIRROR_ENABLED=true -e 'HF_ENDPOINT={endpoint}'"))
+        .unwrap_or_default();
+    script.push_str(&format!(
+        "ensure '{PREFIX}-hub' -p '127.0.0.1:{HUB_PORT}:6005' {share} {mirror} -e MODELS_BASE_DIR=/data -e SCHEDULER_REMOTE_OLLAMA_WORKER=true '{}' model-hub --listen 0.0.0.0:6005\n",
+        bundle.images.scheduler));
+    script
+}
+
+fn remove_script(bundle: &Bundle, purge: bool) -> String {
+    let owner = &bundle.owner;
+    let volume = format!("{PREFIX}-{owner}-data");
+    let network = format!("{PREFIX}-{owner}-net");
+    let dir = model_hub_mount_dir(owner);
+    let destroy_volume = if purge {
+        format!(
+            r#"if docker volume inspect '{volume}' >/dev/null 2>&1; then
+  [ "$(docker volume inspect -f '{{{{index .Labels "{LABEL}"}}}}' '{volume}')" = '{owner}' ]
+  docker volume rm '{volume}' >/dev/null
+fi"#
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"set -eu
+for c in {PREFIX}-hub {PREFIX}-qa {PREFIX}-embedding {PREFIX}-rerank; do
+  if docker inspect "$c" >/dev/null 2>&1; then
+    [ "$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' "$c")" = '{owner}' ]
+    docker update --restart=no "$c" >/dev/null
+    docker stop "$c" >/dev/null
+    docker rm "$c" >/dev/null
+  fi
+done
+if docker network inspect '{network}' >/dev/null 2>&1; then
+  [ "$(docker network inspect -f '{{{{index .Labels "{LABEL}"}}}}' '{network}')" = '{owner}' ]
+  docker network rm '{network}' >/dev/null
+fi
+if mountpoint -q '{dir}'; then umount '{dir}' || sudo -n umount '{dir}'; fi
+rmdir '{dir}' 2>/dev/null || true
+{destroy_volume}
+"#
+    )
+}
+
+pub async fn lifecycle(
+    State(app): App,
+    Path(id): Path<String>,
+    Json(command): Json<Command>,
+) -> Result<Runtime> {
+    let node = nodes::get_node(&app.db, &id).await?;
+    let view = NodeView::from(node.clone());
+    if view.profile.as_deref() != Some(&command.bundle.profile)
+        || !wire::PROFILES.contains(&command.bundle.profile.as_str())
+        || !wire::owner_valid(&command.bundle.owner)
+        || !valid_image(&command.bundle.images.scheduler)
+        || !valid_image(&command.bundle.images.ollama)
+        || command
+            .bundle
+            .hf_mirror
+            .as_deref()
+            .is_some_and(|value| !valid_mirror(value))
+    {
+        return Err(failed("ollama_node_profile_mismatch"));
+    }
+    let target = nodes::ssh_target_of(&node);
+    if matches!(&target.auth, modelinfer::ssh::SshAuth::Local) {
+        return Err(failed("ollama_node_target_is_local"));
+    }
+    let _serial = app.ollama_lifecycle.lock().await;
+    let key = (id, command.bundle.owner.clone());
+    if matches!(command.action, Action::Remove) {
+        app.ollama_destinations.lock().await.remove(&key);
+        let placement = command.placement.unwrap_or(Placement::Managed);
+        if placement == Placement::Managed {
+            let out = app
+                .ssh
+                .run_with_timeout(
+                    &target,
+                    &remove_script(&command.bundle, command.delete_weights),
+                    Duration::from_secs(85),
+                )
+                .await?;
+            if !out.success() {
+                return Err(failed("ollama_node_remove_failed"));
+            }
+        }
+        return Ok(Json(Runtime {
+            placement,
+            running: false,
+            nfs: false,
+        }));
+    }
+    let observed = inspect(&app, &target, &command).await;
+    if let Ok(Some((placement, endpoints))) = observed {
+        app.ollama_destinations.lock().await.insert(key, endpoints);
+        let nfs = placement == Placement::Managed
+            && node.app_model_hub_nfs
+            && app
+                .ssh
+                .run_with_timeout(
+                    &target,
+                    &format!(
+                        "mountpoint -q '{}'",
+                        model_hub_mount_dir(&command.bundle.owner)
+                    ),
+                    Duration::from_secs(5),
+                )
+                .await
+                .is_ok_and(|out| out.success());
+        return Ok(Json(Runtime {
+            placement,
+            running: true,
+            nfs,
+        }));
+    }
+    if matches!(command.action, Action::Inspect) {
+        app.ollama_destinations.lock().await.remove(&key);
+        return Ok(Json(Runtime {
+            placement: command.placement.unwrap_or(Placement::Managed),
+            running: false,
+            nfs: false,
+        }));
+    }
+    if let Err(error) = observed {
+        if error.msg != "ollama_node_stopped" && error.msg != "ollama_node_incomplete" {
+            return Err(error);
+        }
+    }
+    if command.placement == Some(Placement::Existing) {
+        return Err(failed("ollama_node_existing_unavailable"));
+    }
+    for image in [
+        &command.bundle.images.scheduler,
+        &command.bundle.images.ollama,
+    ] {
+        let repository = application_backend::image_repository(image)
+            .ok_or_else(|| failed("invalid_backend_image"))?;
+        image_delivery::prepare(&app.ssh, &target, image, repository, &node.arch).await?;
+    }
+    let mount = if node.app_model_hub_nfs {
+        mount_model_hub(&target, &command.bundle.owner).await
+    } else {
+        None
+    };
+    let out = app
+        .ssh
+        .run_with_timeout(
+            &target,
+            &deploy_script(&command.bundle, mount.clone()),
+            Duration::from_secs(90),
+        )
+        .await?;
+    if !out.success() {
+        return Err(failed(
+            if out.stderr.contains("port is already allocated") {
+                "ollama_node_port_busy"
+            } else {
+                "ollama_node_start_failed"
+            },
+        ));
+    }
+    let (placement, endpoints) = inspect(&app, &target, &command)
+        .await?
+        .ok_or_else(|| failed("ollama_node_incomplete"))?;
+    app.ollama_destinations.lock().await.insert(key, endpoints);
+    Ok(Json(Runtime {
+        placement,
+        running: true,
+        nfs: mount.is_some(),
+    }))
+}
+
+fn allowed(role: &str, method: &Method, path: &str) -> bool {
+    if role == "hub" {
+        if let Some(tail) = path.strip_prefix("api/v1/node-weights/") {
+            return match method.as_str() {
+                "POST" => {
+                    matches!(tail, "shared" | "transfers")
+                        || tail
+                            .strip_prefix("transfers/")
+                            .and_then(|s| s.strip_suffix("/complete"))
+                            .is_some_and(|id| {
+                                id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                            })
+                }
+                "PUT" => tail
+                    .strip_prefix("transfers/")
+                    .and_then(|s| s.split_once('/'))
+                    .is_some_and(|(id, index)| {
+                        id.len() == 64
+                            && id.bytes().all(|b| b.is_ascii_hexdigit())
+                            && index.parse::<usize>().is_ok()
+                    }),
+                _ => false,
+            };
+        }
+        return match method.as_str() {
+            "GET" => {
+                matches!(
+                    path,
+                    "health"
+                        | "api/v1/models"
+                        | "api/v1/models/files"
+                        | "api/v1/tasks"
+                        | "api/v1/ollama/runtime"
+                        | "api/v1/inference-services"
+                ) || path.strip_prefix("api/v1/tasks/detail/").is_some_and(|id| {
+                    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            }
+            "POST" => {
+                matches!(
+                    path,
+                    "api/v1/models/pull"
+                        | "api/v1/models/update"
+                        | "api/v1/models/check-update"
+                        | "api/v1/models/sync"
+                        | "api/v1/ollama/runtime/start"
+                        | "api/v1/ollama/runtime/stop"
+                ) || path
+                    .strip_prefix("api/v1/inference-services/v-scheduler-ollama-")
+                    .is_some_and(|tail| {
+                        ROLES.iter().any(|(role, _)| {
+                            tail.strip_prefix(role)
+                                .is_some_and(|s| matches!(s, "/models/start" | "/models/stop"))
+                        })
+                    })
+            }
+            "DELETE" => path == "api/v1/models",
+            _ => false,
+        };
+    }
+    match (role, method.as_str(), path) {
+        (_, "GET", "api/tags" | "api/ps" | "v1/models") => true,
+        (
+            "qa",
+            "POST",
+            "api/show" | "v1/chat/completions" | "v1/completions" | "api/chat" | "api/generate",
+        ) => true,
+        ("embedding", "POST", "api/show" | "v1/embeddings" | "api/embed") => true,
+        ("rerank", "POST", "api/show" | "v1/rerank" | "api/rerank") => true,
+        _ => false,
+    }
+}
+
+pub async fn proxy(
+    State(app): App,
+    Path((id, owner, role, path)): Path<(String, String, String, String)>,
+    request: HttpRequest,
+) -> Response {
+    use std::sync::OnceLock;
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let unavailable =
+        || (StatusCode::SERVICE_UNAVAILABLE, "OLLAMA_NODE_UNAVAILABLE").into_response();
+    if !wire::owner_valid(&owner) || !allowed(&role, request.method(), &path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(destination) = app
+        .ollama_destinations
+        .lock()
+        .await
+        .get(&(id.clone(), owner))
+        .and_then(|rows| rows.get(&role))
+        .copied()
+    else {
+        return unavailable();
+    };
+    let Ok(node) = nodes::get_node(&app.db, &id).await else {
+        return unavailable();
+    };
+    let Ok(guard) = app.ollama_connections.clone().try_acquire_owned() else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
+    let (parts, body) = request.into_parts();
+    let Ok(body) = to_bytes(body, 32 << 20).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let Ok(local) = app
+        .ssh
+        .tcp_relay(nodes::ssh_target_of(&node), destination)
+        .await
+    else {
+        return unavailable();
+    };
+    let client = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(12))
+            .read_timeout(Duration::from_secs(600))
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap()
+    });
+    let mut url = format!("http://{local}/{path}");
+    if let Some(query) = parts.uri.query() {
+        url.push('?');
+        url.push_str(query);
+    }
+    let mut upstream = client
+        .request(parts.method, url)
+        .header(header::CONNECTION, "close")
+        .body(body);
+    if let Some(value) = parts.headers.get(header::CONTENT_TYPE) {
+        upstream = upstream.header(header::CONTENT_TYPE, value);
+    }
+    let Ok(response) = upstream.send().await else {
+        return unavailable();
+    };
+    let status = response.status();
+    let content = response.headers().get(header::CONTENT_TYPE).cloned();
+    let stream =
+        futures_util::stream::try_unfold((response, guard), |(mut response, guard)| async move {
+            Ok::<_, reqwest::Error>(
+                response
+                    .chunk()
+                    .await?
+                    .map(|chunk| (chunk, (response, guard))),
+            )
+        });
+    let mut reply = (status, Body::from_stream(stream)).into_response();
+    if let Some(content) = content {
+        reply.headers_mut().insert(header::CONTENT_TYPE, content);
+    }
+    reply
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_bundle_uses_loopback_and_starts_only_servers() {
+        let bundle = Bundle {
+            owner: "1".repeat(32),
+            profile: "amd-cpu".into(),
+            images: wire::Images {
+                scheduler: "registry.example.test/scheduler:1".into(),
+                ollama: "registry.example.test/ollama:1".into(),
+            },
+            hf_mirror: Some("https://hf-mirror.com".into()),
+        };
+        let script = deploy_script(&bundle, None);
+        for (_, port) in ROLES {
+            assert!(script.contains(&format!("127.0.0.1:{port}:11434")));
+        }
+        assert!(script.contains("127.0.0.1:43005:6005"));
+        assert!(
+            script.contains("-e HF_MIRROR_ENABLED=true -e 'HF_ENDPOINT=https://hf-mirror.com'")
+        );
+        assert!(!valid_mirror("https://user:secret@example.com"));
+        assert!(!valid_mirror("https://example.com/'"));
+        assert_eq!(script.matches("OLLAMA_PRELOAD_ENABLED=false").count(), 3);
+        assert!(!script.contains("--runtime=nvidia"));
+        let state = inspect_script("amd-cpu", &bundle.owner, Some(Placement::Existing));
+        assert!(state.contains("controller-amd-without-cuda"));
+        assert!(state.contains("ollama-rerank-amd-without-cuda"));
+        assert!(!state.contains("docker rm"));
+    }
+
+    #[test]
+    fn route_filters_native_control_by_role_and_blocks_arbitrary_files() {
+        assert!(allowed("qa", &Method::POST, "v1/chat/completions"));
+        assert!(allowed("embedding", &Method::POST, "v1/embeddings"));
+        assert!(!allowed("embedding", &Method::POST, "v1/chat/completions"));
+        assert!(!allowed("qa", &Method::POST, "api/pull"));
+        assert!(!allowed("hub", &Method::POST, "api/v1/import-archive"));
+        assert!(!allowed(
+            "hub",
+            &Method::GET,
+            "api/v1/tasks/detail/../../registry"
+        ));
+        let sample = "existing\nhub 127.0.0.1 36005\nqa 127.0.0.1 12434\nembedding 127.0.0.1 12435\nrerank 127.0.0.1 12436\n";
+        assert!(parse_destinations(sample).is_some());
+        assert!(parse_destinations(&format!("{sample}qa 127.0.0.1 42")).is_none());
+    }
+}

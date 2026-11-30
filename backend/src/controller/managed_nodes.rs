@@ -59,7 +59,7 @@ pub(super) async fn forward(
             let in_use: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM vrs_backend_deployments
                  WHERE target_kind='ssh' AND target_id=$1 AND state<>'removed'
-                 AND ($2::text IS NULL OR host<>$2))",
+                 AND ($2::text IS NULL OR host<>$2)) OR EXISTS (SELECT 1 FROM vrs_ollama_nodes WHERE node_id=$1 AND state<>'removed' AND ($2::text IS NULL OR host<>$2))",
             )
             .bind(node_id)
             .bind(host_change)

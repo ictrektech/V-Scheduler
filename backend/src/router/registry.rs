@@ -95,7 +95,7 @@ impl Upstream {
             || (!self.owner.is_empty() && self.owner == id.owner)
     }
     pub fn manageable(&self, id: &Identity) -> bool {
-        id.admin || self.owner.is_empty() || self.owner == id.owner
+        id.admin || (self.source != "ollama-node" && (self.owner.is_empty() || self.owner == id.owner))
     }
     pub fn live(&self) -> bool {
         self.healthy && (self.source=="api" || self.expires_at.is_none_or(|at| at > Utc::now()))
@@ -499,6 +499,7 @@ impl Registry {
         let (mut found, mut live, mut compatible) = (false, false, false);
         for u in self.upstreams.values() {
             if selected_upstream.is_some_and(|key| u.id != key) { continue; }
+            if u.source=="ollama-node" && !crate::controller::ollama_nodes::routable(&u.id) { continue; }
             if !pinned.is_empty() && u.id != pinned {
                 continue;
             }
@@ -507,7 +508,7 @@ impl Registry {
                 if let Some(model)=listed { Some(model.clone()) } else {
                     // Legacy pinned calls may name an undiscovered model only
                     // with full upstream visibility; scoped keys never may.
-                    if id.key_models.is_some() || !u.visible(id) || self.models.get(&u.id).is_some_and(|models| models.iter().any(|m| !m.visible(u, id))) {
+                    if u.source=="ollama-node" || id.key_models.is_some() || !u.visible(id) || self.models.get(&u.id).is_some_and(|models| models.iter().any(|m| !m.visible(u, id))) {
                         continue;
                     }
                     Some(Model {id:requested.into(),..Model::default()})
@@ -532,7 +533,7 @@ impl Registry {
                 continue;
             }
             live = true;
-            if (pinned.is_empty() || path == "/ocr" || u.protocol == "paddleocr") && !supports(u, &model, path) {
+            if (pinned.is_empty() || path == "/ocr" || u.protocol == "paddleocr" || u.source=="ollama-node") && !supports(u, &model, path) {
                 continue;
             }
             compatible = true;

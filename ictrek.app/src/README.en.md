@@ -1,5 +1,7 @@
 # V-Scheduler Resource Scheduling
 
+Under **Node Management → Remote Ollama**, deploy all three Ollama services together or attach an existing VOS V-Scheduler on the same hardware Profile. Choose direct download on the target, read-only Model Hub NFS, or SSH copying to prepare weights. Start Ollama models by role and configure access keys from **Models & upstreams**. Removing a managed group retains its private weights by default. See **API Documentation → Scheduling Management API → Remote Ollama** for the integration contract.
+
 To upgrade an existing installation, retain its storage and select the canonical hardware Profile. Map `amd` and `arm` to `amd-cuda` and `arm-cuda`, `amd-without-cuda` and `arm-without-cuda` to `amd-cpu` and `arm-cpu`, and `l4t` to `jetson-orin`. Replace `thor-spark` with `jetson-thor` or `dgx-spark` according to the device. Select `jetson-thor` if the device only advertises the legacy `thor-spark` identifier. Supply the updated Profile explicitly for API upgrades. To roll back, select the corresponding old Profile. Deployment and inference request contracts stay the same.
 
 Open **API Documentation → Application integration → Choose execution nodes for applications** for the built-in workflow and request examples for deployment, verified weights, model registration and execution on the chosen node. The Scheduler API contract is unchanged.

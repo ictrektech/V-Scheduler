@@ -153,8 +153,48 @@ pub(super) fn heartbeats(g: Arc<Gateway>) -> tokio::task::JoinHandle<()> {
         loop {timer.tick().await;g.registry.lock().unwrap().prune_services(Utc::now());}
     })
 }
+pub(super) async fn remote_ollama(g: &Gateway) {
+    let sources=crate::controller::ollama_nodes::sources();
+    let mut keep=std::collections::BTreeSet::new();
+    let results=futures_util::future::join_all(sources.into_iter().map(|source| async move {
+        let response=get(g,format!("{}/api/ps",source.origin),None).await;
+        (source,response)
+    })).await;
+    let mut registry=g.registry.lock().unwrap();
+    for (source,result) in results {
+        let id=format!("ollama-node-{}-{}",source.node_id,source.role);
+        keep.insert(id.clone());
+        let rows=result.as_ref().and_then(|value|value["models"].as_array());
+        let (kind,role,cap,endpoints)=match source.role {
+            "embedding"=>("embedding","embedding","embedding",vec!["embeddings"]),
+            "rerank"=>("rerank","rerank","rerank",vec!["rerank"]),
+            _=>("chat","generate","chat",vec!["chat_completions","completions"]),
+        };
+        let models=rows.into_iter().flatten().filter_map(|model| {
+            let name=model["name"].as_str().or_else(||model["model"].as_str())?;
+            (!name.is_empty()).then(||Model{id:name.into(),kind:kind.into(),capabilities:vec![cap.into()],
+                endpoints:endpoints.iter().map(|name|(*name).into()).collect(),..Default::default()})
+        }).collect();
+        let upstream=Upstream {id:id.clone(), name:format!("{} · Ollama {}",source.name,source.role),
+            kind:"local".into(), role:role.into(), model_prefix:id, source:"ollama-node".into(),
+            base_url:format!("{}/v1",source.origin), protocol:if source.role=="qa" {"chat_completions"} else {"openai"}.into(),
+            visibility:"public".into(), healthy:rows.is_some(), ..Default::default()};
+        registry.put(upstream,models);
+    }
+    let stale: Vec<_>=registry.upstreams.values().filter(|u|u.source=="ollama-node"&&!keep.contains(&u.id))
+        .map(|u|u.id.clone()).collect();
+    for id in stale {registry.upstreams.remove(&id);registry.models.remove(&id);}
+}
+
 pub(super) fn start(g: Arc<Gateway>) -> Vec<tokio::task::JoinHandle<()>> {
     let mut tasks = vec![heartbeats(g.clone())];
+    let gateway=g.clone();
+    tasks.push(tokio::spawn(async move {
+        loop {
+            remote_ollama(&gateway).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    }));
     let raw = env("V_ROUTER_DISCOVERY_INTERVAL", "30s");
     let seconds = raw
         .trim_end_matches('s')

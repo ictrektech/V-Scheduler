@@ -5,6 +5,9 @@ fn view(r: &Registry, u: &Upstream, id: &Identity) -> Value {
     let mut v = serde_json::to_value(u).unwrap();
     v["model_prefix"] = json!(u.display_prefix());
     v["api_key"] = json!("");
+    if u.source=="ollama-node" {
+        v["base_url"]=json!("http://v-scheduler:8080/v1");
+    }
     v["provider_credentials"] = Value::Null;
     v["has_provider_credentials"] = json!(!u.provider_credentials.is_null());
     v["has_key"] = json!(!u.api_key.is_empty());

@@ -1,5 +1,6 @@
 mod archive;
 mod download;
+pub(crate) mod node_weights;
 mod runtime;
 mod scan;
 mod specification;
@@ -179,6 +180,7 @@ fn router(hub: Arc<Hub>) -> Router {
  .route("/api/v1/version",get(||async{Json(specification::version())}))
  .route("/openapi.json",get(||async{Json(specification::openapi())}))
  .route("/docs",get(||async{axum::response::Html("<!doctype html><html><meta charset=utf-8><title>Model management API</title><h1>V-Scheduler model management API</h1><p>Open the Model management API tab in V-Scheduler for the guide and interactive operation reference.</p><a href=\"openapi.json\">OpenAPI 3.1 JSON</a></html>")}))
+ .merge(node_weights::routes())
  .layer(DefaultBodyLimit::max(2*1024*1024))
  .layer(axum::middleware::from_fn(crate::contract::normalize_errors)).layer(tower_http::cors::CorsLayer::permissive()).with_state(hub)
 }

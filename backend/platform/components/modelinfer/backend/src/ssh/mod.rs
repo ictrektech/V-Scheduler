@@ -270,6 +270,37 @@ impl Default for RealSshExec {
 }
 
 impl RealSshExec {
+    /// Open a one-request loopback TCP relay through the node's authenticated SSH connection.
+    pub async fn tcp_relay(
+        &self,
+        target: SshTarget,
+        destination: std::net::SocketAddrV4,
+    ) -> std::io::Result<std::net::SocketAddr> {
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+        let local = listener.local_addr()?;
+        let connect_timeout = self.connect_timeout;
+        tokio::spawn(async move {
+            let Ok(Ok((socket, _))) = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await else { return };
+            match target.auth {
+                SshAuth::Local => {
+                    if let Ok(mut remote) = tokio::net::TcpStream::connect(destination).await {
+                        let mut socket = socket;
+                        let _ = tokio::io::copy_bidirectional(&mut socket, &mut remote).await;
+                    }
+                }
+                _ => {
+                    if let Ok(socket) = socket.into_std() {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            relay_connection(&target, destination, socket, connect_timeout)
+                        }).await;
+                    }
+                }
+            }
+        });
+        Ok(local)
+    }
+
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -807,6 +838,76 @@ fn collect_output(
 }
 
 /// 建立并认证 SSH 会话
+/// Relay one bounded pair of streams. The caller sends Connection: close.
+fn relay_connection(
+    target: &SshTarget,
+    destination: std::net::SocketAddrV4,
+    mut socket: TcpStream,
+    connect_timeout: Duration,
+) -> std::io::Result<()> {
+    use std::io::ErrorKind::WouldBlock;
+    use std::time::Instant;
+
+    let unavailable = |_| std::io::Error::other("SSH TCP relay unavailable");
+    let session = connect_session(target, connect_timeout, Duration::from_secs(10))
+        .map_err(|_| std::io::Error::other("SSH connection unavailable"))?;
+    let mut channel = session.channel_direct_tcpip(&destination.ip().to_string(), destination.port(), None)
+        .map_err(unavailable)?;
+    session.set_blocking(false);
+    socket.set_nonblocking(true)?;
+    let mut input = [0; 32 * 1024];
+    let mut output = [0; 32 * 1024];
+    let mut to_remote = (0, 0);
+    let mut to_client = (0, 0);
+    let mut client_eof = false;
+    let mut remote_eof = false;
+    let mut sent_eof = false;
+    let mut last_data = Instant::now();
+    while last_data.elapsed() < Duration::from_secs(600) {
+        let mut progress = false;
+        if !client_eof && to_remote.0 == to_remote.1 {
+            match socket.read(&mut input) {
+                Ok(0) => { client_eof = true; progress = true; }
+                Ok(count) => { to_remote = (0, count); progress = true; }
+                Err(e) if e.kind() == WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if to_remote.0 < to_remote.1 {
+            match channel.write(&input[to_remote.0..to_remote.1]) {
+                Ok(count) => { to_remote.0 += count; progress |= count != 0; }
+                Err(e) if e.kind() == WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        } else if client_eof && !sent_eof && channel.send_eof().is_ok() {
+            sent_eof = true;
+        }
+        if !remote_eof && to_client.0 == to_client.1 {
+            match channel.read(&mut output) {
+                Ok(0) => { remote_eof = channel.eof(); }
+                Ok(count) => { to_client = (0, count); progress = true; }
+                Err(e) if e.kind() == WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if to_client.0 < to_client.1 {
+            match socket.write(&output[to_client.0..to_client.1]) {
+                Ok(count) => { to_client.0 += count; progress |= count != 0; }
+                Err(e) if e.kind() == WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        } else if remote_eof {
+            break;
+        }
+        if progress {
+            last_data = Instant::now();
+        } else {
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+    Ok(())
+}
+
 fn connect_session(
     target: &SshTarget,
     connect_timeout: Duration,

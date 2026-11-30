@@ -1,0 +1,73 @@
+# 分节点 Ollama / Remote Ollama
+
+## 部署和调用
+
+1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记具备 Docker 的节点，指定已支持的固定硬件 Profile。打开「节点管理 → 分节点 Ollama」，选择目标，点击「部署或接入三个 Ollama」。新部署从已安装软件包的发布清单选择目标架构镜像，并创建对话、向量、重排三个 Ollama 和一个权重管理容器。全部以空闲状态启动。节点上已运行同 Profile 的 VOS V-Scheduler 时使用现有服务。
+2. 在分节点的「准备模型权重」选择来源 `ollama`、`hf` 或 `ms`。目标节点直接下载支持 Ollama 模型名或 HF/MS 的 `org/repo`。只读 NFS 从已挂载的主 Model Hub 读取，SSH 从主节点的 Model Hub 复制并验证 SHA-256。NFS 共享未就绪时可选择 SSH 或在目标节点下载。已有 VOS 实例使用其自己的 Model Hub。
+3. 等待任务完成。对 Ollama 权重选择对话、向量或重排并启动模型。HF/MS 文件可由目标节点上的兼容推理服务使用。Ollama 启动需要已导入的 Ollama 模型名。按模型实际能力选择服务。
+4. 在「模型与上游」按目标节点名称找到模型。复制「调用方式」的地址与完整模型 ID。使用管理员签发的模型访问 Key 或有权限的 VOS 用户令牌。在需要调度策略时为该上游设置资源预算和绑定，管理员也可以明确对单个模型直接放行。
+5. 更新或删除权重前停止该模型并等待任务完成。使用「更新权重」重新执行当前权重来源的准备方式。点击「撤销部署」移除本机创建的容器，默认保留私有权重卷。明确选中清理才删除该卷。接入已有 VOS 实例时，撤销只清除主节点的接入记录。
+
+新部署固定监听目标节点的回环端口。权重管理使用 `43005`，三个 Ollama 分别使用 `43034`、`43134`、`43234`。主节点经已登记的 SSH 通道连接。其他应用统一通过主节点的网关和模型访问 Key 调用。
+
+若节点无法访问 Hugging Face 官方源，可在主 V-Scheduler 安装配置启用 `HF_MIRROR_ENABLED` 并设置 `HF_ENDPOINT`。新部署的下载服务采用同一镜像地址。应用配置变更后，撤销再部署可保留私有权重，并让新的下载服务读取设置。主节点的下载凭据仅保存在主节点。
+
+## Deploy and invoke
+
+1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Select it under **Node Management → Remote Ollama** and deploy or attach all three Ollama services. Provisioning uses published images for the target Profile and starts chat, embedding, rerank and weight-management services without warming models. A running VOS V-Scheduler on the same Profile can be attached.
+2. Select `ollama`, `hf` or `ms` in **Prepare model weights**. Use an Ollama model name or a Hugging Face or ModelScope `org/repo`. Direct downloads run on the target node. Read-only NFS reads verified files from the primary Model Hub share. SSH copies selected files from the primary hub and verifies SHA-256. If the share is unavailable, choose SSH or direct download. An attached VOS instance uses its existing Model Hub.
+3. After preparation, start a compatible Ollama model on chat, embedding or rerank. HF/MS files are available to compatible runtimes on the target. Ollama expects an imported Ollama model name.
+4. Under **Models & upstreams**, find the target by name and open its invocation examples. Use the qualified model ID and a scoped model access key or an authorized VOS user token. Configure a resource budget and binding when required. An administrator may explicitly allow direct routing for a model.
+5. Stop the target model and wait for its work to finish before updating or deleting weights. **Update weights** follows the model's current preparation method. Removing a managed deployment stops its containers and retains its private weights by default. Explicit cleanup deletes the deployment's private volume. Detaching an existing VOS instance removes the primary controller's association.
+
+New deployments listen on fixed target loopback ports. Weight management uses `43005`. The three Ollama roles use `43034`, `43134` and `43234`. The primary reaches them over the registered SSH connection. Application clients use the primary gateway and model access keys.
+
+If the target cannot reach Hugging Face, enable `HF_MIRROR_ENABLED` and set `HF_ENDPOINT` in the primary VOS app configuration. New target download services use the same mirror address. Remove and redeploy the group with its private volume retained to apply a change. Download credentials remain on the primary.
+
+## 管理接口 / Management API
+
+Use the VOS same-origin base `/api/com.ictrek.v-scheduler/scheduler/api/v1` or `http://v-scheduler:38120/api/v1` from an application container. Send a VOS administrator Bearer token. JSON mutations use `Content-Type: application/json`. In the app open **API Documentation → Scheduling Management API → Remote Ollama** for types, responses and errors.
+
+以下路径以调度管理 API 为基址，使用 VOS 管理员 Bearer 令牌。成功响应为 `code=OK` 和 `data`。应用内「API 文档 → 调度管理 API → 分节点 Ollama」列出字段、响应和错误。
+
+| HTTP | Path | Data / 用法 |
+| --- | --- | --- |
+| GET | `/ollama-nodes` | Up to 200 groups in `data.items` / 最多 200 条部署 |
+| PUT, GET, DELETE | `/ollama-nodes/{id}` | Deploy or retry, inspect, or remove by registered SSH node ID. DELETE accepts optional `delete_weights` boolean / 按节点 ID 部署、重试、查看和撤销，默认保留权重 |
+| GET, DELETE | `/ollama-nodes/{id}/models` | GET accepts `status` (`ready` by default, `all`, `pulling`, `failed`, `deleting`). DELETE requires `model_id` / 列出或按 ID 删除权重 |
+| GET | `/ollama-nodes/{id}/models/files?model_id=…` | List HF/MS files / 列出节点仓库文件 |
+| POST | `/ollama-nodes/{id}/models/update?model_id=…` | Update a direct-download model / 从目标节点更新直接下载的模型 |
+| POST | `/ollama-nodes/{id}/models/check-update?model_id=…` | Compare with the repository / 检查上游版本 |
+| GET, POST | `/ollama-nodes/{id}/downloads` | List downloads or submit `source`, `model_id`, and optional `files`, `append`, `force` as in Model Hub / 直接下载与任务列表 |
+| GET | `/ollama-nodes/{id}/downloads/{task_id}` | Inspect a native Model Hub download / 查看下载阶段 |
+| GET, POST | `/ollama-nodes/{id}/transfers` | Inspect or submit `method` (`nfs` or `ssh`), `source` (`hf`, `ms`, `ollama`), and `model_id` / 查询或提交权重传输 |
+| GET | `/ollama-nodes/{id}/runtime` | `data.runtimes` contains actual running models / 查看三个 Ollama 的实际运行模型 |
+| POST | `/ollama-nodes/{id}/runtime/{role}/{action}` | `qa`, `embedding`, `rerank` and `start` or `stop`. Body contains `model`. When starting, optional `keep_alive` controls residency. Check `confirmed` / 指定角色和模型启停，检查确认回执 |
+
+Deployments report `pending`, `ready`, `failed`, `removing`, `removed` or `remove_failed`. The list hides removed deployments. The new worker uses `placement=managed`. Attached instances use `placement=existing`. `placement=null` means placement is still unresolved. Check `last_error` when a deployment fails or a previously ready node becomes unreachable.
+
+部署记录包含 `pending`、`ready`、`failed`、`removing`、`removed`、`remove_failed`。列表隐藏已撤销记录。新部署为 `placement=managed`，已有实例为 `existing`，尚未确定为 `null`。部署失败或节点失联时查看 `last_error`。
+
+Download phases follow Model Hub `PENDING`, `DOWNLOADING`, `VERIFYING`, `READY`, `FAILED` and `error_msg`. Cross-node transfers report `queued`, `running`, `succeeded` or `failed`, with bytes and a failure code. NFS can leave `bytes_total` null. Retry the same source, model and method after an SSH interruption to resume confirmed offsets. Prepare a shared snapshot again after the primary updates it. The API runs one transfer at a time per node.
+
+直接下载沿用 Model Hub 阶段 `PENDING`、`DOWNLOADING`、`VERIFYING`、`READY`、`FAILED` 和 `error_msg`。跨节点传输返回 `queued`、`running`、`succeeded`、`failed`、字节数和失败码。NFS 的 `bytes_total` 可以为 `null`。SSH 中断后以相同参数重试可继续已确认分块。共享文件更新后重新选择该模型准备。每个节点同时处理一个传输。
+
+For HTTP 401 or 403, renew the VOS identity or check administrator access. For HTTP 409, check task state, model activity and whether the attachment supports cleanup or transfer. For HTTP 503, verify SSH, target Profile, Docker and image prerequisites. Check `OLLAMA_NODE_PORT_IN_USE` for a fixed port conflict and `OLLAMA_NODE_NFS_UNAVAILABLE` for an unmounted share.
+
+HTTP 401 或 403 时检查 VOS 登录与管理员权限。HTTP 409 时查看该节点的任务、模型活动和支持的部署操作。HTTP 503 时检查 SSH、目标 Profile、Docker 和已发布镜像。`OLLAMA_NODE_PORT_IN_USE` 表示固定端口被占用。`OLLAMA_NODE_NFS_UNAVAILABLE` 表示共享尚不可用。
+
+## 调用示例 / Invocation example
+
+Use `GET /v1/models` or **Models & upstreams** to obtain the qualified ID. The route for chat is `/v1/chat/completions`, for embeddings `/v1/embeddings`, and for rerank `/v1/rerank`. The prefix `ollama-node-{id}-{role}/` selects a specific node and role. The remote native services are private transport endpoints.
+
+在「模型与上游」打开对应节点模型的「模型访问 Key」。开发者也可以用管理员的 VOS 用户令牌向主网关发送 `PUT /api/v1/models/access-key`。JSON 中 `upstream_id` 填 `ollama-node-{id}-{role}`，`model` 填目录中的模型 ID，`access_key` 传 `true` 生成、传 16–512 个可见 ASCII 字符设置已有 Key，或传 `null` 撤销。生成的明文只在响应中的 `model_access_keys[].api_key` 返回一次。模型 Key 用于推理与模型发现。下载、传输、部署和启停使用 VOS 管理员令牌。
+
+An administrator can use **Model access key** on a node model, or send `PUT /api/v1/models/access-key` to the primary gateway using a VOS administrator user token. Send JSON with `upstream_id` set to `ollama-node-{id}-{role}`, `model` set to the model ID, and `access_key` set to `true` to generate a key, 16–512 visible ASCII characters to set an existing key, or `null` to revoke it. Generated plaintext appears once in `model_access_keys[].api_key`. Model keys authorize inference and model discovery. Download, transfer, deployment and runtime operations use an administrator token.
+
+```sh
+BASE=http://v-scheduler:8080
+curl -fsS "$BASE/v1/chat/completions" \
+  -H "Authorization: Bearer $MODEL_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"ollama-node-NODE_ID-qa/smollm2:135m","messages":[{"role":"user","content":"Hello"}]}'
+```

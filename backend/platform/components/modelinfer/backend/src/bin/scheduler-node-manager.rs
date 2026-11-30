@@ -4,6 +4,8 @@ mod application_backend;
 mod backend_channel;
 #[path = "scheduler-node-manager/image_delivery.rs"]
 mod image_delivery;
+#[path = "scheduler-node-manager/ollama_nodes.rs"]
+mod ollama_nodes;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
@@ -48,6 +50,9 @@ struct Manager {
     connection_errors: tokio::sync::Mutex<HashMap<String, &'static str>>,
     image_jobs: tokio::sync::Mutex<HashMap<String, ImageJob>>,
     image_slots: tokio::sync::Semaphore,
+    ollama_lifecycle: tokio::sync::Mutex<()>,
+    ollama_destinations: tokio::sync::Mutex<HashMap<(String,String),HashMap<String,std::net::SocketAddrV4>>>,
+    ollama_connections: Arc<tokio::sync::Semaphore>,
 }
 
 type App = State<Arc<Manager>>;
@@ -74,6 +79,9 @@ async fn main() -> anyhow::Result<()> {
         connection_errors: tokio::sync::Mutex::new(HashMap::new()),
         image_jobs: tokio::sync::Mutex::new(HashMap::new()),
         image_slots: tokio::sync::Semaphore::new(2),
+        ollama_lifecycle: Default::default(),
+        ollama_destinations: Default::default(),
+        ollama_connections: Arc::new(tokio::sync::Semaphore::new(48)),
     });
     tokio::spawn(recheck_connections(manager.clone()));
     let app = Router::new()
@@ -84,6 +92,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/nodes/{id}/runtime", post(runtime))
         .route("/nodes/{id}/application-backend", post(application_backend))
         .route("/nodes/{id}/application-backend/channel", post(application_backend_channel))
+        .route("/nodes/{id}/ollama-bundle", post(ollama_nodes::lifecycle))
+        .route("/nodes/{id}/ollama-bundle/{owner}/{role}/{*path}", axum::routing::any(ollama_nodes::proxy))
         .with_state(manager);
     let socket = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)).await?;
     axum::serve(socket, app).await?;

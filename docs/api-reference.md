@@ -652,3 +652,26 @@ V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包
 ### 模型能力和放行设置
 
 在「模型与上游 → 添加单个模型」填写模型 ID，可直接设置模型类型、模型能力和支持接口。添加上游后可在探测列表逐个设置。API 使用 POST /api/v1/upstreams 的 models 数组，每项填写 id，可选 kind、capabilities、endpoints 和 metadata_override。手动添加或已注册的模型在「模型设置 → 编辑元数据」修改，API 使用 PATCH /api/v1/models，填写模型目录中的 model 和 upstream_id。只有上游所有者或管理员可以改。kind 为 chat、embedding 或 unknown，capabilities 和 endpoints 是字符串数组，未声明时沿用探测或按协议推断。注册模型的能力覆盖在重新注册后保留，metadata_override=false 立即恢复最近注册声明。注册模型的可见范围随上游。管理员可从上游已放行的模型行进入「放行与路由」，取消勾选并保存。API 使用 PUT /api/v1/upstreams/{id}/routing 的 direct=false，影响该上游下所有模型，单模型放行使用 PUT /api/v1/model-routing。
+
+## 分节点 Ollama / Remote Ollama
+
+| Method | Path | Operation |
+| --- | --- | --- |
+| GET | `/ollama-nodes` | List remote Ollama nodes |
+| GET | `/ollama-nodes/{id}` | Read a remote Ollama deployment |
+| PUT | `/ollama-nodes/{id}` | Deploy or attach all three Ollama services |
+| DELETE | `/ollama-nodes/{id}` | Remove remote Ollama management |
+| GET | `/ollama-nodes/{id}/transfers` | List cross-node weight preparations |
+| POST | `/ollama-nodes/{id}/transfers` | Prepare weights through NFS or SSH |
+| GET | `/ollama-nodes/{id}/models` | List node weights |
+| DELETE | `/ollama-nodes/{id}/models` | Delete a model from the node |
+| GET | `/ollama-nodes/{id}/models/files` | List HF or MS files on the node |
+| POST | `/ollama-nodes/{id}/models/update` | Update a model on the node |
+| POST | `/ollama-nodes/{id}/models/check-update` | Check a node model for updates |
+| GET | `/ollama-nodes/{id}/downloads` | List model downloads on the target |
+| POST | `/ollama-nodes/{id}/downloads` | Download directly on the target |
+| GET | `/ollama-nodes/{id}/downloads/{task_id}` | Read a target-node download |
+| GET | `/ollama-nodes/{id}/runtime` | Inspect all three Ollama runtimes |
+| POST | `/ollama-nodes/{id}/runtime/{role}/{action}` | Start or stop a model on a node |
+
+[开发与调用 / Development and invocation](remote-ollama.md)

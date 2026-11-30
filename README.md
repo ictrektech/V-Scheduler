@@ -1,5 +1,9 @@
 # V-Scheduler · 资源调度
 
+在「节点管理 → 分节点 Ollama」统一部署或接入目标节点的三种 Ollama 服务，从目标下载、只读共享或 SSH 复制准备权重，并通过主网关调用节点模型。
+
+Use **Node Management → Remote Ollama** to deploy or attach chat, embedding and rerank together, prepare model weights and call the chosen node through the primary gateway. [分节点开发与接入 / Remote Ollama integration](docs/remote-ollama.md)
+
 统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。使用目录模型 ID 和图片即可调用。
 
 The unified `POST /v1/ocr` API uses a catalog model ID and an image across PaddleOCR Serving, Immich ML Server and OpenAI-compatible vision backends configured for OCR. [接入与调用 / Setup and invocation](docs/ocr.md)
