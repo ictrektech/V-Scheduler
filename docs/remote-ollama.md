@@ -32,6 +32,10 @@ The primary runs three containers: controller, independent node backend and Olla
 
 现有应用继续使用原 Model Hub 和网关地址。推荐新接入从容器网络使用 `http://v-scheduler-node-backend:6005`，同域或宿主客户端沿用现有入口。详情参见 [Model Hub API 兼容和迁移](model-management.md)。
 
+分节点部署、探测和撤销脚本经托管 SSH 的标准输入交给 `/bin/sh` 执行。节点可使用自己的默认登录 Shell。
+
+Deploy, inspect and removal scripts use `/bin/sh` over managed SSH stdin. Nodes can keep their usual login shell.
+
 Existing clients can keep their Model Hub and gateway URLs. New container clients can use `http://v-scheduler-node-backend:6005`. See [Model Hub API compatibility and migration](model-management.md).
 
 ## 管理接口 / Management API

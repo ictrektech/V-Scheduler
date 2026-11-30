@@ -195,15 +195,14 @@ async fn inspect(
     target: &SshTarget,
     command: &Command,
 ) -> std::result::Result<Option<(Placement, Destinations)>, ModelinferError> {
+    // SSH sends the script on stdin to avoid parsing it in the login shell.
+    let script = inspect_script(&command.bundle.profile, &command.bundle.owner, command.placement);
     let out = app
         .ssh
-        .run_with_timeout(
+        .run_with_docker_input(
             target,
-            &inspect_script(
-                &command.bundle.profile,
-                &command.bundle.owner,
-                command.placement,
-            ),
+            "/bin/sh -s",
+            std::io::Cursor::new(script.into_bytes()),
             Duration::from_secs(15),
         )
         .await?;
@@ -380,9 +379,12 @@ pub async fn lifecycle(
         if placement == Placement::Managed {
             let out = app
                 .ssh
-                .run_with_timeout(
+                .run_with_docker_input(
                     &target,
-                    &remove_script(&command.bundle, command.delete_weights),
+                    "/bin/sh -s",
+                    std::io::Cursor::new(
+                        remove_script(&command.bundle, command.delete_weights).into_bytes(),
+                    ),
                     Duration::from_secs(85),
                 )
                 .await?;
@@ -450,9 +452,10 @@ pub async fn lifecycle(
     };
     let out = app
         .ssh
-        .run_with_timeout(
+        .run_with_docker_input(
             &target,
-            &deploy_script(&command.bundle, mount.clone()),
+            "/bin/sh -s",
+            std::io::Cursor::new(deploy_script(&command.bundle, mount.clone()).into_bytes()),
             Duration::from_secs(90),
         )
         .await?;
