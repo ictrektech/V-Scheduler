@@ -73,7 +73,7 @@ Open **Inference deployments → Inference images** to browse registered referen
 
 The defaults below apply to every profile. Replace `<vos-host>` with the installed VOS host IP/name. Docker aliases resolve on `vos_default`; prefix addresses with `http://`. All listed host ports are installer parameters. The in-app API guide displays the configured values.
 
-The unified container has one primary host alias: `v-scheduler`. Ports `8080`, `38120` and `6005` select gateway, scheduling and model management. All other names for this container are compatibility aliases. New applications and future updates to existing applications should use `v-scheduler`. The three Ollama containers keep their own names.
+The primary runs three containers: the PGV-backed controller, an independent node backend, and one Ollama container that runs separate chat, embedding, and rerank processes. The Model Hub container address is `v-scheduler-node-backend:6005`. The legacy `v-scheduler:6005` address, host port and VOS routes remain available. A remote deployment starts the node backend and Ollama containers together.
 
 | Function | All Docker aliases : internal port | Host : published port | API / installer parameter |
 |---|---|---|---|

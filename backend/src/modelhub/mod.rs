@@ -27,6 +27,15 @@ pub struct Hub {
     active: Active,
     model_locks: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::RwLock<()>>>>,
 }
+pub(crate) enum InferenceGuard {
+    Shared { _guard: fs::File },
+    Embedded { _guard: tokio::sync::OwnedRwLockReadGuard<()> },
+}
+pub(crate) struct MutationGuard {
+    _local: tokio::sync::OwnedRwLockWriteGuard<()>,
+    _shared: Option<fs::File>,
+}
+
 static ACTIVE_HUB: std::sync::OnceLock<std::sync::Weak<Hub>> = std::sync::OnceLock::new();
 fn model_lock_key(id:&str)->String {
     if let Some(name)=id.strip_prefix("ollama://") {
@@ -42,21 +51,29 @@ impl Hub {
     async fn lock_model(&self,id:&str)->tokio::sync::OwnedRwLockWriteGuard<()> {
         self.model_lock(id).await.write_owned().await
     }
-    async fn lock_model_change(&self,id:&str)->Result<tokio::sync::OwnedRwLockWriteGuard<()>> {
-        let lock=self.model_lock(id).await;
-        if id.starts_with("ollama://") && std::env::var("V_ROUTER_ADDR").is_ok_and(|v|!v.is_empty()) {
-            return lock.try_write_owned().map_err(|_|anyhow::anyhow!("model has queued or active inference; stop its requests before changing weights"));
-        }
-        Ok(lock.write_owned().await)
+    async fn lock_model_change(&self, id: &str) -> Result<MutationGuard> {
+        let lock = self.model_lock(id).await;
+        let ollama = id.starts_with("ollama://");
+        let guarded = ollama && (crate::node_backend::split() || std::env::var("V_ROUTER_ADDR").is_ok_and(|v| !v.is_empty()));
+        let local = if guarded {
+            lock.try_write_owned().map_err(|_| anyhow::anyhow!("model has queued or active inference; stop its requests before changing weights"))?
+        } else {
+            lock.write_owned().await
+        };
+        let shared = if ollama { crate::node_backend::lock_model(&model_lock_key(id), true)? } else { None };
+        Ok(MutationGuard { _local: local, _shared: shared })
     }
 }
-pub(crate) async fn inference_guard(native:&str)->Result<Option<tokio::sync::OwnedRwLockReadGuard<()>>> {
+pub(crate) async fn inference_guard(native: &str) -> Result<Option<InferenceGuard>> {
+    let id = model_lock_key(&format!("ollama://{native}"));
+    if let Some(guard) = crate::node_backend::lock_model(&id, false)? {
+        return Ok(Some(InferenceGuard::Shared { _guard: guard }));
+    }
     let Some(hub)=ACTIVE_HUB.get().and_then(std::sync::Weak::upgrade) else {return Ok(None)};
-    let id=model_lock_key(&format!("ollama://{native}"));
     let guard=hub.model_lock(&id).await.try_read_owned()
         .map_err(|_|anyhow::anyhow!("model weights are being changed; retry after model management completes"))?;
     ensure!(!hub.active.lock().await.values().any(|(model,_)|model_lock_key(model)==id),"model weights are downloading; retry after the download task completes");
-    Ok(Some(guard))
+    Ok(Some(InferenceGuard::Embedded { _guard: guard }))
 }
 
 struct Error(StatusCode, String);
@@ -595,7 +612,7 @@ async fn delete_model_impl(h: &Hub, model_id: &str) -> Result<Value> {
         "model is referenced by a container"
     );
     let freed = if model["source"] == "ollama" {
-        crate::router::prepare_model_change(id.trim_start_matches("ollama://")).await?;
+        crate::node_backend::prepare_model_change(id.trim_start_matches("ollama://")).await?;
         let r = h
             .client
             .delete(format!(
@@ -641,7 +658,16 @@ async fn delete_model_impl(h: &Hub, model_id: &str) -> Result<Value> {
         data.as_object_mut().unwrap().retain(|_, v| v != id);
         Ok(())
     })?;
-    if model["source"]=="ollama" {crate::router::forget_builtin_model(id.trim_start_matches("ollama://"));}
+    if model["source"] == "ollama" {
+        let native = id.trim_start_matches("ollama://");
+        if crate::node_backend::split() {
+            if crate::node_backend::call(native, crate::node_backend::Action::Forget).await.is_err() {
+                eprintln!("Could not refresh the gateway after deleting Ollama weights");
+            }
+        } else {
+            crate::router::forget_builtin_model(native);
+        }
+    }
     Ok(json!({"model_id":id,"deleted":true,"freed_bytes":freed,"message":"Model deleted"}))
 }
 async fn cleanup(State(h): State<Arc<Hub>>) -> Api<Json<Value>> {

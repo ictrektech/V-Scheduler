@@ -621,6 +621,7 @@ pub(crate) async fn refresh_remote_ollama() {
     }
 }
 
+pub(crate) use proxy::start_model_hub_compat;
 pub(crate) use weights::{forget_builtin_model, prepare_model_change};
 
 #[cfg(test)]

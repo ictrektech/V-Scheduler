@@ -2,7 +2,7 @@
 
 > 接入操作统一参见 [V-Scheduler 统一接入指南](application-integration.md)。本页保留协议或部署参考。
 
-One VOS application, `com.ictrek.v-scheduler`, contains the original V-Router gateway and V-Scheduler controller. The gateway, controller and model workspace run in one Rust process with the existing embedded local collector. The package starts four containers: this unified service and three role-specific Ollama instances. The Vue application and all new frontend development live in this repository. The unified service uses the existing `v-scheduler` Feishu image column; Ollama still uses its original `ollama_server` column and profile-specific images.
+One VOS application, `com.ictrek.v-scheduler`, contains the original V-Router gateway and V-Scheduler controller. The gateway and PGV-backed scheduler run in the controller with its local collector. The primary package runs three containers: the controller, a separate node backend for Model Hub, and one Ollama container with three role-specific processes. A remote deployment starts the node backend and the Ollama container. The Vue application and all new frontend development live in this repository. The unified service uses the existing `v-scheduler` Feishu image column; Ollama still uses its original `ollama_server` column and profile-specific images.
 
 ## API and feature compatibility
 

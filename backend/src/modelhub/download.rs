@@ -268,7 +268,7 @@ pub async fn create(hub: Arc<Hub>, mut request: Value) -> Result<Value> {
         "model is already installed; use force to update"
     );
     drop(active);
-    if source=="ollama" {crate::router::prepare_model_change(id.trim_start_matches("ollama://")).await?;}
+    if source=="ollama" {crate::node_backend::prepare_model_change(id.trim_start_matches("ollama://")).await?;}
     let model = previous.clone().unwrap_or(json!({"model_id":id,"source":source,"name":request["name"].as_str().unwrap_or(&id),"created_at":now(),"path":hub.store.model_root(&source,&id)?,"size":0,"version":null,"sha256":null,"files":null}));
     let mut task = json!({"task_id":task_id,"model_id":id,"progress":0.,"speed":null,"eta":null,"phase":"PENDING","error_msg":null,"files":request["files"],"append":append,"_request":request,"_previous":previous,"_owner":"v-scheduler"});
     // Snapshot the old record before publishing a pulling state so interruption can restore it.
@@ -280,8 +280,10 @@ pub async fn create(hub: Arc<Hub>, mut request: Value) -> Result<Value> {
     let mut active=hub.active.lock().await;
     active.insert(task_id.clone(), (id.clone(), cancel_tx));
     drop(active);
+    let guard = if source == "ollama" && crate::node_backend::split() { Some(_guard) } else { drop(_guard); None };
     let result = json!({"task_id":task_id,"model_id":id});
     tokio::spawn(async move {
+        let _guard = guard;
         task["phase"] = json!("DOWNLOADING");
         let _ = hub.store.put_task(&task);
         let transfer = async {

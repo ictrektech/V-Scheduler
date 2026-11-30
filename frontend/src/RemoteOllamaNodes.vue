@@ -144,9 +144,9 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
   </div>
   <form class="controls" @submit.prevent="deploy">
    <label>{{t('目标节点')}}<select v-model="target" required><option v-for="item in targets" :key="item.id" :value="item.id">{{item.name}} · {{item.profile}}</option></select></label>
-   <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)">{{t('部署或接入三个 Ollama')}}</button>
+   <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)">{{t('部署或接入节点后端')}}</button>
   </form>
-  <p class="notes">{{t('部署只启动服务容器。准备权重后，再选择一个服务启动模型。')}}</p>
+  <p class="notes">{{t('部署启动节点后端和 Ollama 两个容器。准备权重后，可在对话、向量或重排角色上启动模型。')}}</p>
   <p v-if="message" role="status">{{message}}</p>
   <p v-if="failure" class="failure" role="alert">{{failure}}</p>
   <div v-if="groups.length" class="node-switch">

@@ -12,6 +12,7 @@ mod managed_nodes;
 mod model;
 mod modelhub;
 mod modelinfer;
+mod node_backend;
 mod router;
 mod statistics;
 mod voice;
@@ -35,6 +36,7 @@ enum Mode {
         #[arg(long)]
         ui_dir: Option<PathBuf>,
     },
+    #[command(alias = "node-backend")]
     ModelHub {
         #[arg(long, default_value = "0.0.0.0:6005")]
         listen: String,
@@ -62,6 +64,8 @@ async fn main() -> anyhow::Result<()> {
                     None
                 };
             let gateway = router::start(bootstrap::waiting(None), ui_dir.clone()).await?;
+            let _node_backend_control = node_backend::start_controller_control().await?;
+            let _model_hub_compat = router::start_model_hub_compat().await?;
             let managed = database_url.is_none();
             let mut url = if managed {
                 bootstrap::database(&config)?
@@ -157,7 +161,10 @@ async fn main() -> anyhow::Result<()> {
             }
             result
         }
-        Mode::ModelHub { listen } => modelhub::serve(listen).await,
+        Mode::ModelHub { listen } => {
+            let _aliases = node_backend::start_ollama_aliases().await?;
+            modelhub::serve(listen).await
+        }
         Mode::Agent { config } => agent::run(config).await,
     }
 }

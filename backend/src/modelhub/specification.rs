@@ -7,19 +7,35 @@ pub fn integration() -> Value {
         json!({"name":"Scheduler management","internal":"http://v-scheduler:38120","host_port":env("SCHEDULER_HOST_PORT","38120"),"path":"/api/v1","authentication":"Scoped service bearer or VOS administrator"}),
         json!({"name":"Model management","internal":"http://v-scheduler:6005","host_port":env("MODEL_HUB_BACKEND_HOST_PORT","36005"),"path":"/api/v1","authentication":"Same API contract as Model Hub; restrict management ports to trusted network"}),
     ];
-    // These are declared network aliases of the unified container, not extra services.
+    // The deployment keeps the legacy service addresses available.
     for endpoint in &mut endpoints {
-        let (aliases, compatibility): (Vec<&str>, Vec<&str>) = match endpoint["name"].as_str().unwrap_or("") {
-            "Unified inference" | "Gateway management" => {
-                (vec![], vec!["v-scheduler-gateway:8080", "v-router:8080", "v-router-backend:8080"])
-            }
-            "Scheduler management" => (
-                vec![],
-                vec!["v-scheduler-backend:38120", "v-scheduler-frontend:38120"],
-            ),
-            "Model management" => (vec![], vec!["v-scheduler-model-hub:6005", "v-scheduler-model-hub-backend:6005"]),
-            _ => (vec![], vec![]),
-        };
+        let (aliases, compatibility): (Vec<&str>, Vec<&str>) =
+            match endpoint["name"].as_str().unwrap_or("") {
+                "Unified inference" | "Gateway management" => (
+                    vec![],
+                    vec![
+                        "v-scheduler-gateway:8080",
+                        "v-router:8080",
+                        "v-router-backend:8080",
+                    ],
+                ),
+                "Scheduler management" => (
+                    vec![],
+                    vec!["v-scheduler-backend:38120", "v-scheduler-frontend:38120"],
+                ),
+                "Model management" => (
+                    if crate::node_backend::split() {
+                        vec!["v-scheduler-node-backend:6005"]
+                    } else {
+                        vec![]
+                    },
+                    vec![
+                        "v-scheduler-model-hub:6005",
+                        "v-scheduler-model-hub-backend:6005",
+                    ],
+                ),
+                _ => (vec![], vec![]),
+            };
         endpoint["aliases"] = json!(aliases);
         endpoint["compatibility_aliases"] = json!(compatibility);
     }
@@ -46,19 +62,31 @@ pub fn version() -> Value {
     let scheduler = std::env::var("V_SCHEDULER_IMAGE").ok();
     let ollama = std::env::var("OLLAMA_SERVER_IMAGE").ok();
     let embedded = std::env::var("SCHEDULER_EMBEDDED_MODEL_HUB").as_deref() == Ok("true");
-    let mut components = vec![("scheduler", scheduler.clone())];
-    if !embedded {
+    let split = crate::node_backend::split();
+    let remote = std::env::var("SCHEDULER_REMOTE_OLLAMA_WORKER").as_deref() == Ok("true");
+    let mut components = if remote {
+        vec![("node-backend", scheduler.clone())]
+    } else {
+        vec![("scheduler", scheduler.clone())]
+    };
+    if split && !remote {
+        components.push(("node-backend", scheduler.clone()));
+    } else if !embedded && !remote {
         components.push(("model-management", scheduler.clone()));
         components.push((
             "router",
             std::env::var("V_ROUTER_BACKEND_IMAGE").ok().or(scheduler),
         ));
     }
-    components.extend([
-        ("ollama-qa", ollama.clone()),
-        ("ollama-embedding", ollama.clone()),
-        ("ollama-rerank", ollama),
-    ]);
+    if split || std::env::var("SCHEDULER_OLLAMA_MERGED").as_deref() == Ok("true") {
+        components.push(("ollama", ollama));
+    } else {
+        components.extend([
+            ("ollama-qa", ollama.clone()),
+            ("ollama-embedding", ollama.clone()),
+            ("ollama-rerank", ollama),
+        ]);
+    }
     let images = components
         .into_iter()
         .map(|(service, image)| {
@@ -66,6 +94,12 @@ pub fn version() -> Value {
             let tag = name.and_then(|value| value.rsplit_once(':').map(|(_, tag)| tag));
             let includes = if service == "scheduler" && embedded {
                 vec!["scheduler", "router", "model-management"]
+            } else if service == "scheduler" && split {
+                vec!["scheduler", "router"]
+            } else if service == "node-backend" {
+                vec!["model-management"]
+            } else if service == "ollama" {
+                vec!["ollama-qa", "ollama-embedding", "ollama-rerank"]
             } else {
                 vec![service]
             };

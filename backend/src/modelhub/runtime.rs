@@ -337,12 +337,15 @@ pub async fn action(hub: &Hub, service: &Value, request: Value, start: bool) -> 
         .filter(|x| !x.is_empty())
         .ok_or_else(|| anyhow::anyhow!("model is required"))?;
     if service["metadata"]["builtin"] == true
-        && std::env::var("V_ROUTER_ADDR").is_ok_and(|v| !v.is_empty())
+        && (crate::node_backend::split() || std::env::var("V_ROUTER_ADDR").is_ok_and(|v| !v.is_empty()))
     {
         let role = service["service_id"]
             .as_str()
             .and_then(|id| id.strip_prefix("v-scheduler-ollama-"))
             .ok_or_else(|| anyhow::anyhow!("invalid built-in service"))?;
+        if crate::node_backend::split() {
+            return crate::node_backend::call(model, crate::node_backend::Action::Runtime { role: role.into(), start }).await;
+        }
         return crate::router::builtin_model_action(role, model, start).await;
     }
     let ollama = service["kind"] == "ollama";

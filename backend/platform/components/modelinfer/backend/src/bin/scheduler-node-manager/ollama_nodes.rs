@@ -13,7 +13,7 @@ use wire::{Bundle, HUB_PORT, LABEL, Placement, ROLES, Runtime};
 
 type Destinations = HashMap<String, SocketAddrV4>;
 const PREFIX: &str = "v-scheduler-ollama-node";
-const MANAGED: [&str; 4] = ["hub", "qa", "embedding", "rerank"];
+const MANAGEMENT_ROLES: [&str; 4] = ["hub", "qa", "embedding", "rerank"];
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,43 +69,83 @@ done
 if [ "$#" -gt 1 ]; then echo multiple_existing; exit 1; fi
 if [ "$#" -eq 1 ]; then
   echo existing
-  emit_ip hub controller-{suffix} 6005 "$1"
+  if [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$1" --filter 'label=com.docker.compose.service=node-backend-{suffix}')" ]; then
+    emit_ip hub node-backend-{suffix} 6005 "$1"
+  else
+    emit_ip hub controller-{suffix} 6005 "$1"
+  fi
+  combined=$(docker ps -aq --filter "label=com.docker.compose.project=$1" --filter 'label=com.docker.compose.service=ollama-{suffix}')
   {emit}
   exit 0
 fi
 "#,
-            emit = ROLES
-                .iter()
-                .map(|(name, _)| format!("emit_ip {name} ollama-{name}-{suffix} 11434 \"$1\""))
-                .collect::<Vec<_>>()
-                .join("\n  ")
+            emit = ROLES.iter().enumerate().map(|(index,(role,_))| format!(
+                "if [ -n \"$combined\" ]; then emit_ip {role} ollama-{suffix} {} \"$1\"; else emit_ip {role} ollama-{role}-{suffix} 11434 \"$1\"; fi",
+                11434 + index,
+            )).collect::<Vec<_>>().join("\n  ")
         )
     } else {
         String::new()
     };
+    let managed_endpoints = std::iter::once(("hub", HUB_PORT))
+        .chain(ROLES)
+        .map(|(name, port)| format!("echo '{name} 127.0.0.1 {port}'"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let verify_roles = |check: &dyn Fn(&str) -> String| {
+        let legacy = ROLES
+            .iter()
+            .map(|(role, _)| check(role))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "{}\nif docker inspect '{PREFIX}-ollama' >/dev/null 2>&1; then\n{}\nelse\n{legacy}\nfi",
+            check("hub"),
+            check("ollama")
+        )
+    };
+    let managed_checks =
+        verify_roles(&|name| format!("{} && running '{PREFIX}-{name}'", owned(name, owner)));
+    let shared_checks = verify_roles(&|name| {
+        format!("verify_group '{PREFIX}-{name}' \"$deployed_owner\" '{profile}'")
+    });
     let managed = if placement == Some(Placement::Existing) {
         String::new()
     } else {
         format!(
-            "if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then\n{}\nprintf 'managed\\n'\n{}\nfi\n",
-            MANAGED
-                .iter()
-                .map(|name| format!("{} && running '{PREFIX}-{name}'", owned(name, owner)))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            std::iter::once(("hub", HUB_PORT))
-                .chain(ROLES)
-                .map(|(name, port)| format!("echo '{name} 127.0.0.1 {port}'"))
-                .collect::<Vec<_>>()
-                .join("\n")
+            "if [ \"$deployed_owner\" = '{owner}' ]; then\n{managed_checks}\necho managed\n{managed_endpoints}\nexit 0\nfi\n"
         )
     };
+    let shared = if placement == Some(Placement::Managed) {
+        "echo ownership_conflict; exit 1".to_owned()
+    } else {
+        format!("{shared_checks}\necho existing\n{managed_endpoints}")
+    };
+    let bundle = format!(
+        r#"
+if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then
+  deployed_owner=$(owner_of '{PREFIX}-hub')
+  case "$deployed_owner" in ''|*[!0-9a-f]*) echo ownership_conflict; exit 1 ;; esac
+  [ "${{#deployed_owner}}" -eq 32 ] || {{ echo ownership_conflict; exit 1; }}
+  {managed}
+  {shared}
+fi
+"#
+    );
     format!(
         r#"set -eu
 set --
+owner_of() {{
+  docker inspect --format '{{{{index .Config.Labels "{LABEL}"}}}}' "$1"
+}}
 verify_owner() {{
-  claim=$(docker inspect --format '{{{{index .Config.Labels "{LABEL}"}}}}' "$1")
-  if [ "$claim" != "$2" ]; then echo ownership_conflict; exit 1; fi
+  if [ "$(owner_of "$1")" != "$2" ]; then echo ownership_conflict; exit 1; fi
+}}
+verify_group() {{
+  verify_owner "$1" "$2"
+  profile=$(docker inspect --format '{{{{index .Config.Labels "{LABEL}.profile"}}}}' "$1")
+  if [ "$profile" != "$3" ]; then echo ownership_conflict; exit 1; fi
+  running "$1"
 }}
 running() {{
   if [ "$(docker inspect --format '{{{{.State.Running}}}}' "$1")" != true ]; then echo stopped; exit 1; fi
@@ -118,7 +158,7 @@ emit_ip() {{
   case "$port" in ''|*[!0-9]*) exit 1 ;; esac
   printf '%s 127.0.0.1 %s\n' "$1" "$port"
 }}
-{existing}{managed}"#
+{existing}{bundle}"#
     )
 }
 
@@ -134,7 +174,7 @@ fn parse_destinations(output: &str) -> Option<(Placement, Destinations)> {
         let [role, ip, port] = line.split_whitespace().collect::<Vec<_>>()[..] else {
             return None;
         };
-        if !MANAGED.contains(&role) {
+        if !MANAGEMENT_ROLES.contains(&role) {
             return None;
         }
         if endpoints
@@ -147,7 +187,7 @@ fn parse_destinations(output: &str) -> Option<(Placement, Destinations)> {
             return None;
         }
     }
-    (endpoints.len() == MANAGED.len()).then_some((mode, endpoints))
+    (endpoints.len() == MANAGEMENT_ROLES.len()).then_some((mode, endpoints))
 }
 
 async fn inspect(
@@ -197,7 +237,7 @@ fn deploy_script(bundle: &Bundle, mount: Option<String>) -> String {
         .unwrap_or_default();
     let mut script = format!(
         r#"set -eu
-for c in {PREFIX}-hub {PREFIX}-qa {PREFIX}-embedding {PREFIX}-rerank; do
+for c in {PREFIX}-hub {PREFIX}-ollama {PREFIX}-qa {PREFIX}-embedding {PREFIX}-rerank; do
   if docker inspect "$c" >/dev/null 2>&1; then
     [ "$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' "$c")" = '{owner}' ]
   fi
@@ -206,26 +246,69 @@ docker network inspect '{network}' >/dev/null 2>&1 || docker network create --la
 docker volume create --label '{LABEL}={owner}' '{volume}' >/dev/null
 ensure() {{
   name=$1; shift
-  if docker inspect "$name" >/dev/null 2>&1; then docker start "$name" >/dev/null; else
-    docker run -d --pull=never --name "$name" --network '{network}' --label '{LABEL}={owner}' --restart unless-stopped \
+  if docker inspect "$name" >/dev/null 2>&1; then
+    [ "$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' "$name")" = '{owner}' ]
+    docker start "$name" >/dev/null
+  else
+    docker run -d --pull=never --name "$name" --network '{network}' --label '{LABEL}={owner}' --label '{LABEL}.profile={profile}' --restart unless-stopped \
       --security-opt no-new-privileges --mount 'type=volume,src={volume},dst=/data' "$@" >/dev/null
   fi
 }}
-"#
+"#,
+        profile = bundle.profile
     );
+    script.push_str(&format!(
+        "if {} ; then\n",
+        ROLES
+            .iter()
+            .map(|(role, _)| format!("docker inspect '{PREFIX}-{role}' >/dev/null 2>&1"))
+            .collect::<Vec<_>>()
+            .join(" || ")
+    ));
     for (role, port) in ROLES {
         script.push_str(&format!(
             "ensure '{PREFIX}-{role}' --network-alias 'v-scheduler-ollama-{role}' -p '127.0.0.1:{port}:11434' {gpu} {share} -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /usr/bin/ollama '{}' serve\n",
             bundle.images.ollama));
     }
+    let ports = ROLES
+        .iter()
+        .enumerate()
+        .map(|(index, (_, port))| format!("-p '127.0.0.1:{port}:{}'", 11434 + index))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let launcher = r#"pids=()
+cleanup() { kill "${pids[@]}" 2>/dev/null || true; wait || true; }
+trap 'exit 0' TERM INT
+trap cleanup EXIT
+run() {
+  home="/data/ollama/runtime/$1"
+  mkdir -p "$home" || exit 1
+  HOME="$home" OLLAMA_HOST="0.0.0.0:$1" OLLAMA_COMPAT_LISTEN="0.0.0.0:$2" OLLAMA_NUM_PARALLEL="$3" OLLAMA_CONTEXT_LENGTH="$4" /usr/bin/ollama serve &
+  pids+=("$!")
+}
+run 11434 11535 8 24576
+run 11435 11536 4 8192
+run 11436 11537 2 8192
+wait -n
+exit 1"#;
+    let launcher = format!("'{}'", launcher.replace(char::from(39), "'\\''"));
+    script.push_str(&format!(
+        "else\nensure '{PREFIX}-ollama' --init --network-alias v-scheduler-ollama {ports} {gpu} {share} -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /bin/bash '{}' -ec {launcher}\nfi\n",
+        bundle.images.ollama
+    ));
+    script.push_str(&format!(r#"runtime_env=''
+if docker inspect '{PREFIX}-ollama' >/dev/null 2>&1; then
+  runtime_env='-e SCHEDULER_OLLAMA_MERGED=true -e OLLAMA_QA_API_URL=http://v-scheduler-ollama:11434 -e OLLAMA_EMBEDDING_API_URL=http://v-scheduler-ollama:11435 -e OLLAMA_RERANK_API_URL=http://v-scheduler-ollama:11436'
+fi
+"#));
     let mirror = bundle
         .hf_mirror
         .as_ref()
         .map(|endpoint| format!("-e HF_MIRROR_ENABLED=true -e 'HF_ENDPOINT={endpoint}'"))
         .unwrap_or_default();
     script.push_str(&format!(
-        "ensure '{PREFIX}-hub' -p '127.0.0.1:{HUB_PORT}:6005' {share} {mirror} -e MODELS_BASE_DIR=/data -e SCHEDULER_REMOTE_OLLAMA_WORKER=true '{}' model-hub --listen 0.0.0.0:6005\n",
-        bundle.images.scheduler));
+        "ensure '{PREFIX}-hub' -p '127.0.0.1:{HUB_PORT}:6005' {share} {mirror} $runtime_env -e MODELS_BASE_DIR=/data -e 'MODEL_HUB_PROFILE={}' -e 'V_SCHEDULER_IMAGE={}' -e 'OLLAMA_SERVER_IMAGE={}' -e SCHEDULER_REMOTE_OLLAMA_WORKER=true '{}' model-hub --listen 0.0.0.0:6005\n",
+        bundle.profile, bundle.images.scheduler, bundle.images.ollama, bundle.images.scheduler));
     script
 }
 
@@ -246,7 +329,7 @@ fi"#
     };
     format!(
         r#"set -eu
-for c in {PREFIX}-hub {PREFIX}-qa {PREFIX}-embedding {PREFIX}-rerank; do
+for c in {PREFIX}-hub {PREFIX}-ollama {PREFIX}-qa {PREFIX}-embedding {PREFIX}-rerank; do
   if docker inspect "$c" >/dev/null 2>&1; then
     [ "$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' "$c")" = '{owner}' ]
     docker update --restart=no "$c" >/dev/null
@@ -574,8 +657,11 @@ mod tests {
         assert!(!valid_mirror("https://user:secret@example.com"));
         assert!(!valid_mirror("https://example.com/'"));
         let mounted = deploy_script(&bundle, Some("/srv/validation/modelhub".into()));
-        assert_eq!(mounted.matches("dst=/modelhub-shared,readonly").count(), 4);
-        assert_eq!(script.matches("OLLAMA_PRELOAD_ENABLED=false").count(), 3);
+        assert_eq!(mounted.matches("dst=/modelhub-shared,readonly").count(), 5);
+        assert_eq!(script.matches("OLLAMA_PRELOAD_ENABLED=false").count(), 4);
+        assert!(script.contains("--entrypoint /bin/bash"));
+        assert!(script.contains("127.0.0.1:43134:11435"));
+        assert!(script.contains("127.0.0.1:43234:11436"));
         assert!(!script.contains("--runtime=nvidia"));
         let state = inspect_script("amd-cpu", &bundle.owner, Some(Placement::Existing));
         assert!(state.contains("controller-amd-without-cuda"));

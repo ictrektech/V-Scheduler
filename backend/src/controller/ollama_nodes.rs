@@ -174,7 +174,9 @@ pub(super) async fn deploy(
         .ok_or(Error(StatusCode::CONFLICT, "OLLAMA_NODE_IMAGE_UNAVAILABLE"))?;
     let result=sqlx::query("INSERT INTO vrs_ollama_nodes(node_id,owner,name,host,profile,images,state)
           VALUES ($1,$2,$3,$4,$5,$6,'pending')
-          ON CONFLICT(node_id) DO UPDATE SET state='pending',name=excluded.name,delete_weights=false,last_error=NULL,updated_at=now()
+          ON CONFLICT(node_id) DO UPDATE SET state='pending',name=excluded.name,delete_weights=false,last_error=NULL,updated_at=now(),
+            images=CASE WHEN vrs_ollama_nodes.state='removed' THEN excluded.images ELSE vrs_ollama_nodes.images END,
+            placement=CASE WHEN vrs_ollama_nodes.state='removed' THEN NULL ELSE vrs_ollama_nodes.placement END
           WHERE (vrs_ollama_nodes.state IN ('failed','removed')
                 OR (vrs_ollama_nodes.state='ready' AND vrs_ollama_nodes.last_error IS NOT NULL))
                 AND vrs_ollama_nodes.profile=excluded.profile

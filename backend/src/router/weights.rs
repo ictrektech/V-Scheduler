@@ -10,7 +10,8 @@ pub(super) fn native_name(model: &str) -> String {
 }
 pub(crate) async fn prepare_model_change(model: &str) -> anyhow::Result<()> {
     let Some(g) = MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade) else {
-        // The standalone repository CLI has no managed gateway or resident leases.
+        // A standalone remote backend has no managed gateway or resident leases.
+        anyhow::ensure!(!crate::node_backend::split(), "gateway is not ready");
         return Ok(());
     };
     let model = native_name(model);

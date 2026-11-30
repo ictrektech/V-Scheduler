@@ -25,7 +25,7 @@ pub(super) struct Exchange {
     buffer: Option<tokio::sync::OwnedSemaphorePermit>,
     pub lease: Option<lease::Lease>,
     retained: bool,
-    _model_guard: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+    _model_guard: Option<crate::modelhub::InferenceGuard>,
     pub usage: Value,
     bridge_request: Value,
     pub async_job: Option<Value>,
@@ -159,7 +159,30 @@ pub(super) fn outgoing_rewritten(
     rewritten.remove("content-type");
     outgoing(g, u, method, url, &rewritten, lease)
 }
-pub(super) async fn management(g: &Gateway, mut request: Request, path: &str) -> Api<Response> {
+pub(super) async fn management(g: &Gateway, request: Request, path: &str) -> Api<Response> {
+    forward_model_hub(&g.client, request, path.trim_start_matches("/model-hub")).await
+}
+
+pub(crate) async fn start_model_hub_compat() -> anyhow::Result<Option<tokio::task::JoinHandle<std::io::Result<()>>>> {
+    let listen = env("SCHEDULER_MODEL_HUB_COMPAT_LISTEN", "");
+    if listen.is_empty() {
+        return Ok(None);
+    }
+    let socket = tokio::net::TcpListener::bind(&listen).await?;
+    let client = reqwest::Client::builder().no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(5)).build()?;
+    let app = Router::new().fallback(|State(client): State<reqwest::Client>, request: Request| async move {
+        let path = request.uri().path().to_owned();
+        match forward_model_hub(&client, request, &path).await {
+            Ok(response) => response,
+            Err(error) => error.into_response(),
+        }
+    }).with_state(client);
+    Ok(Some(tokio::spawn(async move { axum::serve(socket, app).await })))
+}
+
+async fn forward_model_hub(client: &reqwest::Client, mut request: Request, path: &str) -> Api<Response> {
     let raw = env(
         "V_SCHEDULER_MODEL_MANAGEMENT_URL",
         "http://v-scheduler:6005",
@@ -182,7 +205,7 @@ pub(super) async fn management(g: &Gateway, mut request: Request, path: &str) ->
     let target = format!(
         "{}{}{}",
         raw.trim_end_matches('/'),
-        path.trim_start_matches("/model-hub"),
+        path,
         request
             .uri()
             .query()
@@ -192,8 +215,7 @@ pub(super) async fn management(g: &Gateway, mut request: Request, path: &str) ->
     let headers = clean_headers(request.headers());
     let method = request.method().clone();
     let body = std::mem::replace(request.body_mut(), Body::empty());
-    let response = g
-        .client
+    let response = client
         .request(method, target)
         .headers(headers)
         .body(reqwest::Body::wrap_stream(body.into_data_stream()))

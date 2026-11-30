@@ -35,6 +35,10 @@ Model management moves old internal5005/host35005 to6005/36005, plus1000. Origin
 
 VOS browser model-management prefix: `/app/com.ictrek.v-scheduler/model-hub`. API gateway alternative: `/api/com.ictrek.v-scheduler/model-hub`. Append `/api/v1/...` to either. Opening the unified UI directly at host22888 uses `/model-hub/api/v1/...`. Scheduler APIs remain `/scheduler/api/v1/...` on host22888. Model download tasks and scheduler execution tasks are different resources.
 
+The node backend serves Model Hub at `http://v-scheduler-node-backend:6005`. Clients using `http://v-scheduler:6005` reach the same backend through a compatibility listener. Both older Model Hub DNS aliases, host port `36005` (or the configured value), VOS routes, REST methods, request bodies, response schemas and authentication rules are retained. Existing applications can continue using their current addresses. If a custom Compose deployment binds port 6005 on the controller, move the host mapping to the node backend and give the two services the same private control mount. Keep the original weight mount at `/data`.
+
+节点后端的容器地址为 `http://v-scheduler-node-backend:6005`。旧地址 `http://v-scheduler:6005` 由兼容监听器转发。两个 Model Hub 旧别名、宿主端口（默认 `36005`）、VOS 路由、HTTP 方法、请求和响应格式以及认证规则保持兼容，现有应用无需修改调用。自定义 Compose 如果在 controller 上配置了 6005 的宿主映射，迁移时把宿主映射移到节点后端，两个服务共用应用私有控制目录，节点后端沿用原权重挂载 `/data`。
+
 Model management preserves Model Hub's anonymous API contract, including writes. HTTPS does not authenticate these API calls. Keep native management and model-management ports on a trusted network. Scheduler and unified inference authentication remain unchanged; external backend enrollment remains separate from downloading models; the app’s own three Ollama backends are registered automatically.
 
 ## Download exact weights

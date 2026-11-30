@@ -90,7 +90,7 @@ V-Scheduler 统一安装包包含 V-Router 网关与调度控制器，提供一�
 
 推理部署在运行时启动或断线时保留全部页签，内容区显示原因并自动重试。也可点「重试连接」，无需刷新整个页面。调度管理 API 中的运行时健康检查沿用原有接口。
 
-顶部「关于」在所有页面均可打开，显示当前 VOS App 版本、运行配置，以及 Scheduler（内置 Router、模型仓库、界面）和三个 Ollama 实例共四个容器的镜像名与版本标签。
+顶部「关于」在所有页面均可打开，显示当前 VOS App 版本、运行配置，以及 controller、独立节点后端和 Ollama 共三个容器的镜像名与版本标签。
 
 v0.0.31 修复浏览器 `Origin` / `Accept-Encoding` 透传导致原生推理拒绝或桥接解析失败的问题，已更新 192、229、232 并开展七个兼容应用的真实调用回归；逐 profile 结果和环境限制见[客户端验收记录](docs/validation.md#v0031-installed-client-compatibility)。
 

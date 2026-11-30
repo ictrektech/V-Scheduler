@@ -100,7 +100,7 @@ curl -i "$GATEWAY/v1/chat/completions" -H "Authorization: Bearer $VOS_TOKEN" -H 
   </nav>
   <h3 id="integration-addresses" tabindex="-1">{{t('接入地址')}}</h3>
   <p>{{t('模型客户端继续使用网关 API；调度管理使用独立前缀。')}}</p>
-  <p>{{t('统一容器的正式 host alias 只有 v-scheduler：8080 为网关，38120 为调度，6005 为模型管理。表中其余名称均为兼容别名，指向同一容器；三个 Ollama 是独立容器。新应用和已有应用后续适配均推荐使用 v-scheduler。')}}</p>
+  <p>{{t('网关使用 v-scheduler:8080，调度使用 v-scheduler:38120，模型管理使用 v-scheduler-node-backend:6005。原 v-scheduler:6005 和 Ollama 三个角色的旧地址可继续调用。')}}</p>
   <div class="endpoint-table"><table><thead><tr><th>{{t('用途')}}</th><th>{{t('正式 host alias : 内部端口')}}</th><th>{{t('兼容别名')}}</th><th>{{t('宿主机地址 : 映射端口')}}</th></tr></thead><tbody><tr v-for="endpoint in endpoints" :key="endpoint.name"><td>{{endpoint.name}}</td><td><code>{{endpoint.internal}}{{endpoint.path}}</code></td><td><div v-for="alias in endpoint.aliases||[]" :key="alias"><code>{{alias}}</code></div><div v-for="alias in endpoint.compatibility_aliases||[]" :key="alias">{{t('兼容')}}：<code>{{alias}}</code></div><span v-if="!endpoint.aliases?.length&&!endpoint.compatibility_aliases?.length">—</span></td><td><code>http://{{locationHost}}:{{endpoint.host_port}}{{endpoint.path}}</code></td></tr></tbody></table></div>
   <p>{{t('端口显示当前安装配置。模型管理 API、选定权重文件下载及三个 Ollama 接口的详细说明见「模型管理 API」。')}}</p>
   <p>{{t('正式别名由当前 V-Scheduler 安装声明；兼容别名仅供旧客户端使用。新应用优先使用正式别名；与旧 V-Router 共存时不要向兼容别名发送私有凭据。所有别名均指向现有容器，不新增服务。')}}</p>
@@ -250,10 +250,11 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <pre>DELETE /backend-deployments/{id}?delete_weights=true</pre>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/application-backend-deployment.md" target="_blank" rel="noopener">{{t("通用后端接入与完整字段")}}</a></p>
   <h3 id="integration-remote-ollama" tabindex="-1">{{t('分节点 Ollama')}}</h3>
-  <p>{{t('在节点管理中部署三种 Ollama 服务或接入已有 VOS 实例。部署后准备权重并启动一个模型。')}}</p>
+  <p>{{t('在节点管理中一次部署节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量、重排三个进程，按需加载模型。controller 和 PGV 留在主节点。')}}</p>
   <p>{{t('管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id} 后轮询 GET。downloads 用于目标节点直接下载，transfers 用于只读 NFS 或 SSH 复制。')}}</p>
   <p>{{t('通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。')}}</p>
   <p>{{t('完整字段、状态与响应见调度管理 API 的分节点 Ollama 分组。撤销默认保留权重。')}}</p>
+  <p>{{t('Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移请求、响应或认证。')}}</p>
   <p>{{t('直接下载支持 hf、ms 与 ollama。准备共享或复制权重时，传入 source、model_id 和 method。使用 GET /ollama-nodes/{id} 查询 nfs_available。接入已有 VOS 时使用其下载服务，撤销时保留原容器和权重。')}}</p>
   <p>{{t('应用调用主网关。对话用 /v1/chat/completions，向量用 /v1/embeddings，重排用 /v1/rerank。用 PUT /api/v1/models/access-key 配置模型 Key。请求用 VOS 管理员用户令牌，生成的明文 Key 只返回一次。')}}</p>
   <pre><code>PUT /ollama-nodes/{id}

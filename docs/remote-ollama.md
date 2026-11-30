@@ -2,7 +2,7 @@
 
 ## 部署和调用
 
-1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记具备 Docker 的节点，指定已支持的固定硬件 Profile。打开「节点管理 → 分节点 Ollama」，选择目标，点击「部署或接入三个 Ollama」。新部署从已安装软件包的发布清单选择目标架构镜像，并创建对话、向量、重排三个 Ollama 和一个权重管理容器。全部以空闲状态启动。节点上已运行同 Profile 的 VOS V-Scheduler 时使用现有服务。
+1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记具备 Docker 的节点，指定已支持的固定硬件 Profile。打开「节点管理 → 分节点 Ollama」，选择目标，点击「部署或接入节点后端」。新部署从已安装软件包的发布清单选择目标架构镜像，并启动节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量和重排。全部以空闲状态启动。节点上已运行同 Profile 的 VOS V-Scheduler 时使用现有服务。
 2. 在分节点的「准备模型权重」选择来源 `ollama`、`hf` 或 `ms`。目标节点直接下载支持 Ollama 模型名或 HF/MS 的 `org/repo`。只读 NFS 从已挂载的主 Model Hub 读取，SSH 从主节点的 Model Hub 复制并验证 SHA-256。NFS 共享未就绪时可选择 SSH 或在目标节点下载。已有 VOS 实例使用其自己的 Model Hub。
 3. 等待任务完成。对 Ollama 权重选择对话、向量或重排并启动模型。HF/MS 文件可由目标节点上的兼容推理服务使用。Ollama 启动需要已导入的 Ollama 模型名。按模型实际能力选择服务。
 4. 在「模型与上游」按目标节点名称找到模型。复制「调用方式」的地址与完整模型 ID。使用管理员签发的模型访问 Key 或有权限的 VOS 用户令牌。在需要调度策略时为该上游设置资源预算和绑定，管理员也可以明确对单个模型直接放行。
@@ -14,7 +14,7 @@
 
 ## Deploy and invoke
 
-1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Select it under **Node Management → Remote Ollama** and deploy or attach all three Ollama services. Provisioning uses published images for the target Profile and starts chat, embedding, rerank and weight-management services without warming models. A running VOS V-Scheduler on the same Profile can be attached.
+1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Select it under **Node Management → Remote Ollama** and select **Deploy or attach node backend**. Provisioning uses published images for the target Profile and starts chat, embedding, rerank and weight-management services without warming models. A running VOS V-Scheduler on the same Profile can be attached.
 2. Select `ollama`, `hf` or `ms` in **Prepare model weights**. Use an Ollama model name or a Hugging Face or ModelScope `org/repo`. Direct downloads run on the target node. Read-only NFS reads verified files from the primary Model Hub share. SSH copies selected files from the primary hub and verifies SHA-256. If the share is unavailable, choose SSH or direct download. An attached VOS instance uses its existing Model Hub.
 3. After preparation, start a compatible Ollama model on chat, embedding or rerank. HF/MS files are available to compatible runtimes on the target. Ollama expects an imported Ollama model name.
 4. Under **Models & upstreams**, find the target by name and open its invocation examples. Use the qualified model ID and a scoped model access key or an authorized VOS user token. Configure a resource budget and binding when required. An administrator may explicitly allow direct routing for a model.
@@ -23,6 +23,16 @@
 New deployments listen on fixed target loopback ports. Weight management uses `43005`. The three Ollama roles use `43034`, `43134` and `43234`. The primary reaches them over the registered SSH connection. Application clients use the primary gateway and model access keys.
 
 If the target cannot reach Hugging Face, enable `HF_MIRROR_ENABLED` and set `HF_ENDPOINT` in the primary VOS app configuration. New target download services use the same mirror address. Remove and redeploy the group with its private volume retained to apply a change. Download credentials remain on the primary.
+
+## 服务部署与 API 兼容 / Service deployment and API compatibility
+
+主节点运行 controller、独立节点后端及一个 Ollama 容器。分节点一键部署节点后端和 Ollama 两个容器。Ollama 容器内保留对话、向量和重排三个进程。主节点承担 PGV、调度、准入和 Key。Model Hub 在两种部署中使用同一启动入口，分节点上的 Ollama 默认空闲启动。已部署的旧四容器组可继续使用。需要切换时，在无运行任务时删除该部署并保留权重，再按同一节点重新部署。接入同 Profile 的现有服务组后可从主节点管理其模型，撤销接入时保留该组。
+
+The primary runs three containers: controller, independent node backend and Ollama. A remote deployment starts the node backend and Ollama containers. The Ollama container starts separate chat, embedding and rerank processes with no models preloaded. PGV, scheduling, admission and API keys stay on the primary. Both roles use the same Model Hub startup. Existing four-container groups remain usable. To switch layouts, remove the idle deployment while retaining its weights, then deploy it again on that node. An attached group keeps its services when detached.
+
+现有应用继续使用原 Model Hub 和网关地址。推荐新接入从容器网络使用 `http://v-scheduler-node-backend:6005`，同域或宿主客户端沿用现有入口。详情参见 [Model Hub API 兼容和迁移](model-management.md)。
+
+Existing clients can keep their Model Hub and gateway URLs. New container clients can use `http://v-scheduler-node-backend:6005`. See [Model Hub API compatibility and migration](model-management.md).
 
 ## 管理接口 / Management API
 

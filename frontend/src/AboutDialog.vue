@@ -4,7 +4,7 @@ import {request} from './modelhub/client'
 import {apiBases,jsonResponse} from './http-client.js'
 defineProps<{t:(text:string)=>string}>()
 const dialog=ref<HTMLDialogElement>(),info=ref<any>(null),loading=ref(false),error=ref('')
-const labels:Record<string,string>={'scheduler':'Scheduler 与界面','model-management':'模型管理','router':'Router','ollama-qa':'Ollama · 聊天','ollama-embedding':'Ollama · 向量','ollama-rerank':'Ollama · 重排'}
+const labels:Record<string,string>={'scheduler':'Scheduler 与界面','model-management':'模型管理','node-backend':'节点后端','router':'Router','ollama':'Ollama','ollama-qa':'Ollama · 聊天','ollama-embedding':'Ollama · 向量','ollama-rerank':'Ollama · 重排'}
 async function open(){dialog.value?.showModal();loading.value=true;error.value='';try{info.value=await request('/api/v1/version')}catch{error.value='无法读取当前镜像版本';try{const response=await fetch(apiBases(location.pathname).scheduler+'setup');const data=await jsonResponse(response);info.value={version:data.data?.version,images:[]}}catch{info.value=null}}finally{loading.value=false}}
 </script>
 <template>
@@ -13,8 +13,8 @@ async function open(){dialog.value?.showModal();loading.value=true;error.value='
   <div class="about-title"><h2>{{t('关于 V-Scheduler')}}</h2><button class="quiet" :aria-label="t('关闭')" @click="dialog?.close()">×</button></div>
   <p v-if="loading" role="status">{{t('正在读取版本…')}}</p>
   <template v-else><dl class="version-summary"><div><dt>VOS App</dt><dd>{{info?.version?'v'+info.version:t('未知')}}</dd></div><div><dt>{{t('运行配置')}}</dt><dd>{{info?.profile||t('未知')}}</dd></div></dl><p v-if="error" class="error" role="alert">{{t(error)}}</p>
-   <div v-for="image in info?.images||[]" :key="image.service" class="image-version"><div><strong>{{t(labels[image.service]||image.service)}}<span v-if="image.components?.length>1"> · Router · {{t('模型仓库')}}</span></strong></div><code>{{image.image?.split('/').pop()||t('未提供镜像信息')}}</code></div>
-   <p class="version-note">{{t('镜像信息来自当前安装配置；Scheduler 内置 Router、模型仓库与界面。')}}</p>
+   <div v-for="image in info?.images||[]" :key="image.service" class="image-version"><div><strong>{{t(labels[image.service]||image.service)}}<span v-if="image.service==='scheduler' && image.components?.includes('router')"> · Router<template v-if="image.components?.includes('model-management')"> · {{t('模型仓库')}}</template></span></strong></div><code>{{image.image?.split('/').pop()||t('未提供镜像信息')}}</code></div>
+   <p class="version-note">{{t('镜像信息来自当前安装配置。')}}</p>
   </template>
  </dialog>
 </template>
