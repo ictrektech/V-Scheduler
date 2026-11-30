@@ -14,7 +14,7 @@ export const ENDPOINTS = [
   'chat_completions', 'responses', 'messages', 'completions', 'embeddings', 'rerank',
   'images/generations', 'images/edits', 'images/variations', 'videos/generations',
   'audio/transcriptions', 'audio/translations', 'audio/speech', 'moderations',
-  'ml/predictions', 'ml/video/structure', 'systemone', 'decisions',
+  'ml/predictions', 'ml/video/structure', 'ocr', 'systemone', 'decisions',
 ].map(id => [id, id]);
 
 export {PROVIDER_PRESETS,replaceProviderCatalog} from './model-provider-presets.js';
@@ -26,6 +26,7 @@ export function validateProviderAddress(value) {
 
 export function effectiveMetadata(model = {}, protocol = 'openai') {
   if (protocol === 'openai_decisions') return {kind: 'unknown', capabilities: ['decision'], endpoints: ['decisions', 'systemone']};
+  if (protocol === 'paddleocr') return {kind: 'unknown', capabilities: ['ocr', 'vision'], endpoints: ['ocr']};
   if (protocol === 'typesafe') return {kind: 'unknown', capabilities: ['decision'], endpoints: ['systemone']};
   const capabilities = [...new Set(model.capabilities || [])];
   const endpoints = [...new Set(model.endpoints || [])];
@@ -44,6 +45,11 @@ export function effectiveMetadata(model = {}, protocol = 'openai') {
     if (!endpoints.length && (!capabilities.length || capabilities.some(c => ['chat', 'completion', 'completions', 'generate', 'generation', 'tools', 'thinking', 'vision'].includes(c))) && ['openai', 'chat_completions', 'anthropic', 'typesafe', 'ollama', 'pi'].includes(protocol)) {
       endpoints.push(protocol === 'typesafe' ? 'systemone' : protocol === 'anthropic' ? 'messages' : 'chat_completions');
     }
+  }
+  if (capabilities.includes('ocr') && (protocol === 'ml_server' ||
+      (['openai', 'chat_completions'].includes(protocol) && endpoints.some(ep =>
+        ['chat_completions', 'chat/completions'].includes(ep) || (ep === 'responses' && protocol === 'openai'))))) {
+    endpoints.push('ocr');
   }
   const capByEndpoint = {
     chat_completions: 'completion', 'chat/completions': 'completion', responses: 'completion',

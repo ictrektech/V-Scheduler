@@ -2793,3 +2793,133 @@ async fn scheduler_reasoning_control_is_explicit_and_applies_to_any_model() {
         assert!(registry::ReasoningControl::parse(&invalid).is_none());
     }
 }
+
+#[tokio::test]
+async fn unified_ocr_routes_each_wire_protocol_and_preserves_legacy_immich() {
+    const IMAGE: &[u8] = b"\x89PNG\r\n\x1a\nfixture";
+    let service = Router::new()
+        .route("/predict", post(|headers: HeaderMap, image: Bytes| async move {
+            let parts = proxy::multipart(&image, issue_one_mime(&headers)).unwrap();
+            let entries = parts.iter().find(|p| p.name == "entries").unwrap();
+            let request: Value = serde_json::from_slice(&image[entries.start..entries.end]).unwrap();
+            assert_eq!(request["ocr"]["recognition"]["modelName"], "plain-native");
+            let file = parts.iter().find(|p| p.name == "image").unwrap();
+            assert_eq!(&image[file.start..file.end], IMAGE);
+            Json(json!({"ocr":{"text":["detected"],"box":[0.1,0.2,0.8,0.2,0.8,0.4,0.1,0.4],"textScore":[0.9]}}))
+        }))
+        .route("/ocr", post(|Json(body): Json<Value>| async move {
+            use base64::Engine as _;
+            let image = base64::engine::general_purpose::STANDARD.decode(body["file"].as_str().unwrap()).unwrap();
+            if image.ends_with(b"denied") {
+                return (StatusCode::UNAUTHORIZED, "private upstream diagnostic").into_response();
+            }
+            assert_eq!(image, IMAGE);
+            assert_eq!(body["fileType"], 1);
+            assert_eq!(body["visualize"], false);
+            assert!(body.get("model").is_none());
+            Json(json!({"errorCode":0,"result":{"ocrResults":[{
+                "prunedResult":{"rec_texts":["detected"],"rec_polys":[[[1,2],[8,2],[8,4],[1,4]]],"rec_scores":[0.8]}
+            }]}})).into_response()
+        }))
+        .route("/chat/completions", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["model"], "vision-chat");
+            assert_eq!(body["stream"], false);
+            assert!(body["messages"][0]["content"][1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+            Json(json!({"choices":[{"finish_reason":"stop","message":{"content":"detected"}}]}))
+        }))
+        .route("/responses", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["model"], "vision-responses");
+            assert_eq!(body["store"], false);
+            assert_eq!(body["input"][0]["content"][1]["type"], "input_image");
+            Json(json!({"status":"completed","output":[
+                {"type":"reasoning"},
+                {"type":"message","role":"assistant","content":[{"type":"output_text","text":"detected"}]}
+            ]}))
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    for (id, protocol, endpoints) in [
+        ("plain-native", "ml_server", vec!["ml/predictions"]),
+        ("pipeline", "paddleocr", vec![]),
+        ("vision-chat", "chat_completions", vec!["chat_completions"]),
+        ("vision-responses", "openai", vec!["responses"]),
+    ] {
+        let mut u = upstream(id);
+        u.protocol = protocol.into();
+        u.kind = "cloud".into();
+        u.base_url = format!("http://{address}");
+        let rows = vec![Model { capabilities: vec!["ocr".into()],
+            endpoints: endpoints.into_iter().map(str::to_owned).collect(), ..model(id) }];
+        let mut registry = g.registry.lock().unwrap();
+        registry.put(u, rows);
+        assert!(registry.models[id][0].endpoints.contains(&"ocr".into()));
+    }
+    let mut plain = upstream("text-only");
+    plain.kind = "cloud".into();
+    plain.base_url = format!("http://{address}");
+    g.registry.lock().unwrap().put(plain, vec![model("text-only")]);
+    let call = |path: &str, id: &str, image: &[u8]| {
+        let fields = [
+            ("model", format!("manual/{id}").into_bytes(), None, None),
+            ("image", image.to_vec(), Some("scan.png".into()), Some("image/png".into())),
+        ];
+        let (body, mime) = adapters::form(&fields);
+        Request::builder().method("POST").uri(path).header("content-type", mime)
+            .body(Body::from(body)).unwrap()
+    };
+    for (id, space, confidence) in [
+        ("plain-native", json!("normalized"), json!(0.9)), ("pipeline", json!("pixels"), json!(0.8)),
+        ("vision-chat", Value::Null, Value::Null), ("vision-responses", Value::Null, Value::Null),
+    ] {
+        let response = dispatch(g.clone(), call("/v1/ocr", id, IMAGE)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let raw = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+        let value: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(value["object"], "ocr.result");
+        assert_eq!(value["model"], format!("manual/{id}"));
+        assert_eq!(value["text"], "detected");
+        assert_eq!(value["coordinate_space"], space);
+        assert_eq!(value["blocks"][0]["confidence"], confidence);
+        if space.is_null() {
+            assert!(value["blocks"][0]["polygon"].is_null());
+        } else {
+            assert_eq!(value["blocks"][0]["polygon"].as_array().unwrap().len(), 4);
+        }
+    }
+    let denied = dispatch(g.clone(), call("/v1/ocr", "pipeline", b"\x89PNG\r\n\x1a\ndenied"))
+        .await.err().unwrap();
+    assert_eq!(denied.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(denied.code.as_deref(), Some("UPSTREAM_AUTH_FAILED"));
+    assert_eq!(denied.upstream.as_deref(), Some("pipeline"));
+    assert!(denied.upstream_responded);
+    assert!(!denied.message.contains("private upstream diagnostic"));
+
+    let legacy = dispatch(g.clone(), call("/v1/ml/predictions", "plain-native", IMAGE)).await.unwrap();
+    let raw = axum::body::to_bytes(legacy.into_body(), 65536).await.unwrap();
+    let value: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(value["ocr"]["text"], json!(["detected"]));
+    for request in [call("/v1/ocr", "text-only", IMAGE), call("/v1/ocr", "pipeline", b"not an image")] {
+        assert_eq!(dispatch(g.clone(), request).await.err().unwrap().status, StatusCode::BAD_REQUEST);
+    }
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn paddleocr_can_register_one_model_without_a_models_endpoint() {
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    let declare = |model: Value| {
+        Request::builder().method("POST").uri("/api/v1/upstreams").header("content-type", "application/json")
+            .body(Body::from(json!({"name":"Scanner","base_url":"http://fixture.invalid:8080","protocol":"paddleocr","models":model}).to_string())).unwrap()
+    };
+    let accepted = manage::handle(&g, &principal("alice"), declare(json!([{"id":"invoice-scan"}]))).await.unwrap();
+    assert_eq!(accepted.status(), StatusCode::CREATED);
+    let invalid = manage::handle(&g, &principal("alice"), declare(json!(["invoice-scan","second"]))).await.err().unwrap();
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+    assert_eq!(g.registry.lock().unwrap().models["scanner"][0].endpoints, vec!["ocr"]);
+    std::fs::remove_dir_all(root).unwrap();
+}

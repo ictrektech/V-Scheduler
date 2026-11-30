@@ -557,7 +557,6 @@ const app = {
     $('ufSingleReasoning').value = '';
     this.updateUpstreamProtocol();
     VRouterI18n.bind($('upstreamDialogTitle'),'textContent',()=>VRouterI18n.t('添加单个模型'));
-    VRouterI18n.bind(root.querySelector('label[for="ufTestModel"]'),'textContent',()=>VRouterI18n.t('模型 ID'));
     $('ufAllowProbeFailure').checked=true;
     $('ufTestModel').focus();
   },
@@ -734,6 +733,7 @@ const app = {
       "/decisions": {input:"Example request", questions:decision},
     };
     const multipart = {
+      "/ocr": ["image=@image.png"],
       "/audio/transcriptions": ["file=@audio.wav"],
       "/audio/translations": ["file=@audio.wav"],
       "/images/edits": ["image=@image.png", "prompt=A watercolor painting"],
@@ -1328,13 +1328,19 @@ const app = {
     $("registrationDialog").showModal();
   },
   updateRegistrationMode() {
+    const paddleOcr = $("regProtocol").value === "paddleocr";
+    if (paddleOcr) $("regMode").value = "single";
+    $("regMode").disabled = paddleOcr;
     const single = $("regMode").value === "single";
     $("regSingleFields").hidden = !single;
     if (single && !readChoices($("regEndpoints")).length) this.applyRegistrationPreset();
   },
   updateRegistrationProtocol() {
     $("regAuthField").hidden = $("regProtocol").value !== "anthropic";
-    if (["typesafe", "openai_decisions"].includes($("regProtocol").value)) {
+    if ($("regProtocol").value === "paddleocr") {
+      $("regCapabilityPreset").value = "ocr";
+      this.applyRegistrationPreset();
+    } else if (["typesafe", "openai_decisions"].includes($("regProtocol").value)) {
       $("regCapabilityPreset").value = "decision";
       this.applyRegistrationPreset();
     } else if ($("regProtocol").value === "offline_asr") {
@@ -1346,7 +1352,7 @@ const app = {
         $("regCapabilityPreset").value = "image_generation";
         this.applyRegistrationPreset();
       }
-    } else if ($("regCapabilityPreset").value === "asr") {
+    } else if (["asr", "ocr"].includes($("regCapabilityPreset").value)) {
       $("regCapabilityPreset").value = "chat";
       this.applyRegistrationPreset();
     }
@@ -1368,6 +1374,7 @@ const app = {
       image_variation: { endpoints: "images/variations", caps: "image_variation", kind: "unknown" },
       video_generation: { endpoints: "videos/generations", caps: "video_generation", kind: "unknown" },
       asr: { endpoints: "audio/transcriptions", caps: "asr", kind: "unknown" },
+      ocr: { endpoints: "ocr", caps: "ocr, vision", kind: "unknown" },
       audio_translation: { endpoints: "audio/translations", caps: "translation", kind: "unknown" },
       tts: { endpoints: "audio/speech", caps: "tts", kind: "unknown" },
       moderation: { endpoints: "moderations", caps: "moderation", kind: "unknown" },
@@ -1428,7 +1435,7 @@ const app = {
     try {
       if ($("regMode").value === "single") {
         if (!p.model || !p.endpoints?.length) throw new Error(VRouterI18n.t("单模型注册测试需要填写模型 ID 和支持接口"));
-        this.renderRegistrationResult({ ok: true, models: [p.model], note: VRouterI18n.t("单模型声明完整；保存后会按 endpoints 过滤可访问接口。") });
+        this.renderRegistrationResult({ ok: true, protocol: p.protocol, models: [p.model], note: VRouterI18n.t("单模型声明完整；保存后会按 endpoints 过滤可访问接口。") });
         return;
       }
       const result = await this.api("POST", "/api/v1/upstreams/probe", { name: p.name || p.service_id || "registration", base_url: p.base_url, api_key: p.api_key, protocol: p.protocol, auth_mode: p.auth_mode, kind: "manual" });
@@ -1445,6 +1452,11 @@ const app = {
     if (!result) { el.hidden = true; el.className = "probe-result"; el.innerHTML = ""; return; }
     el.hidden = false;
     if (result.pending) { el.className = "probe-result"; VRouterI18n.bind(el, "textContent", () => VRouterI18n.t("正在测试…")); return; }
+    if (result.protocol === "paddleocr" && result.ok) {
+      el.className = "probe-result ok";
+      VRouterI18n.bind(el, "textContent", () => VRouterI18n.t("配置有效。用 OCR API 上传图片，验证后端连通和识别结果。"));
+      return;
+    }
     el.className = "probe-result " + (result.ok ? "ok" : "bad");
     const models = result.models || [];
     VRouterI18n.bind(el, "innerHTML", () => (result.ok
@@ -1633,7 +1645,6 @@ const app = {
   openUpstreamDialog(id, kind = "manual") {
     this.catalogProviderId='';
     this.singleModelAddition=false;
-    VRouterI18n.bind(root.querySelector('label[for="ufTestModel"]'),"textContent",()=>VRouterI18n.t("联通测试模型（可选）"));
     const dlg = $("upstreamDialog");
     $("ufDomainsField").hidden = !!id; this.domainChoices("ufDomains");
     $("ufError").textContent = "";
@@ -1661,7 +1672,7 @@ const app = {
       $("ufNativeCredential").placeholder=u.has_provider_credentials?VRouterI18n.t("已保存，留空保留原生凭据"):"{\"type\":\"api_key\",\"env\":{}}";
       $("ufVisibility").value = u.visibility === "private" ? "private" : "public";
       $("ufAPIKey").value = "";
-      $("ufTestModel").value = "";
+      $("ufTestModel").value = u.protocol === "paddleocr" ? (u.model_ids || [])[0] || "" : "";
       $("ufAllowProbeFailure").checked = u.kind === "cloud";
       $("ufAsyncModel").value = (u.model_ids || [])[0] || "";
       const c = u.async_task || {};
@@ -1749,12 +1760,17 @@ const app = {
     if(!native)VRouterI18n.bind($("ufBaseHint"),"innerHTML",()=>$("ufKind").value==="cloud"?this.cloudHintHTML():VRouterI18n.t("可填 OpenAI 兼容 /v1、Anthropic API 地址；未写协议时默认 https，未写路径时默认 /v1。"));
     if(native&&fromUser)this.applyNativeProvider();
     const asyncTask = $("ufProtocol").value === "async_task";
+    const paddleOcr = $("ufProtocol").value === "paddleocr";
     $("ufAsyncFields").hidden = !asyncTask;
     $("ufTestModel").closest(".field").hidden = asyncTask;
-    $("ufAllowProbeFailure").closest(".field").hidden = asyncTask;
-    $("ufSingleMetadata").hidden = asyncTask || !this.singleModelAddition;
-    $("ufModelsField").hidden = asyncTask || this.singleModelAddition || !this.modelChoices.length;
-    VRouterI18n.bind($("ufProbe"), "textContent", () => asyncTask ? VRouterI18n.t("检查配置") : VRouterI18n.t("测试"));
+    $("ufTestHint").hidden = paddleOcr;
+    VRouterI18n.bind(root.querySelector('label[for="ufTestModel"]'), "textContent", () =>
+      VRouterI18n.t(paddleOcr || this.singleModelAddition ? "模型 ID" : "联通测试模型（可选）"));
+    $("ufAllowProbeFailure").closest(".field").hidden = asyncTask || paddleOcr;
+    $("ufSingleMetadata").hidden = asyncTask || paddleOcr || !this.singleModelAddition;
+    $("ufModelsField").hidden = asyncTask || paddleOcr || this.singleModelAddition || !this.modelChoices.length;
+    if (paddleOcr) VRouterI18n.bind($("ufBaseHint"), "textContent", () => VRouterI18n.t("填写 PaddleOCR Serving 服务根地址。检查配置后，用 OCR API 上传图片测试。"));
+    VRouterI18n.bind($("ufProbe"), "textContent", () => asyncTask || paddleOcr ? VRouterI18n.t("检查配置") : VRouterI18n.t("测试"));
   },
 
   upstreamPayload() {
@@ -1773,6 +1789,11 @@ const app = {
     };
     if (payload.protocol === "anthropic") payload.auth_mode = $("ufAuthMode").value;
     if (!$("ufId").value) payload.domains = readChoices($("ufDomains"));
+    if (payload.protocol === "paddleocr") {
+      if (!payload.test_model) throw new Error(VRouterI18n.t('请填写模型 ID'));
+      payload.models = [{id: payload.test_model}];
+      return payload;
+    }
     if(payload.protocol==='pi') {
       payload.provider=$('ufNativeProvider').value;
       if(!payload.provider)throw new Error(VRouterI18n.t('选择原生 Provider'));
@@ -1864,6 +1885,11 @@ const app = {
     if (!result) { el.hidden = true; el.className = "probe-result"; el.innerHTML = ""; return; }
     el.hidden = false;
     if (result.pending) { el.className = "probe-result"; VRouterI18n.bind(el, "textContent", () => VRouterI18n.t("正在测试…")); return; }
+    if (result.protocol === "paddleocr" && result.ok) {
+      el.className = "probe-result ok";
+      VRouterI18n.bind(el, "textContent", () => VRouterI18n.t("配置有效。用 OCR API 上传图片，验证后端连通和识别结果。"));
+      return;
+    }
     el.className = "probe-result " + (result.ok ? "ok" : "bad");
     const models = result.models || [];
     VRouterI18n.bind(el, "innerHTML", () => this.probeDiagnostic(result) + (result.ok

@@ -172,6 +172,7 @@ pub(super) fn normalize(value: &Value) -> Api<Upstream> {
         "image_studio",
         "async_task",
         "ml_server",
+        "paddleocr",
     ]
     .contains(&protocol.as_str())
     {
@@ -302,6 +303,16 @@ fn async_models(value: &Value) -> Vec<Model> {
         ..Default::default()
     }]
 }
+fn paddle_models(payload: &Value, previous: Vec<Model>) -> Api<Vec<Model>> {
+    let name = text(payload, "test_model").trim();
+    let fallback = if name.is_empty() { previous } else { vec![Model { id: name.into(), ..Default::default() }] };
+    let models = select_models(payload, fallback)?;
+    if models.len() != 1 {
+        return Err(Failure::new(400, "PaddleOCR Serving requires exactly one model per upstream"));
+    }
+    Ok(models)
+}
+
 pub(super) fn select_models(payload: &Value, probed: Vec<Model>) -> Api<Vec<Model>> {
     let Some(items) = payload.get("models").and_then(Value::as_array) else {
         return Ok(probed);
@@ -939,7 +950,12 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         if u.name.is_empty() && !probe {
             return Err(Failure::new(400, "name is required"));
         }
-        let fetched = if u.protocol == "async_task" {
+        let fetched = if u.protocol == "paddleocr" {
+            paddle_models(&payload, Vec::new()).map(|mut models| {
+                for model in &mut models { registry::normalize_upstream_model(model, &u); }
+                models
+            })
+        } else if u.protocol == "async_task" {
             let model = text(&payload, "model");
             if model.is_empty() || u.async_task.is_none() {
                 return Err(Failure::new(
@@ -956,11 +972,13 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
             let mut report = json!({"ok":fetched.is_ok(),"base_url":u.base_url,"model_prefix":u.display_prefix(),"protocol":u.protocol,"auth_mode":u.auth_mode,"detected_auth_mode":u.detected_auth_mode,"effective_auth_mode":u.effective_auth_mode(),"models":fetched.as_ref().map(|ms|ms.iter().map(|m|m.id.clone()).collect::<Vec<_>>()).unwrap_or_default(),"model_details":details,"error":fetched.as_ref().err().map(|e|e.message.as_str()).unwrap_or_default()});
             if let Err(error) = &fetched {
                 report["diagnosis"] = probe_diagnosis(error);
+            } else if u.protocol == "paddleocr" {
+                report["diagnosis"] = json!({"code":null,"reachability":"unknown"});
             } else if u.protocol != "pi" && u.protocol != "async_task" {
                 report["diagnosis"] = json!({"code":null,"reachability":"reachable"});
             }
             let test = text(&payload, "test_model");
-            if !test.is_empty() {
+            if !test.is_empty() && u.protocol != "paddleocr" {
                 match probe_model(g, &u, test).await {
                     Ok(()) => {
                         report["test_ok"] = json!(true);
@@ -980,7 +998,7 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
                 u.healthy = true;
                 m
             }
-            Err(e) if payload["allow_probe_failure"] == true => {
+            Err(e) if payload["allow_probe_failure"] == true && u.protocol != "paddleocr" => {
                 u.healthy = true;
                 u.last_error = e.message;
                 if text(&payload, "test_model").is_empty() {
@@ -1124,7 +1142,12 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         } else if !(method == "POST" && action == "refresh") {
             return Err(Failure::new(405, "method not allowed"));
         }
-        let probed = if u.protocol == "async_task" {
+        let probed = if u.protocol == "paddleocr" {
+            let r = g.registry.lock().unwrap();
+            let previous = r.upstreams.get(key).filter(|old| old.protocol == "paddleocr")
+                .and_then(|_| r.models.get(key)).cloned().unwrap_or_default();
+            paddle_models(&payload, previous)?
+        } else if u.protocol == "async_task" {
             if action == "refresh" {
                 g.registry
                     .lock()
@@ -1309,6 +1332,9 @@ async fn register(g: &Gateway, id: &Identity, p: Value, recovery: bool) -> Api<R
     let mut items = p["models"].as_array().cloned().unwrap_or_default();
     if !text(&p, "model").is_empty() {
         items.push(json!({"id":p["model"],"model_kind":p["model_kind"]}));
+    }
+    if u.protocol == "paddleocr" && items.len() != 1 {
+        return Err(Failure::new(400, "PaddleOCR Serving requires exactly one model per upstream"));
     }
     let explicit = !items.is_empty();
     let mut models = if explicit {

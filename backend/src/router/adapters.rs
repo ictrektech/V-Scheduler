@@ -7,7 +7,7 @@ fn ct(headers: &HeaderMap) -> &str {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
 }
-fn form(fields: &[(&str, Vec<u8>, Option<String>, Option<String>)]) -> (Vec<u8>, String) {
+pub(super) fn form(fields: &[(&str, Vec<u8>, Option<String>, Option<String>)]) -> (Vec<u8>, String) {
     let boundary = format!("v-scheduler-{}", uuid::Uuid::new_v4().simple());
     let mut bytes = vec![];
     for (name, data, file, mime) in fields {
@@ -311,14 +311,16 @@ async fn ml(
             options["minScore"] = json!(n);
         }
         let model = &e.native;
-        let entries = if model.to_ascii_lowercase().contains("siglip") || model.starts_with("ViT-")
+        let is_ocr = g.registry.lock().unwrap().models.get(&e.u.id).into_iter().flatten()
+            .any(|row| row.id == *model && row.visible(&e.u, &e.id) && row.capabilities.iter().any(|cap| cap.eq_ignore_ascii_case("ocr")));
+        let entries = if !is_ocr && (model.to_ascii_lowercase().contains("siglip") || model.starts_with("ViT-"))
         {
             json!({"clip":{"visual":{"modelName":model}}})
-        } else if model.starts_with("buffalo_") || model == "antelopev2" {
+        } else if !is_ocr && (model.starts_with("buffalo_") || model == "antelopev2") {
             json!({"facial-recognition":{"detection":{"modelName":model,"options":options},"recognition":{"modelName":model}}})
-        } else if model.starts_with("osnet_") {
+        } else if !is_ocr && model.starts_with("osnet_") {
             json!({"person-reid":{"modelName":model}})
-        } else if model.contains("OCR") {
+        } else if is_ocr || model.to_ascii_lowercase().contains("ocr") {
             let recognition = options.clone();
             let resolution = value("max_resolution");
             if !resolution.is_empty() {

@@ -532,7 +532,7 @@ impl Registry {
                 continue;
             }
             live = true;
-            if pinned.is_empty() && !supports(u, &model, path) {
+            if (pinned.is_empty() || path == "/ocr" || u.protocol == "paddleocr") && !supports(u, &model, path) {
                 continue;
             }
             compatible = true;
@@ -619,6 +619,9 @@ impl Registry {
     }
 }
 pub(super) fn supports(u: &Upstream, m: &Model, path: &str) -> bool {
+    if path == "/ocr" || u.protocol == "paddleocr" {
+        return path == "/ocr" && ocr::backend(u, m).is_some();
+    }
     if path == "/decisions" || u.protocol == "openai_decisions" {
         return u.protocol == "openai_decisions" && ["/decisions", "/systemone"].contains(&path);
     }
@@ -812,7 +815,11 @@ pub(super) fn normalize_model(model: &mut Model) {
 /// Publish useful, conservative defaults for catalogs without metadata. Never
 /// advertise tools, vision or native Responses support merely from a provider name.
 pub(super) fn normalize_upstream_model(model: &mut Model, u: &Upstream) {
-    if u.protocol == "openai_decisions" {
+    if u.protocol == "paddleocr" {
+        model.endpoints = vec!["ocr".into()];
+        model.capabilities = vec!["ocr".into(), "vision".into()];
+        model.kind = "unknown".into();
+    } else if u.protocol == "openai_decisions" {
         model.endpoints = vec!["decisions".into(), "systemone".into()];
         model.capabilities = vec!["decision".into()];
         model.kind = "unknown".into();
@@ -851,6 +858,10 @@ pub(super) fn normalize_upstream_model(model: &mut Model, u: &Upstream) {
         }
     }
     normalize_model(model);
+    if ocr::backend(u, model).is_some() && !model.endpoints.iter().any(|e| e=="ocr") {
+        model.endpoints.push("ocr".into());
+        model.endpoints.sort();
+    }
     if model.endpoints.iter().any(|e| ["chat_completions", "responses", "messages", "completions"].contains(&e.as_str())) {
         if !model.capabilities.iter().any(|c| c == "chat") { model.capabilities.push("chat".into()); }
         if model.kind.is_empty() || model.kind == "unknown" { model.kind = "chat".into(); }

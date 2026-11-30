@@ -2540,11 +2540,16 @@
         "type": "object",
         "properties": {
           "include": {
-            "type": ["array", "null"],
+            "type": [
+              "array",
+              "null"
+            ],
             "description": "As a V-Scheduler extension, include is optional. It accepts null, an empty array, or an array containing only reasoning.encrypted_content. The gateway removes it before dispatch and returns no Responses reasoning items. Other selectors and invalid shapes return 400 INVALID_REQUEST.",
             "items": {
               "type": "string",
-              "enum": ["reasoning.encrypted_content"]
+              "enum": [
+                "reasoning.encrypted_content"
+              ]
             }
           },
           "model": {
@@ -3032,11 +3037,16 @@
         "type": "object",
         "properties": {
           "include": {
-            "type": ["array", "null"],
+            "type": [
+              "array",
+              "null"
+            ],
             "description": "As a V-Scheduler extension, include is optional. It accepts null, an empty array, or an array containing only reasoning.encrypted_content. The gateway removes it before dispatch and returns no Responses reasoning items. Other selectors and invalid shapes return 400 INVALID_REQUEST.",
             "items": {
               "type": "string",
-              "enum": ["reasoning.encrypted_content"]
+              "enum": [
+                "reasoning.encrypted_content"
+              ]
             }
           },
           "model": {
@@ -3430,7 +3440,10 @@
             "type": "boolean"
           },
           "include": {
-            "type": ["array", "null"],
+            "type": [
+              "array",
+              "null"
+            ],
             "description": "Chat conversion accepts omitted include, null, an empty array, or an array containing only reasoning.encrypted_content. Converted responses have no encrypted reasoning items. Other selectors and invalid shapes return 400 INVALID_REQUEST. Use a native Responses upstream for encrypted reasoning context.",
             "items": {
               "type": "string"
@@ -5018,7 +5031,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -5398,7 +5412,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -5826,7 +5841,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -5989,7 +6005,7 @@
     },
     "/api/v1/upstreams/probe": {
       "post": {
-        "description": "Probes models using the current form parameters. Optional test_model performs a lightweight connectivity test. A failed probe returns diagnostics without saving the upstream. Native protocol=pi accepts provider and write-only provider_credentials; serves chat, Responses and Messages through the existing admission path. Existing protocols and endpoints retain their behavior. See docs/application-integration.md#native-provider-runtime. Auto tries the alternate header only if the first model-list request returns 401/403. Public or unverifiable catalogs do not produce a new result. Without confirmation it uses the saved result if present, otherwise x-api-key. Inference never retries with the other header.",
+        "description": "Probes models using the current form parameters. Optional test_model performs a lightweight connectivity test. A failed probe returns diagnostics without saving the upstream. Native protocol=pi accepts provider and write-only provider_credentials; serves chat, Responses and Messages through the existing admission path. Existing protocols and endpoints retain their behavior. See docs/application-integration.md#native-provider-runtime. Auto tries the alternate header only if the first model-list request returns 401/403. Public or unverifiable catalogs do not produce a new result. Without confirmation it uses the saved result if present, otherwise x-api-key. Inference never retries with the other header. PaddleOCR Serving validates the service root and one model declaration and returns reachability=unknown. Verify network access with an OCR request.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6087,7 +6103,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -6368,7 +6385,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -15004,6 +15022,259 @@
         ],
         "x-gateway-auth": "manage",
         "x-native-passthrough": true
+      }
+    },
+    "/v1/ocr": {
+      "post": {
+        "summary": "OCR (V-Scheduler extension)",
+        "description": "Upload one PNG, JPEG or WebP (10 MiB max) with a qualified model. Returns text and blocks with optional geometry and recognition confidence. Supports Immich ML Server, PaddleOCR Serving and OCR-capable OpenAI vision models.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "description": "Optional. Pin a registered upstream to use its native model ID. The model must be visible and support OCR. A pinned request does not fall back to other upstreams.",
+            "in": "header",
+            "name": "X-VRouter-Upstream",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "image"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "image": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OCR succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "model",
+                    "text",
+                    "coordinate_space",
+                    "blocks"
+                  ],
+                  "properties": {
+                    "object": {
+                      "const": "ocr.result"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Blocks joined with a newline."
+                    },
+                    "coordinate_space": {
+                      "enum": [
+                        "normalized",
+                        "pixels",
+                        null
+                      ],
+                      "description": "normalized: [0,1] image fractions; pixels: input-image pixels; null: geometry unavailable."
+                    },
+                    "blocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text",
+                          "polygon",
+                          "confidence"
+                        ],
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "polygon": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "minItems": 3,
+                            "items": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            },
+                            "description": "Polygon vertices as [x,y] from the top-left; null when unavailable."
+                          },
+                          "confidence": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "Recognition confidence returned by the backend, or null when unavailable."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid multipart, image, or model capability.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Model or upstream not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Scheduling conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "File or upload exceeds limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Input exceeds an approved constraint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request, admission, upstream concurrency or quota limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream failure, invalid output or incomplete OCR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No healthy eligible backend or scheduler binding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The OCR upstream request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Other gateway errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "x-native-passthrough": false
       }
     },
     "/v1/ml/predictions": {

@@ -1,5 +1,9 @@
 # V-Scheduler · 资源调度
 
+统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。使用目录模型 ID 和图片即可调用。
+
+The unified `POST /v1/ocr` API uses a catalog model ID and an image across PaddleOCR Serving, Immich ML Server and OpenAI-compatible vision backends configured for OCR. [接入与调用 / Setup and invocation](docs/ocr.md)
+
 打开「API 文档 → 应用接入 → 为接入应用指定执行节点」，在内置文档中查看目标节点部署、权重校验、模型登记以及指定节点执行的流程与请求示例。Scheduler API 契约保持一致。
 
 Open **API Documentation → Application integration → Choose execution nodes for applications** for the built-in workflow and request examples for deployment, verified weights, model registration and execution on the chosen node. The Scheduler API contract is unchanged.

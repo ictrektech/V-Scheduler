@@ -2540,11 +2540,16 @@
         "type": "object",
         "properties": {
           "include": {
-            "type": ["array", "null"],
+            "type": [
+              "array",
+              "null"
+            ],
             "description": "V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包含 reasoning.encrypted_content 的字符串数组。网关在转发前移除此字段，响应不包含 Responses 推理项。其他选择项或格式无效时返回 400 INVALID_REQUEST。",
             "items": {
               "type": "string",
-              "enum": ["reasoning.encrypted_content"]
+              "enum": [
+                "reasoning.encrypted_content"
+              ]
             }
           },
           "model": {
@@ -3032,11 +3037,16 @@
         "type": "object",
         "properties": {
           "include": {
-            "type": ["array", "null"],
+            "type": [
+              "array",
+              "null"
+            ],
             "description": "V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包含 reasoning.encrypted_content 的字符串数组。网关在转发前移除此字段，响应不包含 Responses 推理项。其他选择项或格式无效时返回 400 INVALID_REQUEST。",
             "items": {
               "type": "string",
-              "enum": ["reasoning.encrypted_content"]
+              "enum": [
+                "reasoning.encrypted_content"
+              ]
             }
           },
           "model": {
@@ -3430,7 +3440,10 @@
             "type": "boolean"
           },
           "include": {
-            "type": ["array", "null"],
+            "type": [
+              "array",
+              "null"
+            ],
             "description": "Chat 转换接受省略 include、null、空数组或只含 reasoning.encrypted_content 的字符串数组。转换响应无加密推理项，其他选择项或格式无效时返回 400 INVALID_REQUEST。需要加密推理上下文时使用原生 Responses 上游。",
             "items": {
               "type": "string"
@@ -5018,7 +5031,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -5398,7 +5412,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -5826,7 +5841,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -5989,7 +6005,7 @@
     },
     "/api/v1/upstreams/probe": {
       "post": {
-        "description": "按当前表单参数探测模型列表；可提交 test_model 做一次轻量联通测试。失败只返回诊断结果，不保存上游。 protocol=pi 接受 provider 与仅写入的 provider_credentials，经原资源准入提供对话、Responses 和 Messages。旧协议与地址不变，详见统一接入指南原生 Provider 小节。 自动探测仅在首次模型列表请求返回 401/403 时尝试另一种请求头；列表无需鉴权或无法验证时不会记录新结果。探测未确认时沿用既有结果，否则默认 x-api-key。不会因推理返回 401/403 而换头重试。",
+        "description": "按当前表单参数探测模型列表；可提交 test_model 做一次轻量联通测试。失败只返回诊断结果，不保存上游。 protocol=pi 接受 provider 与仅写入的 provider_credentials，经原资源准入提供对话、Responses 和 Messages。旧协议与地址不变，详见统一接入指南原生 Provider 小节。 自动探测仅在首次模型列表请求返回 401/403 时尝试另一种请求头；列表无需鉴权或无法验证时不会记录新结果。探测未确认时沿用既有结果，否则默认 x-api-key。不会因推理返回 401/403 而换头重试。 PaddleOCR Serving 校验根地址和唯一模型声明，返回 reachability=unknown。请通过 OCR 请求验证真实连通性。",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6087,7 +6103,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -6368,7 +6385,8 @@
                       "offline_asr",
                       "image_studio",
                       "async_task",
-                      "ml_server"
+                      "ml_server",
+                      "paddleocr"
                     ],
                     "default": "openai"
                   },
@@ -15004,6 +15022,259 @@
         ],
         "x-gateway-auth": "manage",
         "x-native-passthrough": true
+      }
+    },
+    "/v1/ocr": {
+      "post": {
+        "summary": "文字识别（V-Scheduler 扩展）",
+        "description": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "description": "可选。指定已登记上游后，可使用该上游的原生模型 ID。仍按模型可见性和 OCR 能力校验，失败时不切换到其他上游。",
+            "in": "header",
+            "name": "X-VRouter-Upstream",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "image"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "image": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "识别成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "model",
+                    "text",
+                    "coordinate_space",
+                    "blocks"
+                  ],
+                  "properties": {
+                    "object": {
+                      "const": "ocr.result"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "换行连接文本块。"
+                    },
+                    "coordinate_space": {
+                      "enum": [
+                        "normalized",
+                        "pixels",
+                        null
+                      ],
+                      "description": "normalized 为 [0,1] 图像比例，pixels 为输入图片像素，null 表示无几何数据。"
+                    },
+                    "blocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text",
+                          "polygon",
+                          "confidence"
+                        ],
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "polygon": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "minItems": 3,
+                            "items": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            },
+                            "description": "顶点按 [x,y] 表示，原点在左上角，缺失为 null。"
+                          },
+                          "confidence": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "minimum": 0,
+                            "maximum": 1,
+                            "description": "后端识别置信度，缺失为 null。"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "multipart、图片或模型能力无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "需要认证。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权调用模型。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到模型或上游。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "调度状态冲突。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "文件或请求超过限制。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "输入超出批准的限制。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求、准入、并发或配额达到限制。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "上游连接失败、响应无效或识别未完成。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "无可用后端或缺少调度绑定。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "连接或读取上游 OCR 请求超时。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "网关返回的其他错误。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "x-native-passthrough": false
       }
     },
     "/v1/ml/predictions": {

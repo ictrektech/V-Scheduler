@@ -1,5 +1,7 @@
 # API reference / API 完整参考
 
+[统一 OCR 接入与调用 / Unified OCR setup and invocation](ocr.md)
+
 应用开发者可按[应用内接入流程](application-backend-deployment.md#应用内接入流程--application-owned-integration)从自己的应用完成节点选择、后端部署、权重校验、模型登记与指定节点执行。
 
 VOS 管理员在「权重管理 → 模型接入状态」可查看权重进度、服务状态和执行位置。内置 Ollama 显示本机 VOS，外部服务显示网关连接的上游主机。若上游使用代理，其后的物理节点无法确认。远程权重标为由上游管理。在「模型与上游」选择模型并点「测试」，发送试聊请求后返回状态页查看实际选中的上游、结果和时间。失败可在试聊中查看可达性、网络、鉴权、模型未加载或超时等原因。同一登录身份在当前浏览器刷新后仍能看到每个模型与上游的最近结果。浏览器清除站点数据或禁用本地存储时，刷新后可能无法恢复。
@@ -205,6 +207,7 @@ V-Voice 已绑定的网关模型在 GET `/api/v1/models` 的 `models[]` 和 GET 
 | GET | `/v1/messages/{resource_path}` | messages · pinned upstream forwarding |
 | PATCH | `/v1/messages/{resource_path}` | messages · pinned upstream forwarding |
 | POST | `/v1/messages/{resource_path}` | messages · pinned upstream forwarding |
+| POST | `/v1/ocr` | Unified OCR for Immich, PaddleOCR Serving and OpenAI-compatible vision (V-Scheduler extension) |
 | POST | `/v1/ml/predictions` | ML Server image inference extension |
 | POST | `/v1/ml/video/structure` | ML Server video structure task |
 | GET | `/v1/ml/video/structure/tasks/{task_id}` | Query an ML Server video structure task |

@@ -89,6 +89,14 @@
           "example": "curl 'http://<vos-host>:22888/v1/audio/voices?model=v-voice/kokoro-multilang'"
         },
         {
+          "auth": "inference",
+          "desc": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。",
+          "example": "curl http://<vos-host>:22888/v1/ocr -H 'Authorization: Bearer <key>' -F 'model=ml-server/PP-OCRv5_server' -F image=@image.png",
+          "method": "POST",
+          "path": "/v1/ocr",
+          "summary": "文字识别（V-Scheduler 扩展）"
+        },
+        {
           "method": "POST",
           "path": "/v1/ml/predictions",
           "summary": "ML Server 图片推理扩展",

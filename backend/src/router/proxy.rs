@@ -625,6 +625,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
                 "systemone",
                 "decisions",
                 "ml",
+                "ocr",
             ]
             .contains(&family)
         {
@@ -673,6 +674,16 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     lease::classify_cloud(&mut u).await?;
     exchange.u = u.clone();
     check_owner(&g, &u, &path, &id)?;
+    let ocr = if suffix == "/ocr" {
+        let image = ocr::Image::parse(&bytes, &parts, &query)?;
+        let backend = g.registry.lock().unwrap().models.get(&u.id).into_iter().flatten()
+            .find(|model| model.id == native && model.visible(&u, &id))
+            .and_then(|model| ocr::backend(&u, model))
+            .ok_or_else(|| Failure::new(400, "selected model does not support OCR"))?;
+        Some((backend, image))
+    } else {
+        None
+    };
     let compute_deployment_id = if method == "POST" && suffix == "/images/generations" {
         let mut fields = parts.iter().filter(|part| part.name == "compute_deployment_id");
         let multipart_value = fields.next().map(|part| {
@@ -820,6 +831,9 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             .await?,
         );
         if let Some(slot)=exchange.lease.as_mut().and_then(|lease|lease.request_slot.take()) {exchange._slot=Some(slot);}
+    }
+    if let Some((backend, image)) = ocr {
+        return super::ocr::forward(exchange, &headers, backend, image).await;
     }
     if conversion != "chat" {
         exchange.bridge_request = bridge::context(&value);
@@ -1088,7 +1102,7 @@ pub(super) async fn finish_response(
     *out.headers_mut() = headers;
     Ok(out)
 }
-async fn complete_lease(exchange: &mut Exchange, evidence: &'static str) {
+pub(super) async fn complete_lease(exchange: &mut Exchange, evidence: &'static str) {
     if let Some(lease) = exchange.lease.take() {
         residency::complete(
             exchange.g.clone(),

@@ -217,6 +217,15 @@
   },
   {
     "auth": "inference",
+    "desc": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。",
+    "example": "curl http://<vos-host>:22888/v1/ocr -H 'Authorization: Bearer <key>' -F 'model=ml-server/PP-OCRv5_server' -F image=@image.png",
+    "method": "POST",
+    "path": "/v1/ocr",
+    "summary": "文字识别（V-Scheduler 扩展）",
+    "group": "openai"
+  },
+  {
+    "auth": "inference",
     "desc": "multipart/form-data：model 与 image 必填。按 ml-server 模型自动适配 CLIP 图片向量、人脸识别、行人 ReID 或 OCR；可选 min_score、max_resolution、score_mode。上游返回保持 Immich ML Server 格式，embedding 字段仍是 JSON 数组字符串。",
     "example": "curl http://\u003cvos-host\u003e:22888/v1/ml/predictions -F model=ml-server/PP-OCRv5_server -F image=@image.jpg -F min_score=0.5",
     "group": "openai",

@@ -15,6 +15,7 @@ mod domains;
 mod jobs;
 mod lease;
 mod manage;
+mod ocr;
 mod openai_decisions;
 mod proxy;
 mod provider_runtime;

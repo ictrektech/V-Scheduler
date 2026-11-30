@@ -90,6 +90,14 @@
         },
         {
           "auth": "inference",
+          "desc": "Upload one PNG, JPEG or WebP (10 MiB max) with a qualified model. Returns text and blocks with optional geometry and recognition confidence. Supports Immich ML Server, PaddleOCR Serving and OCR-capable OpenAI vision models.",
+          "example": "curl http://<vos-host>:22888/v1/ocr -H 'Authorization: Bearer <key>' -F 'model=ml-server/PP-OCRv5_server' -F image=@image.png",
+          "method": "POST",
+          "path": "/v1/ocr",
+          "summary": "OCR (V-Scheduler extension)"
+        },
+        {
+          "auth": "inference",
           "desc": "multipart/form-data requires model and image. Adapts ml-server models for CLIP image embeddings, face recognition, person ReID or OCR. Optional: min_score, max_resolution, score_mode. Responses retain the Immich ML Server format; embedding remains a JSON-array string.",
           "example": "curl http://<vos-host>:22888/v1/ml/predictions -F model=ml-server/PP-OCRv5_server -F image=@image.jpg -F min_score=0.5",
           "method": "POST",
