@@ -215,7 +215,7 @@ ensure() {{
     );
     for (role, port) in ROLES {
         script.push_str(&format!(
-            "ensure '{PREFIX}-{role}' --network-alias 'v-scheduler-ollama-{role}' -p '127.0.0.1:{port}:11434' {gpu} -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /usr/bin/ollama '{}' serve\n",
+            "ensure '{PREFIX}-{role}' --network-alias 'v-scheduler-ollama-{role}' -p '127.0.0.1:{port}:11434' {gpu} {share} -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /usr/bin/ollama '{}' serve\n",
             bundle.images.ollama));
     }
     let mirror = bundle
@@ -573,6 +573,8 @@ mod tests {
         );
         assert!(!valid_mirror("https://user:secret@example.com"));
         assert!(!valid_mirror("https://example.com/'"));
+        let mounted = deploy_script(&bundle, Some("/srv/validation/modelhub".into()));
+        assert_eq!(mounted.matches("dst=/modelhub-shared,readonly").count(), 4);
         assert_eq!(script.matches("OLLAMA_PRELOAD_ENABLED=false").count(), 3);
         assert!(!script.contains("--runtime=nvidia"));
         let state = inspect_script("amd-cpu", &bundle.owner, Some(Placement::Existing));
