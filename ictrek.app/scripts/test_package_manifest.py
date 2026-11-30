@@ -110,26 +110,35 @@ class ModelManagementPackagingTests(unittest.TestCase):
         self.assertEqual(self.configs['MODEL_HUB_BACKEND_HOST_PORT']['default'],36005)
         self.assertIn('com.ictrek.model.storage',self.configs['MODEL_HUB_SHARED_MODELS_PATH']['hints'])
 
-    def test_every_profile_has_stable_storage_and_three_distinct_ollamas(self):
+    def test_every_profile_shares_storage_and_preserves_the_three_ollama_roles(self):
         for profile in ('amd-cuda','amd-cpu','arm-cuda','arm-cpu','jetson-orin','jetson-thor','dgx-spark'):
-            selected=[s for s in self.compose['services'].values() if profile in s.get('profiles',[])]
-            storage=[s for s in selected if s.get('command',[None])[0]=='controller']
-            self.assertEqual(len(storage),1)
-            self.assertIn('v-scheduler-model-hub',storage[0]['networks']['vos_default']['aliases'])
-            self.assertIn('${MODEL_HUB_BACKEND_HOST_PORT:-36005}:6005',storage[0]['ports'])
-            ports=[]
-            for role in ('qa','embedding','rerank'):
-                alias=f'v-scheduler-ollama-{role}'
-                services=[s for s in selected if alias in (s.get('networks',{}).get('vos_default',{}).get('aliases',[]) if isinstance(s.get('networks'),dict) else [])]
-                self.assertEqual(len(services),1)
-                service=services[0]
-                self.assertTrue(service['image'].startswith('${OLLAMA_SERVER_'))
-                self.assertEqual(service['environment']['MODEL_HUB_REGISTER_URL'],'http://v-scheduler:6005')
-                self.assertTrue(set(service['volumes']).issubset(storage[0]['volumes']))
-                self.assertEqual(len(service['ports']),2)
-                ports.extend(service['ports'])
-                self.assertEqual(service.get('runtime')=='nvidia',profile not in ('amd-cpu','arm-cpu'))
-            self.assertEqual(len(set(ports)),6)
+            with self.subTest(profile=profile):
+                selected=[s for s in self.compose['services'].values() if profile in s.get('profiles',[])]
+                controller=next(s for s in selected if s.get('command',[None])[0]=='controller')
+                node=next(s for s in selected if s.get('command',[None])[0]=='node-backend')
+                ollama,=[s for s in selected if s['image'].startswith('${OLLAMA_SERVER_')]
+                node_aliases=node['networks']['vos_default']['aliases']
+                self.assertIn('v-scheduler-node-backend',node_aliases)
+                self.assertIn('v-scheduler-model-hub',node_aliases)
+                self.assertIn('v-scheduler-model-hub-backend',node_aliases)
+                self.assertIn('${MODEL_HUB_BACKEND_HOST_PORT:-36005}:6005',node['ports'])
+                self.assertNotIn('${MODEL_HUB_BACKEND_HOST_PORT:-36005}:6005',controller['ports'])
+                self.assertEqual(controller['environment']['SCHEDULER_MODEL_HUB_COMPAT_LISTEN'],'0.0.0.0:6005')
+                self.assertEqual(node['environment']['SCHEDULER_OLLAMA_ALIAS_PROXY'],'true')
+                self.assertFalse(any(key.startswith(('VOS_POSTGRES_','SCHEDULER_PGV_')) for key in node['environment']))
+                self.assertEqual(ollama['environment']['MODEL_HUB_REGISTER_URL'],'http://v-scheduler:6005')
+                self.assertEqual(ollama['environment']['OLLAMA_PRELOAD_ENABLED'],'false')
+                self.assertTrue(set(ollama['volumes']).issubset(node['volumes']))
+                self.assertTrue(set(ollama['volumes']).issubset(controller['volumes']))
+                for index,role in enumerate(('qa','embedding','rerank')):
+                    self.assertIn(f'v-scheduler-ollama-{role}',node_aliases)
+                    native=11434+index
+                    compat=11535+index
+                    self.assertIn(f'run {native} {compat} ',ollama['command'][0])
+                    self.assertIn(f'${{OLLAMA_{role.upper()}_HOST_PORT:-{12434+index}}}:{native}',ollama['ports'])
+                    self.assertIn(f'${{OLLAMA_{role.upper()}_GATEWAY_HOST_PORT:-{12535+index}}}:{compat}',ollama['ports'])
+                self.assertEqual(len(set(ollama['ports'])),6)
+                self.assertEqual(ollama.get('runtime')=='nvidia',profile not in ('amd-cpu','arm-cpu'))
 
     def test_packaging_resolves_original_ollama_column_and_direct_router_binding(self):
         script=(self.root/'scripts/package.sh').read_text()
@@ -147,7 +156,7 @@ class ModelManagementPackagingTests(unittest.TestCase):
         self.assertFalse(any(name.startswith('gateway-') for name in self.compose['services']))
         for profile in ('amd-cuda','amd-cpu','arm-cuda','arm-cpu','jetson-orin','jetson-thor','dgx-spark'):
             selected=[s for s in self.compose['services'].values() if profile in s.get('profiles',[])]
-            self.assertEqual(len(selected),4)
+            self.assertEqual(len(selected),3)
             controller=next(s for s in selected if s.get('command',[None])[0]=='controller')
             self.assertTrue({'v-router','v-router-backend','v-scheduler-gateway','v-scheduler'}.issubset(controller['networks']['vos_default']['aliases']))
             self.assertIn('${V_ROUTER_HOST_PORT:-22888}:8080',controller['ports'])
