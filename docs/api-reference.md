@@ -402,6 +402,7 @@ Base: `http://v-scheduler:38120/api/v1`. [Complete OpenAPI](../api/openapi-v1.js
 | PUT | `/cluster/runtime/{*path}` | Forward administrator Cluster Manager requests / 转发管理员集群管理请求 |
 | DELETE | `/cluster/runtime/{*path}` | Forward administrator Cluster Manager requests / 转发管理员集群管理请求 |
 | GET | `/backend-deployments/{id}/model-hub` | Check access to the read-only Model Hub share / 检查只读 Model Hub 共享 |
+| GET | `/backend-deployments/{id}/model-hub/models/{model_id}/manifest` | Read a supported model’s verified source layout and digest for local reuse / 读取目标节点模型的本地共享清单 |
 | POST | `/backend-deployments/{id}/transfers` | Prepare shared weights or create/resume a weight transfer / 准备共享权重或创建、续传权重 |
 | GET | `/backend-deployments/{id}/transfers/{transfer_id}` | Read received offsets / 查询已接收偏移 |
 | PUT | `/backend-deployments/{id}/transfers/{transfer_id}/files/{file_id}` | Write one chunk at a byte offset / 按字节偏移上传分块 |

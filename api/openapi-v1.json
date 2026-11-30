@@ -71,14 +71,15 @@
                           "type": "string",
                           "enum": [
                             "nfs",
+                            "local",
                             "ssh",
                             "copy"
                           ],
-                          "description": "nfs: read-only shared Model Hub is available; ssh: copy through the managed SSH node; copy: copy through the cluster deployment channel. This is an initial choice, not a receipt for an existing model.",
+                          "description": "nfs: read-only primary Model Hub is available; local: the target node Model Hub export is mounted read-only; ssh: copy through the managed SSH node; copy: copy through the cluster deployment channel. This is an initial choice, not a receipt for an existing model.",
                           "x-description": {
-                            "en": "nfs: read-only shared Model Hub is available; ssh: copy through the managed SSH node; copy: copy through the cluster deployment channel. This is an initial choice, not a receipt for an existing model.",
-                            "zh-CN": "nfs 表示只读 Model Hub 共享可用；ssh 表示通过纳管 SSH 节点复制；copy 表示通过集群部署通道复制。该字段用于选择初始方式，已有模型的来源以传输回执为准。",
-                            "zh-TW": "nfs 表示唯讀 Model Hub 共享可用；ssh 表示透過受管 SSH 節點複製；copy 表示透過叢集部署通道複製。此欄位用於選擇初始方式，現有模型的來源以傳輸回執為準。"
+                            "en": "nfs: read-only primary Model Hub is available; local: the target node Model Hub export is mounted read-only; ssh: copy through the managed SSH node; copy: copy through the cluster deployment channel. This is an initial choice, not a receipt for an existing model.",
+                            "zh-CN": "nfs 表示主节点只读共享可用；local 表示已只读挂载目标节点 Model Hub 权重；ssh 表示通过纳管 SSH 节点复制；copy 表示通过集群部署通道复制。该字段用于选择初始方式，已有模型的来源以传输回执为准。",
+                            "zh-TW": "nfs 表示主節點唯讀共享可用；local 表示已唯讀掛載目標節點 Model Hub 權重；ssh 表示透過受管 SSH 節點複製；copy 表示透過叢集部署通道複製。此欄位用於選擇初始方式，現有模型的來源以傳輸回執為準。"
                           }
                         }
                       }
@@ -106,6 +107,140 @@
           "en": "For the deployment owner or VOS administrator. Probe a running deployment with a weight channel and choose an initial method. Verify the requested files and fall back to copying if shared validation fails.",
           "zh-CN": "部署所属应用或 VOS 管理员可探测运行中且有权重通道的部署，选择初始传输方式。仍须校验所需文件，共享校验失败时改用复制。",
           "zh-TW": "部署所屬應用程式或 VOS 管理員可探測執行中且有權重通道的部署，選擇初始傳輸方式。仍須驗證所需檔案，共享驗證失敗時改用複製。"
+        }
+      }
+    },
+    "/backend-deployments/{id}/model-hub/models/{model_id}/manifest": {
+      "get": {
+        "operationId": "getApplicationBackendLocalWeightManifest",
+        "summary": "Read the target model weight manifest / 读取目标节点权重清单",
+        "description": "Describe the files of a known model in the target worker’s read-only Model Hub export. Requires the deployment owner or VOS administrator, running SSH deployment and local transport. Submit the returned data as a shared transfer manifest and complete verification before registration. Directory paths are relative to /modelhub-shared and SHA-256 hashes are lowercase hex. No file content is returned.",
+        "x-description": {
+          "en": "Describe the files of a known model in the target worker’s read-only Model Hub export. Requires the deployment owner or VOS administrator, running SSH deployment and local transport. Submit the returned data as a shared transfer manifest and complete verification before registration. Directory paths are relative to /modelhub-shared and SHA-256 hashes are lowercase hex. No file content is returned.",
+          "zh-CN": "查询目标 worker 本地 Model Hub 只读导出目录中已知模型的文件清单。仅部署所属应用或 VOS 管理员可访问运行中的 SSH 部署，要求权重方式为 local。使用返回的 data 创建共享传输并完成校验后登记。路径相对于 /modelhub-shared，SHA-256 为小写十六进制。响应不含文件内容。",
+          "zh-TW": "查詢目標 worker 本機 Model Hub 唯讀匯出目錄中已知模型的檔案清單。僅部署所屬應用程式或 VOS 管理員可存取執行中的 SSH 部署，要求權重方式為 local。使用回傳的 data 建立共享傳輸並完成驗證後登記。路徑相對於 /modelhub-shared，SHA-256 為小寫十六進位。回應不含檔案內容。"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "description": "Known model key or key@variant / 受支持的模型键或模型键@变体",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,95}(@[a-z0-9][a-z0-9_.-]{0,95})?$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Target model weight manifest / 目标节点权重清单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "model_id",
+                        "files",
+                        "source"
+                      ],
+                      "properties": {
+                        "model_id": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "const": "shared"
+                        },
+                        "files": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 32,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "file_id",
+                              "path",
+                              "size_bytes",
+                              "sha256",
+                              "shared_path"
+                            ],
+                            "properties": {
+                              "file_id": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string",
+                                "maxLength": 200,
+                                "description": "File basename / 文件名"
+                              },
+                              "shared_path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1024
+                              },
+                              "size_bytes": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1099511627776
+                              },
+                              "sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要认证"
+          },
+          "403": {
+            "description": "Deployment or target grant denied / 部署或目标未授权"
+          },
+          "404": {
+            "description": "Deployment not found or worker lacks the manifest route / 部署不存在或 worker 尚未实现清单接口"
+          },
+          "409": {
+            "description": "BACKEND_SHARED_MODEL_HUB_UNAVAILABLE when local export or files are unavailable; BACKEND_STATE_CONFLICT for inactive deployment / 本地导出或文件不可用，或部署状态冲突"
+          },
+          "422": {
+            "description": "BACKEND_TRANSFER_INVALID for invalid model ID / 模型 ID 无效"
+          },
+          "502": {
+            "description": "Worker channel unavailable / 节点通道不可用"
+          }
         }
       }
     },
@@ -3198,6 +3333,16 @@
                                   "arch": {
                                     "type": "string"
                                   },
+                                  "app_model_hub_local": {
+                                    "type": "boolean",
+                                    "default": false,
+                                    "description": "Use the target node's read-only Model Hub export without NFS. True takes precedence over app_model_hub_nfs. Omit both fields on update to retain the current mode.",
+                                    "x-description": {
+                                      "en": "Use the target node's read-only Model Hub export without NFS.",
+                                      "zh-CN": "无需 NFS，只读挂载目标节点 Model Hub 的导出权重。true 优先于 app_model_hub_nfs。更新时两个字段均省略可保留当前方式。",
+                                      "zh-TW": "無需 NFS，唯讀掛載目標節點 Model Hub 的匯出權重。true 優先於 app_model_hub_nfs。"
+                                    }
+                                  },
                                   "app_model_hub_nfs": {
                                     "type": "boolean",
                                     "description": "Available to authenticated apps and administrators. True prefers read-only NFS and falls back to SSH transfer; false skips NFS and uses SSH transfer.",
@@ -3336,6 +3481,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "app_model_hub_local": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Use the target node's read-only Model Hub export without NFS. True takes precedence over app_model_hub_nfs. Omit both fields on update to retain the current mode.",
+                    "x-description": {
+                      "en": "Use the target node's read-only Model Hub export without NFS.",
+                      "zh-CN": "无需 NFS，只读挂载目标节点 Model Hub 的导出权重。true 优先于 app_model_hub_nfs。更新时两个字段均省略可保留当前方式。",
+                      "zh-TW": "無需 NFS，唯讀掛載目標節點 Model Hub 的匯出權重。true 優先於 app_model_hub_nfs。"
+                    }
+                  },
                   "app_model_hub_nfs": {
                     "type": "boolean",
                     "default": true,
@@ -3429,6 +3584,16 @@
                             },
                             "arch": {
                               "type": "string"
+                            },
+                            "app_model_hub_local": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "Use the target node's read-only Model Hub export without NFS. True takes precedence over app_model_hub_nfs. Omit both fields on update to retain the current mode.",
+                              "x-description": {
+                                "en": "Use the target node's read-only Model Hub export without NFS.",
+                                "zh-CN": "无需 NFS，只读挂载目标节点 Model Hub 的导出权重。true 优先于 app_model_hub_nfs。更新时两个字段均省略可保留当前方式。",
+                                "zh-TW": "無需 NFS，唯讀掛載目標節點 Model Hub 的匯出權重。true 優先於 app_model_hub_nfs。"
+                              }
                             },
                             "app_model_hub_nfs": {
                               "type": "boolean",
@@ -3534,6 +3699,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "app_model_hub_local": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Use the target node's read-only Model Hub export without NFS. True takes precedence over app_model_hub_nfs. Omit both fields on update to retain the current mode.",
+                    "x-description": {
+                      "en": "Use the target node's read-only Model Hub export without NFS.",
+                      "zh-CN": "无需 NFS，只读挂载目标节点 Model Hub 的导出权重。true 优先于 app_model_hub_nfs。更新时两个字段均省略可保留当前方式。",
+                      "zh-TW": "無需 NFS，唯讀掛載目標節點 Model Hub 的匯出權重。true 優先於 app_model_hub_nfs。"
+                    }
+                  },
                   "app_model_hub_nfs": {
                     "type": [
                       "boolean",
@@ -3625,6 +3800,16 @@
                             },
                             "arch": {
                               "type": "string"
+                            },
+                            "app_model_hub_local": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "Use the target node's read-only Model Hub export without NFS. True takes precedence over app_model_hub_nfs. Omit both fields on update to retain the current mode.",
+                              "x-description": {
+                                "en": "Use the target node's read-only Model Hub export without NFS.",
+                                "zh-CN": "无需 NFS，只读挂载目标节点 Model Hub 的导出权重。true 优先于 app_model_hub_nfs。更新时两个字段均省略可保留当前方式。",
+                                "zh-TW": "無需 NFS，唯讀掛載目標節點 Model Hub 的匯出權重。true 優先於 app_model_hub_nfs。"
+                              }
                             },
                             "app_model_hub_nfs": {
                               "type": "boolean",
@@ -3833,6 +4018,16 @@
                             },
                             "arch": {
                               "type": "string"
+                            },
+                            "app_model_hub_local": {
+                              "type": "boolean",
+                              "default": false,
+                              "description": "Use the target node's read-only Model Hub export without NFS. True takes precedence over app_model_hub_nfs. Omit both fields on update to retain the current mode.",
+                              "x-description": {
+                                "en": "Use the target node's read-only Model Hub export without NFS.",
+                                "zh-CN": "无需 NFS，只读挂载目标节点 Model Hub 的导出权重。true 优先于 app_model_hub_nfs。更新时两个字段均省略可保留当前方式。",
+                                "zh-TW": "無需 NFS，唯讀掛載目標節點 Model Hub 的匯出權重。true 優先於 app_model_hub_nfs。"
+                              }
                             },
                             "app_model_hub_nfs": {
                               "type": "boolean",

@@ -145,6 +145,7 @@ pub(super) async fn forward(
                     "detected_profile": row["detected_profile"],
                     "compatible_profiles": row["compatible_profiles"],
                     "app_model_hub_nfs": row["app_model_hub_nfs"].as_bool().unwrap_or(true),
+                    "app_model_hub_local": row["app_model_hub_local"].as_bool().unwrap_or(false),
                     "last_checked_at": row["last_checked_at"],
                 })).collect::<Vec<_>>(),
                 "can_manage": false

@@ -14,6 +14,7 @@ pub enum Operation {
     DeleteModel { model_id: String },
     Capabilities,
     ModelHub,
+    LocalWeightManifest { model_id: String },
     Execute { attempt_id: String, action: Action },
     WriteReference { attempt_id: String, offset: u64 },
     ReadOutput { attempt_id: String, file_id: String, offset: u64 },
@@ -32,7 +33,7 @@ impl Action {
 
 impl Operation {
     pub fn timeout_seconds(&self) -> u64 {
-        if matches!(self, Self::CompleteTransfer { .. }) { 280 } else { 25 }
+        if matches!(self, Self::CompleteTransfer { .. } | Self::LocalWeightManifest { .. }) { 280 } else { 25 }
     }
 
     pub fn max_reply_bytes(&self) -> usize {
@@ -67,6 +68,9 @@ impl Operation {
             }
             Self::Capabilities if body_len == 0 => Some(("GET", "/scheduler/capabilities".into(), None)),
             Self::ModelHub if body_len == 0 => Some(("GET", "/scheduler/model-hub".into(), None)),
+            Self::LocalWeightManifest { model_id } if model_identifier(model_id) && body_len == 0 => {
+                Some(("GET", format!("/scheduler/model-hub/models/{model_id}/manifest"), None))
+            }
             Self::Execute { attempt_id, action } if identifier(attempt_id)
                 && (1..=MAX_MANIFEST_BYTES).contains(&body_len) => Some((
                     "POST", format!("/scheduler/executions/{attempt_id}/{}", action.segment()), Some("application/json"),
@@ -144,6 +148,14 @@ pub fn shared_unavailable(status: u16, body: &[u8]) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_weight_manifest_only_addresses_a_catalog_model() {
+        let request = |model_id: &str, size| Operation::LocalWeightManifest { model_id: model_id.into() }.request(size);
+        assert_eq!(request("sd-turbo@fp16", 0), Some(("GET", "/scheduler/model-hub/models/sd-turbo@fp16/manifest".into(), None)));
+        assert!(request("../anything", 0).is_none());
+        assert!(request("sd-turbo", 1).is_none());
+    }
 
     #[test]
     fn delete_model_only_addresses_a_literal_model_key() {

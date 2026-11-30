@@ -1,5 +1,7 @@
 # 应用后端部署 / Application backend deployments
 
+在 SSH 节点启用 `app_model_hub_local` 后，应用后端可只读挂载目标 Model Hub 的导出目录。结合 `GET /backend-deployments/{id}/model-hub` 的 `weight_transport=local` 核对实际挂载。文件验证与回退规则见[权重传输规范](model-weight-transfer.md)。
+
 ## 中文
 
 在 V-Scheduler 打开「API 文档 → 调度管理 API → 应用后端部署」。应用继续管理自己的镜像清单和后端设置。V-Scheduler 校验部署权限，按节点分配宿主机端口，并跟踪部署生命周期。应用可以用同一套 API 指定 SSH 节点或集群成员。
@@ -14,9 +16,9 @@ SSH 路径按 Profile 选择 Docker 运行时。集群路径使用 V-Scheduler �
 
 SSH 节点已有匹配架构的镜像时直接使用。需要拉取私有镜像时，管理员可在「镜像仓库 → 设置 → 上游认证」一次性保存仓库主机名和拉取凭据。保存后直接适用于新部署和重试。Scheduler 通过 SSH 将匹配的凭据放入目标节点的临时 Docker 配置，拉取后清理。目标节点也可使用自己的现有 Docker 认证。目标拉取失败时，主节点自动使用同一份凭据从上游取目标架构的带标签镜像，生成归档并通过 SSH 流式导入目标 Docker。主、从节点的 CPU 架构可以不同，归档不在主节点启动。准备镜像期间仍为 `pending`。摘要引用由节点直拉。集群成员仍通过其本地 Projects 拉取镜像。
 
-在「节点管理 → SSH 算力节点」添加或编辑节点时，用「应用后端的 Model Hub 权重」选择优先使用只读 NFS 或直接复制。管理员可在 `POST /managed-nodes` 或 `PUT /managed-nodes/{id}` 发送布尔字段 `app_model_hub_nfs`。创建时默认 `true`。编辑时省略或传 `null` 保留设置。其他应用使用自己的 Scheduler 服务身份在 `GET /managed-nodes` 的 `data.items[].app_model_hub_nfs` 读取同一设置。关闭后，新的模型准备立即走复制。已有后端停止并重新启动后更新挂载，部署持久卷保留。原先走共享的模型需要重新准备。
+在「节点管理 → SSH 算力节点」添加或编辑节点时，可选择复用目标节点 Model Hub、优先只读 NFS 或直接复制。通过 `POST /managed-nodes` 或 `PUT /managed-nodes/{id}` 设置 `app_model_hub_local=true` 选本地复用。关闭本地复用后，由 `app_model_hub_nfs` 选择 NFS 或直接复制。新节点默认优先 NFS，切换时传两个布尔字段。应用通过 `GET /managed-nodes` 读取这两个字段。目标权重目录按 `/modelhub-shared/export/hf`、`/modelhub-shared/export/ms` 和 `/modelhub-shared/ollama/models` 只读挂载。已有后端停止并重新启动后更新挂载，使用原共享权重的模型需要重新准备。
 
-**删除整个 SSH 后端。** 部署所属 VOS 应用的 Scheduler 服务令牌（Bearer）或 VOS 管理员可调用 `DELETE /backend-deployments/{id}?delete_weights=true`，请求体留空。也可在「节点管理 → 应用后端 → 删除」勾选同一选项。首请求默认保留权重。仅当部署详情 `can_delete_weights=true` 时可选清理，目标镜像需有 `/bin/sh` 和 `rm`。明确删除只清理该部署私有卷的 `/data/weight-transfers`，包括未完成副本，保留其他数据、主节点和 NFS 文件。保留的副本留在原部署的命名卷中。新部署有自己的卷。
+**删除整个 SSH 后端。** 部署所属 VOS 应用的 Scheduler 服务令牌（Bearer）或 VOS 管理员可调用 `DELETE /backend-deployments/{id}?delete_weights=true`，请求体留空。也可在「节点管理 → 应用后端 → 删除」勾选同一选项。首请求默认保留权重。仅当部署详情 `can_delete_weights=true` 时可选清理，目标镜像需有 `/bin/sh` 和 `rm`。明确删除只清理该部署私有卷的 `/data/weight-transfers`，包括未完成副本，保留其他应用数据及主节点、NFS 和目标节点 Model Hub 中的共享权重。保留的副本留在原部署的命名卷中。新部署有自己的卷。
 
 轮询 `GET /backend-deployments/{id}`。返回 `delete_weights`（未选择为 `null`），`removed` 确认完成。若 `cleanup_failed` 且 `last_error=BACKEND_WEIGHT_CLEANUP_FAILED`，检查目标本地镜像和 Docker 后重试同一 DELETE，可省略查询参数沿用记录。改用另一选项返回 409 `BACKEND_WEIGHT_DELETE_CONFLICT`，不支持清理的部署传 true 返回 409 `BACKEND_WEIGHT_DELETE_UNSUPPORTED`，活动任务返回 409 `BACKEND_TASKS_ACTIVE`。
 
@@ -67,7 +69,7 @@ The SSH adapter selects the Docker runtime from the Profile. The cluster adapter
 
 SSH nodes reuse images that are already present for the target architecture. For private images, an administrator can save the registry host and pull credentials in **Image Hub → Settings → Upstream authentication**. The configuration applies immediately to new deployments and retries. Scheduler supplies only the matching credential through a temporary Docker config on the target and removes it after the pull. The node can also use its own Docker authentication. If the target cannot pull a tagged image, the controller uses the same credentials to fetch the target platform and stream an archive through SSH into the node's Docker daemon. The controller and target may use different CPU architectures. The deployment stays `pending` until image preparation and startup finish. Digest references use direct pulls. Cluster members continue to pull through their local Projects service.
 
-Under **Node Management → SSH compute nodes**, choose read-only NFS or direct copying in **Model Hub weights for application backends** when adding or editing a node. Administrators send the boolean `app_model_hub_nfs` in `POST /managed-nodes` or `PUT /managed-nodes/{id}`. It defaults to `true` on creation. An omitted or null field preserves the setting on update. Authenticated applications can read the same setting at `data.items[].app_model_hub_nfs` on `GET /managed-nodes`. Disabling NFS applies to new model preparations immediately. Stop and start an existing backend to update its mount. Its persistent volume is retained. Prepare models that used the old share again.
+Under **Node Management → SSH compute nodes**, choose target Model Hub reuse, read-only NFS, or copying in **Model Hub weights for application backends**. On `POST /managed-nodes` or `PUT /managed-nodes/{id}`, set `app_model_hub_local=true` for local reuse. With that option off, `app_model_hub_nfs` selects NFS or direct copying. By default new nodes prefer NFS. Submit both booleans when changing modes. Apps can read both through `GET /managed-nodes`. The target weights are read-only at `/modelhub-shared/export/hf`, `/modelhub-shared/export/ms` and `/modelhub-shared/ollama/models`. Stop and start an existing deployment to apply the mount, then prepare models that used the old share again. See [transfer protocol](model-weight-transfer.md) for the manifest and fallback.
 
 **Remove an entire SSH backend.** In **Node Management → Application Backends → Delete**, choose whether to delete the node's copies. The owning VOS application can make the same choice with its Scheduler service Bearer token, and VOS administrators can also call the API. Send an empty-body `DELETE /backend-deployments/{id}?delete_weights=true`. The first request keeps copies by default. Cleanup requires `can_delete_weights=true` in deployment detail and a target image with `/bin/sh` and `rm`. Cleanup removes this deployment's private `/data/weight-transfers`, including incomplete copies. It preserves other application data, main-node weights and NFS files. Retained copies stay in that deployment's named volume, and a new deployment uses its own volume.
 

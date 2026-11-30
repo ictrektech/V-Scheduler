@@ -245,7 +245,8 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
    <h4><code>POST /tasks</code> · <code>Idempotency-Key: example-request-1</code></h4>
    <pre>{{backendTask}}</pre>
   </details>
-  <p>{{t('用 GET /managed-nodes 读取 app_model_hub_nfs。true 优先只读 NFS，false 直接 SSH 复制。后端运行后读取 GET /backend-deployments/{id}/model-hub 的 weight_transport，区分 nfs、ssh 和集群 copy。共享文件校验失败时改用复制。')}}</p>
+  <p>{{t('用 GET /managed-nodes 读取 app_model_hub_local 和 app_model_hub_nfs。local 开启时复用目标节点 Model Hub。否则按 NFS 设置选择只读共享或 SSH 复制。后端运行后读取 GET /backend-deployments/{id}/model-hub 的 weight_transport，值为 local、nfs、ssh 或 copy。共享文件校验失败时改用复制。')}}</p>
+  <p>{{t('权重方式为 local 时，支持该接口的 worker 可用 GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest 生成共享清单。提交清单、校验并登记后即可使用目标节点权重。')}}</p>
   <p>{{t('应用以自己的服务令牌删除其 SSH 后端，管理员也可调用。默认保留副本。can_delete_weights 为 true 时，可在删除时清理该部署的 /data/weight-transfers。轮询部署详情，removed 表示完成。cleanup_failed 时沿用同一选项重试。')}}</p>
   <pre>DELETE /backend-deployments/{id}?delete_weights=true</pre>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/application-backend-deployment.md" target="_blank" rel="noopener">{{t("通用后端接入与完整字段")}}</a></p>

@@ -74,7 +74,7 @@ const transferOperationKey=ref('POST /backend-deployments/{id}/transfers')
 const transferDocs=computed(()=>docMode.value==='weight-transfer')
 const operations=computed(()=>Object.entries(spec.value?.paths||{}).flatMap(([path,methods])=>Object.entries(methods as any).filter(([method])=>['get','post','put','patch','delete'].includes(method)).map(([method,op])=>({path,method,key:method.toUpperCase()+' '+path,...op as any}))))
 const transferOperations=computed(()=>operations.value.filter(op=>
- /^\/backend-deployments\/\{id\}\/(model-hub$|transfers(?:\/|$)|models(?:\/|$))/.test(op.path)))
+ /^\/backend-deployments\/\{id\}\/(model-hub(?:\/|$)|transfers(?:\/|$)|models(?:\/|$))/.test(op.path)))
 const visibleOperations=computed(()=>transferDocs.value?transferOperations.value:operations.value)
 const operation=computed(()=>{
  const key=transferDocs.value?transferOperationKey.value:operationKey.value

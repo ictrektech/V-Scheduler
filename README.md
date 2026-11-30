@@ -20,9 +20,9 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 ## Image Studio 节点权重传输
 
-VOS 应用通过 `GET /managed-nodes` 查询节点的 `app_model_hub_nfs`，通过 `GET /backend-deployments/{id}/model-hub` 查询可用的 `weight_transport`。删除自己部署的 SSH 后端时默认保留权重，传 `delete_weights=true` 可同时清理该部署的私有权重传输目录。见[部署 API](docs/application-backend-deployment.md)和[传输协议](docs/model-weight-transfer.md)。
+VOS 应用通过 `GET /managed-nodes` 查询节点的 `app_model_hub_local` 和 `app_model_hub_nfs`，通过 `GET /backend-deployments/{id}/model-hub` 查询可用的 `weight_transport`。删除自己部署的 SSH 后端时默认保留权重，传 `delete_weights=true` 可同时清理该部署的私有权重传输目录。见[部署 API](docs/application-backend-deployment.md)和[传输协议](docs/model-weight-transfer.md)。
 
-VOS applications read `app_model_hub_nfs` from `GET /managed-nodes` and the available `weight_transport` from `GET /backend-deployments/{id}/model-hub`. Removing an owned SSH backend retains copies by default. Pass `delete_weights=true` to clean its private transfer directory. See the [deployment API](docs/application-backend-deployment.md) and [transfer protocol](docs/model-weight-transfer.md).
+VOS applications read `app_model_hub_local` and `app_model_hub_nfs` from `GET /managed-nodes` and the available `weight_transport` from `GET /backend-deployments/{id}/model-hub`. Removing an owned SSH backend retains copies by default. Pass `delete_weights=true` to clean its private transfer directory. See the [deployment API](docs/application-backend-deployment.md) and [transfer protocol](docs/model-weight-transfer.md).
 
 
 Image Studio 优先在目标节点只读使用 ModelInfer 已解析的 Model Hub NFS。共享无法使用或文件校验失败时，经受信部署通道上传所需权重。两种方式都用清单记录模型协议 ID、权重角色、文件名、大小和 SHA-256。上传每块最多 1 MiB，断开后可从已接收字节数继续。凭据由部署控制面注入，部署的公开配置和列表不返回该凭据。接口见 [API 参考](docs/api-reference.md)。
@@ -30,7 +30,6 @@ Image Studio 优先在目标节点只读使用 ModelInfer 已解析的 Model Hub
 校验通过后，Image Studio 将该模型登记到部署所在节点。目标 Agent 须在线，实际硬件、模型及运行设置须匹配实测校准，调度器再按目标节点预算安排运行。参考图及生成结果通过同一部署通道传递。部署仍有在途任务时，先等任务结束或取消，再停止或移除部署。
 
 只负责协调远端执行的 Image Studio 主节点可以在本机模型清单为空时接收服务绑定。模型仍按目标节点的校准和资源预算获准运行。
-
 ## 模型思考参数
 
 「添加单个模型」与「编辑元数据」允许填写可选的 Chat Completions 思考控制。模型目录返回 `reasoning_control`，包含 `format`、`efforts` 和可选 `default`。例如 `{"format":"openai","efforts":{"off":"none","high":"high"},"default":"high"}`。各模型填写后端实际支持的档位和发送值；留空时可使用上游目录声明。管理 API 在添加上游的 `models[]` 或 `PATCH /api/v1/models` 接收同一结构。显式传 `null` 可清除当前配置。
@@ -522,7 +521,7 @@ English readers can use the [complete API integration handbook](docs/api-referen
 
 无共享挂载时的目标节点目录、分块上传、续传和校验见[跨节点模型权重传输规范](docs/model-weight-transfer.md)，也可从「API 文档 → 跨节点模型权重传输」下载。
 
-在「节点管理 → SSH 算力节点」添加或编辑节点时，用「应用后端的 Model Hub 权重」选择优先使用只读 NFS 或直接复制。管理员可在 `POST /managed-nodes` 或 `PUT /managed-nodes/{id}` 发送布尔字段 `app_model_hub_nfs`。创建时默认 `true`。编辑时省略或传 `null` 保留设置。管理员从节点列表与写入回执读取该字段。关闭后，新的模型准备立即走复制。已有后端停止并重新启动后更新挂载，部署持久卷保留。原先走共享的模型需要重新准备。
+在「节点管理 → 节点与权限 → SSH 算力节点」添加或编辑节点时，可选择优先只读 NFS、直接复制权重，或「复用目标节点 Model Hub（无需 NFS）」。本地复用需先在目标机启动 Scheduler 节点后端或匹配 Profile 的 VOS V-Scheduler，再准备权重。应用后端只读挂载 `/modelhub-shared/export/hf`、`/modelhub-shared/export/ms` 和 `/modelhub-shared/ollama/models`。管理 API `POST /managed-nodes` 和 `PUT /managed-nodes/{id}` 分别用 `app_model_hub_local` 和 `app_model_hub_nfs` 表示本地复用与 NFS。新节点默认 NFS，两个字段同时省略的编辑保留原设置。已有应用后端停止并重新启动后应用挂载设置，部署私有卷保留。使用过共享权重的模型需要重新准备。
 
 删除单个 Image Studio 远端模型时，使用 `DELETE /backend-deployments/{id}/models/{model_id}`。该操作要求部署所属应用或管理员身份及支持删除的 Worker。存在活跃任务时返回 `BACKEND_TASKS_ACTIVE`。清理失败后可重试同一请求，期间该模型停止新任务准入。成功回执的 `data.deleted_transfers` 为本次移除的目标传输记录数。
 

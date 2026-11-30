@@ -82,6 +82,8 @@ pub struct Model {
     /// Whether app backends may mount the Model Hub share on this node.
     #[sea_orm(default_value = true)]
     pub app_model_hub_nfs: bool,
+    #[sea_orm(default_value = false)]
+    pub app_model_hub_local: bool,
     /// 连接状态：unknown / online / offline
     #[sea_orm(default_value = "unknown")]
     pub status: String,

@@ -222,6 +222,95 @@ async fn inspect(
     }))
 }
 
+pub(super) enum LocalExport {
+    Volume(String),
+    Bind(String),
+}
+
+const MODEL_HUB_WEIGHT_DIRS: [&str; 2] = ["export", "ollama/models"];
+
+impl LocalExport {
+    pub(super) fn mount_args(&self) -> String {
+        MODEL_HUB_WEIGHT_DIRS.iter().map(|dir| {
+            let mount = match self {
+                Self::Volume(name) => format!("type=volume,src={name},target=/modelhub-shared/{dir},volume-subpath={dir},volume-nocopy,readonly"),
+                Self::Bind(path) => format!("type=bind,src={path}/{dir},target=/modelhub-shared/{dir},bind-recursive=disabled,readonly"),
+            };
+            format!("--mount '{mount}' ")
+        }).collect()
+    }
+
+    pub(super) fn mount_identity(&self) -> (&'static str, Vec<String>) {
+        match self {
+            Self::Volume(name) => (".Name", MODEL_HUB_WEIGHT_DIRS.iter().map(|dir| {
+                format!("volume {name} /modelhub-shared/{dir} false")
+            }).collect()),
+            Self::Bind(path) => (".Source", MODEL_HUB_WEIGHT_DIRS.iter().map(|dir| {
+                format!("bind {path}/{dir} /modelhub-shared/{dir} false")
+            }).collect()),
+        }
+    }
+}
+
+pub(super) async fn local_export(app: &Manager, target: &SshTarget, profile: &str) -> Option<LocalExport> {
+    let suffix = wire::service_suffix(profile)?;
+    let script = format!(r#"set -eu
+if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then
+    owner=$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' '{PREFIX}-hub')
+    [ "$(docker inspect -f '{{{{.State.Running}}}} {{{{index .Config.Labels "{LABEL}.profile"}}}}' '{PREFIX}-hub')" = 'true {profile}' ]
+    case "$owner" in ''|*[!0-9a-f]*) exit 1 ;; esac
+    [ "${{#owner}}" = 32 ]
+    volume="{PREFIX}-$owner-data"
+    [ "$(docker volume inspect -f '{{{{index .Labels "{LABEL}"}}}}' "$volume")" = "$owner" ]
+    docker inspect -f '{{{{range .Mounts}}}}{{{{println .Type .Name .Destination .RW}}}}{{{{end}}}}' '{PREFIX}-hub' | grep -Fx "volume $volume /data true" >/dev/null
+    docker exec '{PREFIX}-hub' test -d /data/export
+    docker exec '{PREFIX}-hub' test -d /data/ollama/models
+    printf 'volume %s\n' "$owner"
+    exit 0
+fi
+
+for service in node-backend-{suffix} controller-{suffix}; do
+    set --
+    for c in $(docker ps -q --filter "label=com.docker.compose.service=$service"); do
+        project=$(docker inspect -f '{{{{index .Config.Labels "com.docker.compose.project"}}}}' "$c")
+        case "$project" in vos-app-com-ictrek-v-scheduler-*) ;; *) continue ;; esac
+        docker inspect -f '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' "$c" | grep -Fxq 'MODEL_HUB_PROFILE={profile}' || continue
+        set -- "$@" "$c"
+    done
+    [ "$#" -le 1 ] || exit 1
+    [ "$#" -eq 1 ] || continue
+    source=$(docker inspect -f '{{{{range .Mounts}}}}{{{{if and (eq .Type "bind") (eq .Destination "/data") .RW}}}}{{{{println .Source}}}}{{{{end}}}}{{{{end}}}}' "$1")
+    case "$source" in /*) ;; *) exit 1 ;; esac
+    root=$(realpath -e "$source")
+    [ "$root" != / ]
+    for subdir in export ollama/models; do
+        path=$(realpath -e "$root/$subdir")
+        [ "$path" = "$root/$subdir" ]
+        [ -d "$path" ]
+        fs=$(findmnt -n -o FSTYPE --target "$path")
+        case "$fs" in ''|nfs|nfs4) exit 1 ;; esac
+    done
+    printf 'bind %s\n' "$root"
+    exit 0
+done
+exit 1
+"#);
+    let out = app.ssh.run_with_docker_input(
+        target, "/bin/sh -s", std::io::Cursor::new(script.into_bytes()), Duration::from_secs(10)
+    ).await.ok()?;
+    if !out.success() {
+        return None;
+    }
+    let (kind, source) = out.stdout.trim().split_once(' ')?;
+    match kind {
+        "volume" if wire::owner_valid(source) => Some(LocalExport::Volume(format!("{PREFIX}-{source}-data"))),
+        "bind" if source.starts_with('/')
+            && source.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"/-._".contains(&ch))
+            && source != "/" => Some(LocalExport::Bind(source.to_owned())),
+        _ => None,
+    }
+}
+
 fn deploy_script(bundle: &Bundle, mount: Option<String>) -> String {
     let owner = &bundle.owner;
     let volume = format!("{PREFIX}-{owner}-data");
@@ -637,6 +726,19 @@ pub async fn proxy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_weights_keep_all_three_model_sources_in_read_only_subdirectories() {
+        let volume = LocalExport::Volume("verified-volume".into());
+        assert!(volume.mount_args().contains("volume-subpath=export,volume-nocopy,readonly"));
+        assert!(volume.mount_args().contains("volume-subpath=ollama/models,volume-nocopy,readonly"));
+        let (field, binds) = LocalExport::Bind("/srv/modelhub".into()).mount_identity();
+        assert_eq!(field, ".Source");
+        assert_eq!(binds, [
+            "bind /srv/modelhub/export /modelhub-shared/export false",
+            "bind /srv/modelhub/ollama/models /modelhub-shared/ollama/models false",
+        ]);
+    }
 
     #[test]
     fn remote_bundle_uses_loopback_and_starts_only_servers() {

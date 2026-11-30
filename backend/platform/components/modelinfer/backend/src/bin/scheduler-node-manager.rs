@@ -460,9 +460,17 @@ async fn application_backend(
             } else {
                 None
             };
-            let model_hub_mount = model_hub.map(|dir| {
+            let mut model_hub_mount = model_hub.map(|dir| {
                 format!("--mount 'type=bind,src={dir},target=/modelhub-shared,readonly' ")
             }).unwrap_or_default();
+            if instance.channel_token.is_some() && node.app_model_hub_local {
+                let view = NodeView::from(node.clone());
+                if let Some(profile) = view.profile.as_deref() {
+                    if let Some(export) = ollama_nodes::local_export(&app, &target, profile).await {
+                        model_hub_mount = export.mount_args();
+                    }
+                }
+            }
             format!(
                 "if test -n \"$current\"; then\n\
                    test \"$running\" = true || docker start \"$current\" >/dev/null || exit 1\n\
@@ -542,9 +550,47 @@ async fn application_backend_channel(
     }
     let bytes = STANDARD.decode(&packet.body_b64).map_err(|_| unavailable())?;
     let (method, path, content_type) = packet.operation.request(bytes.len()).ok_or_else(unavailable)?;
-    if !node.app_model_hub_nfs && matches!(&packet.operation, backend_channel::Operation::ModelHub) {
-        return Ok(Json(backend_channel::Reply { status: 200, data: json!({"state": "unavailable"}) }));
-    }
+    let probe = matches!(&packet.operation, backend_channel::Operation::ModelHub);
+    let target = nodes::ssh_target_of(&node);
+    let transport = if probe {
+        let mount = if node.app_model_hub_local {
+            let view = NodeView::from(node.clone());
+            match view.profile.as_deref() {
+                Some(profile) => ollama_nodes::local_export(&app, &target, profile).await,
+                None => None,
+            }.map(|export| {
+                let (field, expected) = export.mount_identity();
+                (field, expected, "local")
+            })
+        } else if node.app_model_hub_nfs {
+            Some((
+                ".Source",
+                vec![format!("bind {} /modelhub-shared false", model_hub_mount_dir(&packet.deployment_id))],
+                "nfs",
+            ))
+        } else {
+            None
+        };
+        let Some((source_field, expected, transport)) = mount else {
+            return Ok(Json(backend_channel::Reply { status: 200, data: json!({"state": "unavailable"}) }));
+        };
+        let container = format!("vs-backend-{}", packet.deployment_id);
+        let mut script = format!(
+            "set -eu\nmounts=$(docker inspect --format '{{{{range .Mounts}}}}{{{{println .Type {source_field} .Destination .RW}}}}{{{{end}}}}' '{container}')\n"
+        );
+        for mount in expected {
+            script.push_str(&format!("printf '%s\\n' \"$mounts\" | grep -Fxq '{mount}'\n"));
+        }
+        let mounted = app.ssh.run_with_docker_input(
+            &target, "/bin/sh -s", std::io::Cursor::new(script.into_bytes()), Duration::from_secs(10)
+        ).await.is_ok_and(|out| out.success());
+        if !mounted {
+            return Ok(Json(backend_channel::Reply { status: 200, data: json!({"state": "unavailable"}) }));
+        }
+        Some(transport)
+    } else {
+        None
+    };
     let mut input = packet.token.into_bytes();
     input.push(b'\n');
     input.extend_from_slice(&bytes);
@@ -572,10 +618,15 @@ async fn application_backend_channel(
     if body.len() > limit { return Err(unavailable()); }
     let status = status.parse::<u16>().ok().filter(|status| (200..=599).contains(status))
         .ok_or_else(unavailable)?;
-    let data = if (200..300).contains(&status) {
+    let mut data: serde_json::Value = if (200..300).contains(&status) {
         serde_json::from_str(body).map_err(|_| unavailable())?
     } else {
         backend_channel::shared_unavailable(status, body.as_bytes())
     };
+    if let Some(transport) = transport {
+        if data["state"] == "ready" {
+            data["weight_transport"] = json!(transport);
+        }
+    }
     Ok(Json(backend_channel::Reply { status, data }))
 }

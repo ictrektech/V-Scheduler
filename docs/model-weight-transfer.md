@@ -3,19 +3,18 @@
 
 ## 应用如何选择传输方式 / Choose a transport
 
-应用使用自己的 Scheduler 服务 Bearer 令牌读取 `GET /managed-nodes`。按目标节点 ID 取 `data.items[].app_model_hub_nfs`。`false` 表示直接 SSH 传输，`true` 表示优先只读 NFS。等该应用的部署运行后，调用 `GET /backend-deployments/{id}/model-hub`。`data.weight_transport` 为 `nfs` 时尝试共享并校验所需文件，为 `ssh` 时走 SSH 复制，为 `copy` 时通过 VOS 集群通道复制。共享校验失败仍应回退到复制。已有模型的来源以其传输回执 `source` 为准。
+应用使用自己的 Scheduler 服务 Bearer 令牌读取 `GET /managed-nodes`。`app_model_hub_local=true` 选择复用目标节点 Model Hub。否则，`app_model_hub_nfs=true` 优先只读 NFS，`false` 走复制。已有设置保持原行为。应用后端启动后，查询 `GET /backend-deployments/{id}/model-hub`。
 
-Use the application's Scheduler service Bearer token to read `GET /managed-nodes`, then look up the target's `data.items[].app_model_hub_nfs`. `false` selects SSH transfer, and `true` prefers read-only NFS. Once the app's deployment is running, call `GET /backend-deployments/{id}/model-hub`. The `data.weight_transport` values are `nfs` for shared files with integrity verification, `ssh` for SSH copying, and `copy` for copying through the VOS cluster channel. Fall back to copying if shared file validation fails. For an existing model, read the transfer receipt's `source`.
+| `weight_transport` | 应用准备方式 |
+| --- | --- |
+| `local` | 已只读挂载目标节点的 Model Hub 权重目录，容器内为 `/modelhub-shared/export/hf`、`/modelhub-shared/export/ms` 和 `/modelhub-shared/ollama/models`。 |
+| `nfs` | 已挂载主节点只读 NFS，容器内为 `/modelhub-shared`。 |
+| `ssh` | 从主节点通过托管 SSH 复制到应用后端的持久卷。 |
+| `copy` | 通过 VOS 集群通道复制到应用后端。 |
 
-删除整个 SSH 后端时，所属应用可传 `DELETE /backend-deployments/{id}?delete_weights=true` 清理该部署的权重副本。首次省略参数时保留，轮询部署详情直到 `removed`。 / To remove a whole SSH backend, the owning application can request `DELETE /backend-deployments/{id}?delete_weights=true` to clear its deployment's weight copies. Omit the option on the first request to retain them. Poll deployment detail until `removed`. [完整流程 / Lifecycle and retries](application-backend-deployment.md)
+两种共享方式均使用 `source=shared` 和 `shared_path`，路径相对于 `/modelhub-shared`。缺少文件或 SHA-256 不符合时，回退到复制。现有模型来源以传输回执为准。复用目标节点模式要求目标机先通过「分节点 Ollama」部署节点后端，或已有同一 Profile 的 VOS V-Scheduler。先在目标 Model Hub 准备 HF、MS 或 Ollama 权重。现有应用后端停启后应用新挂载。只挂载导出子目录，应用私有卷与 Model Hub 的注册状态保持隔离。
 
-适用于 Image Studio 等需要在已部署计算节点上准备模型的应用。主应用读取本节点已准备的权重，向 V-Scheduler 的部署通道上传。Scheduler 根据 deployment ID 将请求转给该部署的受信 SSH 节点或 VOS 集群成员。权重落在目标 worker 的持久卷。应用以文件清单和回执处理传输，宿主机目录由部署方管理。
-
-This flow prepares a model for an already deployed compute worker. The main application reads its prepared weights and sends them to the Scheduler deployment channel. Scheduler forwards requests for that deployment through its trusted SSH or VOS cluster connection. The target worker writes to its persistent volume. The caller works with file manifests and receipts.
-
-应用可将支持此协议的发布镜像部署为 `application-backend-v1`，复用权重通道和异步模型登记。现有 Image Studio 的 `image-studio-worker-v1` 继续兼容。应用 worker 实现接收、校验和执行，Scheduler 管理授权、节点和任务租约。接入要求见[应用后端部署](application-backend-deployment.md)。
-
-Applications can deploy a published image that implements this protocol in `application-backend-v1` mode to use weight transfer and asynchronous model registration. Existing Image Studio `image-studio-worker-v1` deployments remain compatible. Workers receive and verify files and run inference. Scheduler owns authorization, node selection and task leases. See [application backend deployments](application-backend-deployment.md).
+Use the application service Bearer token to read `GET /managed-nodes`. `app_model_hub_local=true` selects the target node Model Hub. Otherwise, `app_model_hub_nfs=true` prefers read-only NFS, and `false` selects copying. After deploying the app backend, query `GET /backend-deployments/{id}/model-hub`. `weight_transport` is `local` for read-only target weights at `/modelhub-shared/export/hf`, `/modelhub-shared/export/ms` and `/modelhub-shared/ollama/models`, `nfs` for the primary share at `/modelhub-shared`, `ssh` for managed SSH copying, or `copy` for cluster-channel copying. Shared files use `source=shared` and paths relative to `/modelhub-shared`. Copy when file validation fails. Prepare HF, MS or Ollama weights in the target Model Hub provided by Remote Ollama or a matching existing VOS V-Scheduler installation before starting the app backend. Stop and start an existing app backend to apply the mount. The transfer receipt identifies how an existing model was prepared.
 
 ## 入口与认证 / Entry point and identity
 
@@ -33,6 +32,7 @@ Open **API Documentation → Cross-node model weight transfer** in V-Scheduler f
 | Method and suffix | Request / 请求 | Success `data` / 成功结果 |
 | --- | --- | --- |
 | `GET /model-hub` | Probe the target mount / 探测目标共享挂载 | `state` is `ready` or `unavailable` |
+| `GET /model-hub/models/{model_id}/manifest` | For `local` transport and a worker with catalog support. Empty body / 本地权重方式，须由 worker 支持按模型 ID 生成清单，空请求体。 | Shared manifest with `model_id`, `source=shared` and `files[]` ready to submit. / 可直接提交的共享清单。 |
 | `POST /transfers` | JSON manifest / JSON 清单 | Transfer receipt / 传输回执 |
 | `GET /transfers/{transfer_id}` | Read the current offset after an interruption / 断线后读取当前偏移 | Transfer receipt |
 | `PUT /transfers/{transfer_id}/files/{file_id}?offset=<bytes>` | `Content-Type: application/octet-stream`, 1 byte to 1 MiB / 二进制原始数据 | `received_bytes` |
@@ -44,6 +44,10 @@ Open **API Documentation → Cross-node model weight transfer** in V-Scheduler f
 共享就绪时使用 `source: "shared"` 并在每个文件填相对于 Model Hub 根目录的 `shared_path`。若挂载探测为 `unavailable`，或共享准备返回 `409 BACKEND_SHARED_MODEL_HUB_UNAVAILABLE`，创建新的复制清单时省略 `source` 和所有 `shared_path`。传输和校验必须用同一部署的回执。
 
 Use `source: "shared"` with a per-file `shared_path` relative to the Model Hub root when the share is ready. On `unavailable` or `409 BACKEND_SHARED_MODEL_HUB_UNAVAILABLE`, begin a copy manifest with both `source` and `shared_path` omitted. Use the receipt from that same deployment for upload and verification.
+
+本地复用时，支持该接口的 worker 可以从已发布目录直接生成清单，主节点无需持有权重。以 `GET /model-hub/models/sd-turbo/manifest` 为例，将响应 `data` 传给 `POST /transfers`，再完成校验并登记。文件路径相对 `/modelhub-shared`。HF / MS 保留各仓库的 `snapshots/<revision>` 和 `current`，Ollama 保留 `blobs` 和 `manifests`。只能查询 worker 支持的模型 ID 或 `model_id@variant`。缺少挂载或文件返回 `409 BACKEND_SHARED_MODEL_HUB_UNAVAILABLE`，老 worker 未实现返回 `404 BACKEND_TRANSFER_NOT_FOUND`。此时可用主节点现有权重继续复制。
+
+For local reuse, a compatible worker describes files from its published directories without requiring weights on the primary node. Call `GET /model-hub/models/sd-turbo/manifest`, submit its `data` to `POST /transfers`, then verify and register. Paths are relative to `/modelhub-shared`. HF and ModelScope retain `snapshots/<revision>` and `current` for each repository. Ollama retains `blobs` and `manifests`. Use a worker-supported model ID or `model_id@variant`. A missing mount or file returns `409 BACKEND_SHARED_MODEL_HUB_UNAVAILABLE`. Workers without this route return `404 BACKEND_TRANSFER_NOT_FOUND`. Use existing primary-node weights for a copy in either case.
 
 Example copy manifest / 复制清单示例（文件名、长度与摘要用实际值）:
 
@@ -98,6 +102,6 @@ $IMAGE_STUDIO_DATA_DIR/weight-transfers/<transfer_id>/
 
 `IMAGE_STUDIO_DATA_DIR` defaults to `/data`. This is Image Studio's worker layout. Other applications implement the same channel contract with their own worker persistence. The worker uses verified files for execution. Shared mode reads the read-only `/modelhub-shared` mount and persists verification metadata without copying weights.
 
-删除接口清理目标端指定模型的所有传输记录和本地副本，再解除调度登记。目标端保留主节点和 NFS 上的文件。中途中断时重试相同的 `DELETE`，成功回执允许返回零。Image Studio 的管理员界面和 `DELETE /api/v1/compute/deployments/{deployment_id}/models/{model_id}` 使用这条流程。
+删除接口清理目标端指定模型的所有传输记录和本地副本，再解除调度登记。目标端保留主节点、NFS 和目标节点 Model Hub 的共享文件。中途中断时重试相同的 `DELETE`，成功回执允许返回零。Image Studio 的管理员界面和 `DELETE /api/v1/compute/deployments/{deployment_id}/models/{model_id}` 使用这条流程。
 
-Deletion removes this model's transfer records and copied weights from the target, then removes its scheduling registration. It preserves the main-node and NFS files. Retry the same `DELETE` after an interruption. A successful retry may report zero. Image Studio's administrator UI and `DELETE /api/v1/compute/deployments/{deployment_id}/models/{model_id}` use this flow.
+Deletion removes this model's transfer records and copied weights from the target, then removes its scheduling registration. It preserves shared files on the primary node, NFS, and the target Model Hub. Retry the same `DELETE` after an interruption. A successful retry may report zero. Image Studio's administrator UI and `DELETE /api/v1/compute/deployments/{deployment_id}/models/{model_id}` use this flow.

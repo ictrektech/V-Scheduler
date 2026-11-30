@@ -86,13 +86,20 @@ pub(super) async fn create(
 
 async fn model_hub_ready(app: &App, headers: &HeaderMap, id: &str) -> Api<bool> {
     backend_deployments::channel_target(app, headers, id).await?;
-    probe_model_hub(app, headers, id).await
+    Ok(probe_model_hub(app, headers, id).await?.is_some())
 }
 
-async fn probe_model_hub(app: &App, headers: &HeaderMap, id: &str) -> Api<bool> {
+async fn probe_model_hub(app: &App, headers: &HeaderMap, id: &str) -> Api<Option<&'static str>> {
     match backend_deployments::exchange(app, headers, id, wire::Operation::ModelHub, &[]).await {
-        Ok(reply) => Ok(reply.0["data"]["state"] == "ready"),
-        Err(Error(_, "BACKEND_CHANNEL_UNAVAILABLE" | "BACKEND_TRANSFER_NOT_FOUND")) => Ok(false),
+        Ok(reply) => {
+            let data = &reply.0["data"];
+            Ok((data["state"] == "ready").then_some(if data["weight_transport"] == "local" {
+                "local"
+            } else {
+                "nfs"
+            }))
+        }
+        Err(Error(_, "BACKEND_CHANNEL_UNAVAILABLE" | "BACKEND_TRANSFER_NOT_FOUND")) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -104,8 +111,20 @@ pub(super) async fn model_hub(
 ) -> Api<Json<Value>> {
     let target = backend_deployments::channel_target(&app, &headers, &id).await?;
     let ready = probe_model_hub(&app, &headers, &id).await?;
-    let transport = if ready { "nfs" } else if target.kind == "ssh" { "ssh" } else { "copy" };
-    Ok(ok(json!({"state": if ready { "ready" } else { "unavailable" }, "weight_transport": transport})))
+    let transport = ready.unwrap_or(if target.kind == "ssh" { "ssh" } else { "copy" });
+    Ok(ok(json!({"state": if ready.is_some() { "ready" } else { "unavailable" }, "weight_transport": transport})))
+}
+
+pub(super) async fn local_manifest(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((id, model_id)): Path<(String, String)>,
+) -> Api<Json<Value>> {
+    if !wire::model_identifier(&model_id) { return Err(invalid()); }
+    if probe_model_hub(&app, &headers, &id).await? != Some("local") {
+        return Err(Error(StatusCode::CONFLICT, "BACKEND_SHARED_MODEL_HUB_UNAVAILABLE"));
+    }
+    backend_deployments::exchange(&app, &headers, &id, wire::Operation::LocalWeightManifest { model_id }, &[]).await
 }
 
 pub(super) async fn read(
