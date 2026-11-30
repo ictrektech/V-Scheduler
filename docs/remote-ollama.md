@@ -72,9 +72,9 @@ HTTP 401 或 403 时检查 VOS 登录与管理员权限。HTTP 409 时查看该�
 
 ## 调用示例 / Invocation example
 
-Use `GET /v1/models` or **Models & upstreams** to obtain the qualified ID. The route for chat is `/v1/chat/completions`, for embeddings `/v1/embeddings`, and for rerank `/v1/rerank`. The prefix `ollama-node-{id}-{role}/` selects a specific node and role. The remote native services are private transport endpoints.
+Use `GET /v1/models` or **Models & upstreams** to obtain the qualified ID. The route for chat is `/v1/chat/completions`, for embeddings `/v1/embeddings`, and for rerank `/v1/rerank`. The prefix `ollama-node-{id}-{role}/` selects a specific node and role. The remote native services are private transport endpoints. An access key authenticates a request. Configure resource admission for a scheduled model, or use the administrator’s per-model direct setting when the node is managed separately. See [the gateway API reference](api-reference.md) for model routing.
 
-在「模型与上游」打开对应节点模型的「模型访问 Key」。开发者也可以用管理员的 VOS 用户令牌向主网关发送 `PUT /api/v1/models/access-key`。JSON 中 `upstream_id` 填 `ollama-node-{id}-{role}`，`model` 填目录中的模型 ID，`access_key` 传 `true` 生成、传 16–512 个可见 ASCII 字符设置已有 Key，或传 `null` 撤销。生成的明文只在响应中的 `model_access_keys[].api_key` 返回一次。模型 Key 用于推理与模型发现。下载、传输、部署和启停使用 VOS 管理员令牌。
+在「模型与上游」打开对应节点模型的「模型访问 Key」。开发者也可以用管理员的 VOS 用户令牌向主网关发送 `PUT /api/v1/models/access-key`。JSON 中 `upstream_id` 填 `ollama-node-{id}-{role}`，`model` 填目录中的模型 ID，`access_key` 传 `true` 生成、传 16–512 个可见 ASCII 字符设置已有 Key，或传 `null` 撤销。生成的明文只在响应中的 `model_access_keys[].api_key` 返回一次。模型 Key 用于推理与模型发现。模型参与调度时需有匹配的资源准入配置。节点资源另行管理时，管理员可按模型启用直接放行。下载、传输、部署和启停使用 VOS 管理员令牌。
 
 An administrator can use **Model access key** on a node model, or send `PUT /api/v1/models/access-key` to the primary gateway using a VOS administrator user token. Send JSON with `upstream_id` set to `ollama-node-{id}-{role}`, `model` set to the model ID, and `access_key` set to `true` to generate a key, 16–512 visible ASCII characters to set an existing key, or `null` to revoke it. Generated plaintext appears once in `model_access_keys[].api_key`. Model keys authorize inference and model discovery. Download, transfer, deployment and runtime operations use an administrator token.
 
