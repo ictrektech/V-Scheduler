@@ -2023,7 +2023,7 @@ const app = {
             : VRouterI18n.t("内网免鉴权；宿主机端口暴露到不可信网络时建议在安装参数中开启"),
         ],
       ],
-    ) + `<p class="hint">${VRouterI18n.t("多个 host alias 是同一个容器的 DNS 名称，按原服务角色保留；不会增加容器。8080、38120、6005 分别是网关、调度和模型管理入口，三个 Ollama 实例各自使用独立容器。")}</p>` + `<div class="hint" style="margin-top:10px">${VRouterI18n.t("以下文档由运行中的网关实时生成")}（v${esc(doc.version)}），${VRouterI18n.t("与当前版本支持的接口保持一致")}。</div>`);
+    ) + `<p class="hint">${VRouterI18n.t("8080、38120、6005 分别是网关、调度和模型管理入口。现有 host alias 保留。Ollama 容器内运行三个角色进程。")}</p>` + `<div class="hint" style="margin-top:10px">${VRouterI18n.t("以下文档由运行中的网关实时生成")}（v${esc(doc.version)}），${VRouterI18n.t("与当前版本支持的接口保持一致")}。</div>`);
 
     VRouterI18n.bind($("apidocIdentity"), "innerHTML", () => (doc.identity || [])
       .map(

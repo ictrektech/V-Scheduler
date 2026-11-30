@@ -1,6 +1,6 @@
 # V-Scheduler 资源调度
 
-在「节点管理 → 分节点 Ollama」一次部署三个 Ollama 服务，或接入同硬件 Profile 的已有 VOS V-Scheduler。选择目标节点直接下载、Model Hub 只读 NFS 或 SSH 复制准备权重。按角色启动模型，在「模型与上游」配置节点模型的访问 Key。撤销新部署默认保留私有权重。完整契约见「API 文档 → 调度管理 API → 分节点 Ollama」。
+在「节点管理 → 分节点 Ollama」点击「部署或接入节点后端」，一次部署节点后端和 Ollama 容器，或接入同硬件 Profile 的已有 VOS V-Scheduler。选择目标节点直接下载、Model Hub 只读 NFS 或 SSH 复制准备权重。按角色启动模型，在「模型与上游」配置节点模型的访问 Key。撤销新部署默认保留私有权重。完整契约见「API 文档 → 调度管理 API → 分节点 Ollama」。
 
 从旧版升级时，在原有存储上显式选择标准硬件 Profile。`amd` 和 `arm` 分别迁移到 `amd-cuda` 和 `arm-cuda`。原 `amd-without-cuda` 和 `arm-without-cuda` 分别迁移到 `amd-cpu` 和 `arm-cpu`。`l4t` 迁移到 `jetson-orin`。`thor-spark` 按设备选择 `jetson-thor` 或 `dgx-spark`。设备只有旧的 `thor-spark` 标识时选择 `jetson-thor`。API 升级须传入新 Profile，回退时选旧包对应的 Profile。应用部署和推理 API 保持一致。
 
@@ -30,7 +30,7 @@ VOS 管理员在「权重管理 → 模型接入状态」可查看权重进度�
 
 GET /api/v1/model-lifecycle 需要 VOS 管理员。download 为 null 或包含 phase 和 0–1 的 progress；model_running 为布尔值或 null；upstream_models 中 weight_source 为 upstream 或 unlinked。POST /api/v1/upstreams/probe 返回可选的 diagnosis 和 test_diagnosis，包含 code 和 reachability（reachable、unreachable、unknown）。试聊通过正常 /v1 接口调用。 界面使用既有 GET /api/v1/upstreams 的 id、source 和 base_url，仅从地址显示主机与端口；使用 GET /api/v1/auth/me 的 auth_method 和 identity.sub 隔离当前浏览器中的试聊结果。最多保留 200 个模型与上游的最近状态、时间和主机，试聊内容不写入存储。API 契约无变化。
 
-新增「推理等待队列」及「模型仓库 → 模型接入状态」。试聊默认有界等待 120 秒，支持查看位置和取消；应用可通过网关排队请求头选择交互或后台优先级。自带 Ollama 默认空闲保留 60 秒，同模型连续调用可复用；保留期间继续占完整资源预约，切换、到期或手动停止后先确认卸载再释放。管理员可设置 0..600 秒，0 为每次卸载。服务注册支持 metadata.model_bindings 精确关联仓库权重与后端模型名称，状态页统一显示路由、后端健康和调度绑定。现有模型目录、九组端口、host alias 和四个容器保持兼容。
+新增「推理等待队列」及「模型仓库 → 模型接入状态」。试聊默认有界等待 120 秒，支持查看位置和取消；应用可通过网关排队请求头选择交互或后台优先级。自带 Ollama 默认空闲保留 60 秒，同模型连续调用可复用；保留期间继续占完整资源预约，切换、到期或手动停止后先确认卸载再释放。管理员可设置 0..600 秒，0 为每次卸载。服务注册支持 metadata.model_bindings 精确关联仓库权重与后端模型名称，状态页统一显示路由、后端健康和调度绑定。现有模型目录、九组端口、host alias 保持兼容。
 
 统一包包含模型网关与调度控制器。模型调用使用宿主端口 22888 的 /v1；调度管理使用 /scheduler/api/v1。Router 直接连接应用自带的三个 Ollama 后端，不依赖 Model Hub 发现；同时自动发现 Image Studio、V-Voice、V-Music、ML Server 和视频结构化服务的可用模型。V-Voice 就绪后主动接入，自动绑定已校准的执行器与模型映射；详见界面的“应用接入”。
 
