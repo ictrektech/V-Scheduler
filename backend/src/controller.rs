@@ -481,6 +481,8 @@ pub async fn serve(
         .route("/ollama-nodes/{id}/runtime/{role}/{action}", post(ollama_nodes::management))
         .route("/managed-nodes", get(managed_nodes::forward).post(managed_nodes::forward))
         .route("/managed-nodes/{id}", axum::routing::put(managed_nodes::forward).delete(managed_nodes::forward))
+        .route("/managed-nodes/model-hub-check", post(managed_nodes::forward))
+        .route("/managed-nodes/{id}/model-hub-check", post(managed_nodes::forward))
         .route("/managed-nodes/{id}/rescan", post(managed_nodes::forward))
         .route("/managed-nodes/{id}/runtime", post(managed_nodes::forward))
         .route("/backend-deployment-access", get(backend_deployments::list_access))

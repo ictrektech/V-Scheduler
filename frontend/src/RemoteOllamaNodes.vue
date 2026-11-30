@@ -14,7 +14,7 @@ type Model = { model_id: string; source: 'hf' | 'ms' | 'ollama'; status: string;
 type Job = { id?: string; task_id?: string; model_id: string; state?: string; phase?: string; method?: string; bytes_total?: number; bytes_received?: number; progress?: number; error?: string; error_msg?: string }
 type Runtime = { id: string; gateway_reachable?: boolean; models?: { name?: string; model?: string; running?: boolean }[]; running_models?: { name?: string; model?: string }[]; error?: string }
 const props=defineProps<{ request: (path: string, body?: unknown, method?: string) => Promise<any>; t: (text: string)=>string; modelHubTarget?: {id:string;name:string} }>()
-const emit=defineEmits<{ models: []; api: [] }>()
+const emit=defineEmits<{ models: []; api: []; returnToNode: [] }>()
 const targets=ref<Target[]>([])
 const groups=ref<Group[]>([])
 const weightModels=ref<Model[]>([])
@@ -48,7 +48,7 @@ const ready=computed(()=>group.value?.state==='ready' && !group.value.last_error
 const selectedTarget=computed(()=>targets.value.find(item=>item.id===target.value))
 const existing=computed(()=>group.value?.placement==='existing')
 const currentTargetGroup=computed(()=>groups.value.find(item=>item.node_id===target.value))
-const showModelHubHint=computed(()=>loaded.value && props.modelHubTarget?.id===target.value && currentTargetGroup.value?.state!=='pending' && (currentTargetGroup.value?.state!=='ready'||!!currentTargetGroup.value.last_error))
+const originalTargetGroup=computed(()=>groups.value.find(item=>item.node_id===props.modelHubTarget?.id))
 const canDeploy=(item?: Group)=>!item||item.state==='failed'||(item.state==='ready'&&!!item.last_error)
 const base=(id=chosen.value)=>'ollama-nodes/'+encodeURIComponent(id)
 const profiles=['amd-cpu','amd-cuda','arm-cpu','arm-cuda','jetson-orin','jetson-thor','dgx-spark']
@@ -183,13 +183,14 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
    <h2>{{t('分节点后端')}}</h2>
    <button class="quiet" type="button" @click="reload">{{t('刷新')}}</button>
    <button class="quiet" type="button" @click="emit('api')">{{t('接入 API')}}</button>
+   <button v-if="originalTargetGroup?.state==='ready'&&!originalTargetGroup.last_error" type="button" @click="emit('returnToNode')">{{t('返回节点设置')}}</button>
   </div>
   <form class="controls" @submit.prevent="deploy('managed')">
    <label>{{t('目标节点')}}<select v-model="target" required><option v-if="loaded&&modelHubTarget?.id===target&&!selectedTarget" :value="target" disabled>{{modelHubTarget.name}}</option><option v-for="item in targets" :key="item.id" :value="item.id">{{item.name}} · {{item.profile}}</option></select></label>
    <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)||currentTargetGroup?.placement==='existing'">{{t('部署分节点后端')}}</button>
   </form>
   <p class="notes">{{t('在目标节点运行独立后端，使用专用端口和权重卷。已部署的同一后端可直接继续使用。')}}</p>
-  <p v-if="showModelHubHint" class="notes" role="status">{{selectedTarget?t('权重方式已保存。未检测到可复用的 Model Hub，请先部署此节点的后端。'):t('权重方式已保存。该节点的 Profile 暂不支持部署分节点后端，请检查节点配置。')}}</p>
+  <p v-if="loaded&&modelHubTarget?.id===target&&!selectedTarget" class="notes" role="status">{{t('此 Profile 暂不支持部署。')}}</p>
   <p v-if="message" role="status">{{message}}</p>
   <p v-if="failure" class="failure" role="alert">{{failure}}</p>
   <div v-if="groups.length" class="remote-node-list">

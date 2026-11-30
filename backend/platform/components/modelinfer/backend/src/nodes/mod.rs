@@ -681,6 +681,14 @@ pub async fn create_node(
     ssh: &dyn SshExec,
     req: NodeCreate,
 ) -> Result<NodeView, ModelinferError> {
+    insert_node(db, prepare_node_create(db, ssh, req).await?).await
+}
+
+pub async fn prepare_node_create(
+    db: &DatabaseConnection,
+    ssh: &dyn SshExec,
+    req: NodeCreate,
+) -> Result<node::ActiveModel, ModelinferError> {
     if req.name.trim().is_empty() || req.host.trim().is_empty() {
         return Err(ModelinferError::new(codes::PARAM_INVALID, "节点名称与主机地址不能为空"));
     }
@@ -752,7 +760,7 @@ pub async fn create_node(
         .unwrap_or_default();
 
     let now = time::now_iso();
-    let am = node::ActiveModel {
+    Ok(node::ActiveModel {
         id: Set(ulid::Ulid::new().to_string()),
         profile_override: Set(profile_override),
         detected_profile: Set(scan.detected_profile.clone()),
@@ -787,7 +795,13 @@ pub async fn create_node(
         last_checked_at: Set(Some(now.clone())),
         created_at: Set(now.clone()),
         updated_at: Set(now),
-    };
+    })
+}
+
+pub async fn insert_node(
+    db: &DatabaseConnection,
+    am: node::ActiveModel,
+) -> Result<NodeView, ModelinferError> {
     let inserted = am.insert(db).await.map_err(|e| {
         if is_unique_violation(&e) {
             ModelinferError::new(codes::EXISTS, "主机已存在")
@@ -804,6 +818,15 @@ pub async fn update_node(
     id: &str,
     req: NodeUpdate,
 ) -> Result<NodeView, ModelinferError> {
+    persist_node_update(db, prepare_node_update(db, ssh, id, req).await?).await
+}
+
+pub async fn prepare_node_update(
+    db: &DatabaseConnection,
+    ssh: &dyn SshExec,
+    id: &str,
+    req: NodeUpdate,
+) -> Result<node::ActiveModel, ModelinferError> {
     let current = get_node(db, id).await?;
     let is_local = current.access_mode == "local";
     let mut am: node::ActiveModel = current.clone().into();
@@ -914,6 +937,13 @@ pub async fn update_node(
         am.nvidia_gpu_exporter_port = Set(port);
     }
     am.updated_at = Set(time::now_iso());
+    Ok(am)
+}
+
+pub async fn persist_node_update(
+    db: &DatabaseConnection,
+    am: node::ActiveModel,
+) -> Result<NodeView, ModelinferError> {
     let updated = am.update(db).await.map_err(db_err)?;
     Ok(NodeView::from(updated))
 }
@@ -1244,6 +1274,23 @@ mod tests {
 
         delete_node(&db, &created.id).await.unwrap();
         assert!(list_nodes(&db).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn preparing_node_drafts_does_not_change_saved_weight_mode() {
+        let db = db::connect("sqlite::memory:").await.unwrap();
+        let ssh = MockSshExec::new();
+        let mut request = sample("10.0.0.1");
+        request.app_model_hub_local = true;
+        let draft = prepare_node_create(&db, &ssh, request).await.unwrap();
+        assert!(*draft.app_model_hub_local.as_ref());
+        assert!(list_nodes(&db).await.unwrap().is_empty());
+
+        let saved = create_node(&db, &ssh, sample("10.0.0.1")).await.unwrap();
+        let request = serde_json::from_value(serde_json::json!({"app_model_hub_local": true})).unwrap();
+        let draft = prepare_node_update(&db, &ssh, &saved.id, request).await.unwrap();
+        assert!(*draft.app_model_hub_local.as_ref());
+        assert!(!get_node(&db, &saved.id).await.unwrap().app_model_hub_local);
     }
 
     #[test]

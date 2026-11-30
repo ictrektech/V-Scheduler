@@ -96,6 +96,7 @@ pub(super) async fn forward(
     let modelinfer_error = value["code"].as_i64().filter(|code| *code != 0);
     if !status.is_success() || modelinfer_error.is_some() {
         let (status, code) = match (modelinfer_error, value["msg"].as_str()) {
+            (_, Some("target_model_hub_required")) => (StatusCode::CONFLICT, "NODE_MODEL_HUB_REQUIRED"),
             (_, Some("image_pull_failed")) => (StatusCode::BAD_GATEWAY, "NODE_IMAGE_PULL_FAILED"),
             (_, Some("container_start_failed")) => {
                 (StatusCode::BAD_GATEWAY, "NODE_CONTAINER_START_FAILED")

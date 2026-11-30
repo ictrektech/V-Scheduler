@@ -253,8 +253,15 @@ impl LocalExport {
 }
 
 pub(super) async fn local_export(app: &Manager, target: &SshTarget, profile: &str) -> Option<LocalExport> {
-    let suffix = wire::service_suffix(profile)?;
+    probe_local_export(app, target, profile).await.ok().flatten()
+}
+
+pub(super) async fn probe_local_export(
+    app: &Manager, target: &SshTarget, profile: &str,
+) -> std::result::Result<Option<LocalExport>, ModelinferError> {
+    let Some(suffix) = wire::service_suffix(profile) else { return Ok(None); };
     let script = format!(r#"set -eu
+docker ps -q >/dev/null 2>&1 || exit 2
 if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then
     owner=$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' '{PREFIX}-hub')
     [ "$(docker inspect -f '{{{{.State.Running}}}} {{{{index .Config.Labels "{LABEL}.profile"}}}}' '{PREFIX}-hub')" = 'true {profile}' ]
@@ -297,18 +304,21 @@ exit 1
 "#);
     let out = app.ssh.run_with_docker_input(
         target, "/bin/sh -s", std::io::Cursor::new(script.into_bytes()), Duration::from_secs(10)
-    ).await.ok()?;
-    if !out.success() {
-        return None;
+    ).await?;
+    if out.exit_code == 2 {
+        return Err(failed("target_model_hub_check_failed"));
     }
-    let (kind, source) = out.stdout.trim().split_once(' ')?;
-    match kind {
+    if !out.success() {
+        return Ok(None);
+    }
+    let Some((kind, source)) = out.stdout.trim().split_once(' ') else { return Ok(None); };
+    Ok(match kind {
         "volume" if wire::owner_valid(source) => Some(LocalExport::Volume(format!("{PREFIX}-{source}-data"))),
         "bind" if source.starts_with('/')
             && source.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"/-._".contains(&ch))
             && source != "/" => Some(LocalExport::Bind(source.to_owned())),
         _ => None,
-    }
+    })
 }
 
 fn deploy_script(bundle: &Bundle, mount: Option<String>) -> String {

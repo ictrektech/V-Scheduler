@@ -3587,10 +3587,10 @@
                             },
                             "target_model_hub_available": {
                               "type": "boolean",
-                              "description": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend.",
+                              "description": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED.",
                               "x-description": {
-                                "zh-CN": "本地复用方式的可选保存结果。true 表示目标节点有兼容且运行中的 Model Hub 和可用权重挂载。false 表示未检测到。非本地方式或检查不可用时省略。保存设置不部署后端。",
-                                "en": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend."
+                                "zh-CN": "显式保存本地复用时，确认可用后返回 true。其他请求省略该字段。未检测到可复用后端时返回 409 NODE_MODEL_HUB_REQUIRED，节点设置不落库。",
+                                "en": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED."
                               }
                             },
                             "app_model_hub_local": {
@@ -3652,6 +3652,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "NODE_MODEL_HUB_REQUIRED when local reuse has no usable backend, or a node conflict. / 缺少可复用后端或节点冲突。"
           },
           "401": {
             "description": "Missing or invalid credential."
@@ -3811,10 +3814,10 @@
                             },
                             "target_model_hub_available": {
                               "type": "boolean",
-                              "description": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend.",
+                              "description": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED.",
                               "x-description": {
-                                "zh-CN": "本地复用方式的可选保存结果。true 表示目标节点有兼容且运行中的 Model Hub 和可用权重挂载。false 表示未检测到。非本地方式或检查不可用时省略。保存设置不部署后端。",
-                                "en": "Optional save-time result for local weight mode. True indicates a compatible running Model Hub with usable exports. False indicates no such backend was detected. Omitted outside local mode or when the check is unavailable. Saving does not deploy a backend."
+                                "zh-CN": "显式保存本地复用时，确认可用后返回 true。其他请求省略该字段。未检测到可复用后端时返回 409 NODE_MODEL_HUB_REQUIRED，节点设置不落库。",
+                                "en": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED."
                               }
                             },
                             "app_model_hub_local": {
@@ -3896,7 +3899,7 @@
             "description": "SSH, Docker pull, Docker start, or node scan failure."
           },
           "409": {
-            "description": "NODE_HAS_BACKEND_DEPLOYMENTS when a saved SSH node with undeleted deployments is removed or its address is changed."
+            "description": "NODE_MODEL_HUB_REQUIRED when no compatible backend is detected. NODE_HAS_BACKEND_DEPLOYMENTS when changing the address of a node with undeleted deployments."
           }
         }
       },
@@ -3975,6 +3978,165 @@
             "description": "NODE_HAS_BACKEND_DEPLOYMENTS when a saved SSH node with undeleted deployments is removed or its address is changed."
           }
         }
+      }
+    },
+    "/managed-nodes/model-hub-check": {
+      "post": {
+        "operationId": "check_new_node_model_hub",
+        "summary": "Check target Model Hub before saving an SSH node",
+        "x-title": {
+          "zh-CN": "保存前检查目标 Model Hub",
+          "zh-TW": "儲存前檢查目標 Model Hub",
+          "en": "Check target Model Hub before saving an SSH node"
+        },
+        "x-role": "admin",
+        "description": "Validate the proposed SSH settings and check for a compatible running target Model Hub and usable exports. The request is read-only. / 验证草稿连接并检查匹配的 Model Hub 后端与权重挂载，检查不修改节点设置。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/paths/~1managed-nodes/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "description": "Probe result. False indicates no reusable backend was detected. / 检查结果，false 表示未检测到可复用后端。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "target_model_hub_available"
+                          ],
+                          "properties": {
+                            "target_model_hub_available": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authorization. / 身份验证失败。"
+          },
+          "403": {
+            "description": "VOS administrator required. / 需要 VOS 管理员权限。"
+          },
+          "404": {
+            "description": "Node or node manager unavailable. / 节点不存在或未启用节点管理。"
+          },
+          "422": {
+            "description": "Invalid draft configuration. / 草稿配置无效。"
+          },
+          "502": {
+            "description": "SSH or Docker probe failed. / SSH 或 Docker 检查失败。"
+          },
+          "503": {
+            "description": "Node manager unreachable. / 节点管理器暂时不可用。"
+          },
+          "409": {
+            "description": "A node is already registered at this address. / 此地址已登记节点。"
+          }
+        }
+      }
+    },
+    "/managed-nodes/{id}/model-hub-check": {
+      "post": {
+        "operationId": "check_updated_node_model_hub",
+        "summary": "Check target Model Hub before saving an SSH node",
+        "x-title": {
+          "zh-CN": "保存前检查目标 Model Hub",
+          "zh-TW": "儲存前檢查目標 Model Hub",
+          "en": "Check target Model Hub before saving an SSH node"
+        },
+        "x-role": "admin",
+        "description": "Validate the proposed SSH settings and check for a compatible running target Model Hub and usable exports. The request is read-only. / 验证草稿连接并检查匹配的 Model Hub 后端与权重挂载，检查不修改节点设置。",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/paths/~1managed-nodes~1{id}/put/requestBody"
+        },
+        "responses": {
+          "200": {
+            "description": "Probe result. False indicates no reusable backend was detected. / 检查结果，false 表示未检测到可复用后端。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "target_model_hub_available"
+                          ],
+                          "properties": {
+                            "target_model_hub_available": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authorization. / 身份验证失败。"
+          },
+          "403": {
+            "description": "VOS administrator required. / 需要 VOS 管理员权限。"
+          },
+          "404": {
+            "description": "Node or node manager unavailable. / 节点不存在或未启用节点管理。"
+          },
+          "422": {
+            "description": "Invalid draft configuration. / 草稿配置无效。"
+          },
+          "502": {
+            "description": "SSH or Docker probe failed. / SSH 或 Docker 检查失败。"
+          },
+          "503": {
+            "description": "Node manager unreachable. / 节点管理器暂时不可用。"
+          },
+          "409": {
+            "description": "A node is already registered at this address. / 此地址已登记节点。"
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Existing node ID. / 既有节点 ID。"
+          }
+        ]
       }
     },
     "/managed-nodes/{id}/rescan": {

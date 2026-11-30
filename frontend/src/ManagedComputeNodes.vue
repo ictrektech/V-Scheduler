@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {isSessionError,recordDiagnostic} from './diagnostics.js'
 import {isTemporaryReadFailure} from './http-client.js'
-import {computed,onMounted,onUnmounted,ref} from 'vue'
+import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {nodeIdentity} from './node-identity'
 
 type Node = {
@@ -26,6 +26,7 @@ type Node = {
 const props = defineProps<{
   request: (path: string, body?: unknown, method?: string) => Promise<any>
   locale: string
+  visible?: boolean
 }>()
 const emit = defineEmits<{deploy: [node: {id: string; name: string}]}>()
 const zh = computed(() => props.locale.startsWith('zh'))
@@ -45,6 +46,11 @@ const loaded = ref(false)
 const feedback = ref('')
 const edit = ref<Node | null>(null)
 const form = ref<ReturnType<typeof fields> | null>(null)
+const formElement = ref<HTMLFormElement>()
+const deploymentDialog = ref<HTMLDialogElement>()
+const modelHub = ref<'idle'|'checking'|'ready'|'missing'|'error'>('idle')
+let probeRevision = 0
+let probeTimer: ReturnType<typeof setTimeout> | undefined
 const base = 'managed-nodes'
 const profiles = ref<string[]>(['jetson-thor', 'dgx-spark', 'jetson-orin', 'arm-cpu', 'amd-cpu', 'amd-cuda', 'arm-cuda', 'sophon-bm1688'])
 let timer: ReturnType<typeof setInterval>
@@ -124,26 +130,83 @@ async function perform(action: () => Promise<void>) {
   try { await action() } catch (reason) { error.value = describe(reason) }
   finally { await refresh(); busy.value = false }
 }
-function save() {
-  const values = form.value
-  if (!values) return
+function nodePayload(values: ReturnType<typeof fields>) {
   const {ssh_password, ssh_key, sudo_password, weightMode, ...config} = values
-  const body = {
+  return {
     ...config,
-    app_model_hub_nfs: weightMode === 'nfs',
-    app_model_hub_local: weightMode === 'local',
     ...(config.auth_method === 'password' && ssh_password ? {ssh_password} : {}),
     ...(config.auth_method === 'key' && ssh_key ? {ssh_key} : {}),
     ...(sudo_password ? {sudo_password} : {}),
   }
-  const id = edit.value?.id
+}
+const nodePath = () => edit.value ? `${base}/${encodeURIComponent(edit.value.id)}` : base
+const connectionChanged = computed(() => {
+  const values = form.value
+  if (!values || !edit.value) return true
+  const {name: savedName, ...saved} = nodePayload(fields(edit.value))
+  const {name: draftName, ...draft} = nodePayload(values)
+  return Object.keys(draft).some(key => draft[key as keyof typeof draft] !== saved[key as keyof typeof saved])
+})
+function openDeploymentPrompt() {
+  if (!deploymentDialog.value?.open) deploymentDialog.value?.showModal()
+}
+function probeModelHub() {
+  clearTimeout(probeTimer)
+  const revision = ++probeRevision
+  modelHub.value = 'idle'
+  if (props.visible === false || form.value?.weightMode !== 'local') return
+  probeTimer = setTimeout(async () => {
+    const values = form.value
+    if (!values || !formElement.value?.checkValidity()) return
+    modelHub.value = 'checking'
+    try {
+      const result = await props.request(`${nodePath()}/model-hub-check`, nodePayload(values), 'POST')
+      if (revision !== probeRevision) return
+      if (result?.target_model_hub_available === true) {
+        modelHub.value = 'ready'
+        deploymentDialog.value?.close()
+      } else if (result?.target_model_hub_available === false) {
+        modelHub.value = 'missing'
+        openDeploymentPrompt()
+      } else {
+        modelHub.value = 'error'
+      }
+    } catch {
+      if (revision === probeRevision) modelHub.value = 'error'
+    }
+  }, 250)
+}
+watch([form, () => props.visible], probeModelHub, {deep:true, flush:'post'})
+function goDeploy() {
+  deploymentDialog.value?.close()
+  const values = form.value
+  if (!values || modelHub.value !== 'missing') return
+  if (!connectionChanged.value && edit.value) {
+    emit('deploy', edit.value)
+    return
+  }
+  if (!formElement.value?.reportValidity()) return
   void perform(async () => {
-    const saved = await props.request(id ? `${base}/${encodeURIComponent(id)}` : base, body, id ? 'PUT' : 'POST')
-    form.value = null
-    if (weightMode === 'local' && saved?.target_model_hub_available === false && typeof saved.id === 'string') {
-      emit('deploy', {id: saved.id, name: saved.name || config.name})
-    } else if (weightMode === 'local' && typeof saved?.target_model_hub_available !== 'boolean') {
-      feedback.value = label('已保存。暂无法确认目标节点的 Model Hub，请在「分节点后端」查看。', 'Saved. Target Model Hub availability could not be confirmed. Check Remote Node Backends.')
+    const saved: Node = await props.request(nodePath(), nodePayload(values), edit.value ? 'PUT' : 'POST')
+    edit.value = saved
+    form.value = {...fields(saved), weightMode: 'local'}
+    emit('deploy', saved)
+  })
+}
+function save() {
+  const values = form.value
+  if (!values || (values.weightMode === 'local' && modelHub.value !== 'ready')) return
+  const {weightMode} = values
+  void perform(async () => {
+    try {
+      await props.request(nodePath(), {
+        ...nodePayload(values), app_model_hub_nfs: weightMode === 'nfs', app_model_hub_local: weightMode === 'local',
+      }, edit.value ? 'PUT' : 'POST')
+      form.value = null
+    } catch (reason) {
+      if ((reason as {code?: string})?.code !== 'NODE_MODEL_HUB_REQUIRED') throw reason
+      modelHub.value = 'missing'
+      openDeploymentPrompt()
     }
   })
 }
@@ -159,8 +222,8 @@ function remove(node: Node) {
   if (!window.confirm(label(`移除节点「${node.name}」的连接配置？`, `Remove the saved connection for ${node.name}?`))) return
   void perform(async () => { await props.request(`${base}/${encodeURIComponent(node.id)}`, undefined, 'DELETE') })
 }
-onMounted(() => { void refresh(); timer = setInterval(() => { if (!busy.value&&!refreshing.value&&(recovering.value||Date.now()-lastRefresh>=10000)) void refresh() }, 2500) })
-onUnmounted(() => clearInterval(timer))
+onMounted(() => { void refresh(); timer = setInterval(() => { if (props.visible!==false&&!busy.value&&!refreshing.value&&(recovering.value||Date.now()-lastRefresh>=10000)) void refresh() }, 2500) })
+onUnmounted(() => { clearInterval(timer); clearTimeout(probeTimer); probeRevision++ })
 </script>
 
 <template>
@@ -179,7 +242,7 @@ onUnmounted(() => clearInterval(timer))
         : label('暂时无法读取节点列表。', 'Could not load the node list.')}} {{lastFailure}}
     </p>
     <p v-if="feedback" role="status">{{feedback}}</p>
-    <form v-if="form && canManage" class="node-form" @submit.prevent="save">
+    <form v-if="form && canManage" ref="formElement" class="node-form" @submit.prevent="save">
       <label>{{label('节点名称', 'Node name')}}<input v-model.trim="form.name" required maxlength="128"></label>
       <label>{{label('主机地址', 'Host')}}<input v-model.trim="form.host" required maxlength="255"></label>
       <label>{{label('SSH 端口', 'SSH port')}}<input v-model.number="form.ssh_port" type="number" min="1" max="65535" required></label>
@@ -192,15 +255,26 @@ onUnmounted(() => clearInterval(timer))
           <option value="nfs">{{label('优先使用只读 NFS 共享', 'Prefer read-only NFS sharing')}}</option>
           <option value="copy">{{label('关闭 NFS，直接复制权重', 'Disable NFS and copy weights')}}</option>
         </select>
-        <small v-if="form.weightMode==='local'">{{label('需要目标节点的 Model Hub 后端已运行。保存时会检查后端和权重挂载，未检测到时会前往「分节点后端」。缺少权重文件时可回退到复制。', 'The target Model Hub backend must be running. Saving checks the backend and its weight mount, and opens Remote Node Backends if no usable backend is found. Missing files can fall back to copying.')}}</small>
-        <small>{{label('已有应用后端需停止并重新启动后应用挂载。', 'Stop and start existing application backends to apply the mount setting.')}}</small>
+        <template v-if="form.weightMode==='local'">
+          <small v-if="modelHub==='checking'" role="status">{{label('正在检查后端…', 'Checking backend…')}}</small>
+          <small v-else-if="modelHub==='idle'">{{label('请先填好连接信息。', 'Enter the connection details first.')}}</small>
+          <button v-else-if="modelHub==='error'" type="button" class="quiet" @click="probeModelHub">{{label('检查失败，重试', 'Check failed. Retry')}}</button>
+          <button v-else-if="modelHub==='missing'" type="button" class="quiet" @click="openDeploymentPrompt">{{label('去部署', 'Go to deployment')}}</button>
+        </template>
       </label>
       <label v-if="form.auth_method==='password'">{{label('SSH 密码', 'SSH password')}}<input v-model="form.ssh_password" type="password" autocomplete="new-password" :required="edit?.auth_method!=='password'"></label>
       <label v-else>{{label('SSH 私钥', 'SSH private key')}}<textarea v-model="form.ssh_key" rows="4" spellcheck="false" :required="edit?.auth_method!=='key'"></textarea></label>
       <label>{{label('sudo 密码（可选）', 'sudo password (optional)')}}<input v-model="form.sudo_password" type="password" autocomplete="new-password"></label>
       <p v-if="edit">{{label('凭据留空会保留已保存的值。', 'Leave credentials blank to keep the saved values.')}}</p>
-      <div class="node-actions"><button type="submit" :disabled="busy">{{label('连接并保存', 'Connect and save')}}</button><button type="button" class="quiet" :disabled="busy" @click="form=null">{{label('取消', 'Cancel')}}</button></div>
+      <div class="node-actions"><button type="submit" :disabled="busy||(form.weightMode==='local'&&modelHub!=='ready')">{{label('连接并保存', 'Connect and save')}}</button><button type="button" class="quiet" :disabled="busy" @click="form=null">{{label('取消', 'Cancel')}}</button></div>
     </form>
+    <dialog ref="deploymentDialog" aria-labelledby="model-hub-deployment-title">
+      <h3 id="model-hub-deployment-title">{{label('请先部署 Model Hub 后端', 'Deploy the Model Hub backend first')}}</h3>
+      <form method="dialog" class="node-actions">
+        <button class="quiet" autofocus>{{label('取消', 'Cancel')}}</button>
+        <button type="button" :disabled="busy" @click="goDeploy">{{!edit?label('添加节点并去部署','Add node and go to deployment'):connectionChanged?label('保存连接并去部署','Save connection and go to deployment'):label('去部署','Go to deployment')}}</button>
+      </form>
+    </dialog>
     <p v-if="loaded && !listFailed && !nodes.length && !clusterOnly.length">{{label('暂无已纳管节点。', 'No managed nodes yet.')}}</p>
     <div v-for="node in nodes" :key="node.id" class="compute-node">
       <div>

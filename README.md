@@ -555,9 +555,9 @@ English readers can use the [complete API integration handbook](docs/api-referen
 
 在「节点管理 → 节点与权限 → SSH 算力节点」添加或编辑节点时，可选择优先只读 NFS、直接复制权重，或「复用目标节点 Model Hub（无需 NFS）」。本地复用需先在目标机启动 Scheduler 节点后端或匹配 Profile 的 VOS V-Scheduler，再准备权重。应用后端只读挂载 `/modelhub-shared/export/hf`、`/modelhub-shared/export/ms` 和 `/modelhub-shared/ollama/models`。管理 API `POST /managed-nodes` 和 `PUT /managed-nodes/{id}` 分别用 `app_model_hub_local` 和 `app_model_hub_nfs` 表示本地复用与 NFS。新节点默认 NFS，两个字段同时省略的编辑保留原设置。已有应用后端停止并重新启动后应用挂载设置，部署私有卷保留。使用过共享权重的模型需要重新准备。
 
-选「复用目标节点 Model Hub（无需 NFS）」后保存，系统检查目标节点是否有运行中、Profile 匹配且可提供权重挂载的 Model Hub。未检测到时打开「分节点后端」并选中该节点，由管理员点击部署。
+选择「复用目标节点 Model Hub（无需 NFS）」后立即检查后端。缺少可用后端时，点击弹窗中的「去部署」。部署就绪后返回节点设置，检查通过才可保存。新节点可先登记连接，再部署。
 
-After saving Reuse target Model Hub (no NFS), Scheduler checks for a running Model Hub on the target with a matching Profile and usable weight mounts. If none is detected, Remote Node Backends opens with the target selected so the administrator can deploy it.
+Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no usable backend is found, choose Go to deployment in the dialog. When the deployment is ready, return to node settings. Saving requires a successful check. For a new node, register its connection before deployment.
 
 删除单个 Image Studio 远端模型时，使用 `DELETE /backend-deployments/{id}/models/{model_id}`。该操作要求部署所属应用或管理员身份及支持删除的 Worker。存在活跃任务时返回 `BACKEND_TASKS_ACTIVE`。清理失败后可重试同一请求，期间该模型停止新任务准入。成功回执的 `data.deleted_transfers` 为本次移除的目标传输记录数。
 

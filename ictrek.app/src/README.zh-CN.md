@@ -133,4 +133,4 @@ GET /api/v1/ollama-preload · PUT /api/v1/ollama-preload
 
 删除单个 Image Studio 远端模型时，使用 `DELETE /backend-deployments/{id}/models/{model_id}`。该操作要求部署所属应用或管理员身份及支持删除的 Worker。存在活跃任务时返回 `BACKEND_TASKS_ACTIVE`。清理失败后可重试同一请求，期间该模型停止新任务准入。成功回执的 `data.deleted_transfers` 为本次移除的目标传输记录数。
 
-选「复用目标节点 Model Hub（无需 NFS）」后保存，系统检查目标节点是否有运行中、Profile 匹配且可提供权重挂载的 Model Hub。未检测到时打开「分节点后端」并选中该节点，由管理员点击部署。
+选择「复用目标节点 Model Hub（无需 NFS）」后立即检查后端。缺少可用后端时，点击弹窗中的「去部署」。部署就绪后返回节点设置，检查通过才可保存。新节点可先登记连接，再部署。

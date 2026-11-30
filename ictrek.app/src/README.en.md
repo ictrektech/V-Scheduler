@@ -117,4 +117,4 @@ When adding or editing an SSH compute node in Node Management, disable Model Hub
 
 To remove one Image Studio model from a compute node, call `DELETE /backend-deployments/{id}/models/{model_id}` as the owning app or an administrator. The worker must support model deletion. Active tasks return `BACKEND_TASKS_ACTIVE`. Pending cleanup blocks new admissions for the model. Retry the same request after a cleanup failure. On success, `data.deleted_transfers` is the number of target transfer records removed in this attempt.
 
-After saving Reuse target Model Hub (no NFS), Scheduler checks for a running Model Hub on the target with a matching Profile and usable weight mounts. If none is detected, Remote Node Backends opens with the target selected so the administrator can deploy it.
+Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no usable backend is found, choose Go to deployment in the dialog. When the deployment is ready, return to node settings. Saving requires a successful check. For a new node, register its connection before deployment.

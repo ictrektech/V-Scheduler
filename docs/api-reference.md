@@ -374,6 +374,8 @@ Base: `http://v-scheduler:38120/api/v1`. [Complete OpenAPI](../api/openapi-v1.js
 | POST | `/managed-nodes` | Verify and save a node connection / 验证并保存节点连接 |
 | PUT | `/managed-nodes/{id}` | Update a saved node / 更新节点 |
 | DELETE | `/managed-nodes/{id}` | Remove a saved node connection / 移除节点连接 |
+| POST | `/managed-nodes/model-hub-check` | Check the target Model Hub for a new node draft / 检查新增节点草稿的目标 Model Hub |
+| POST | `/managed-nodes/{id}/model-hub-check` | Check the target Model Hub for an edited node draft / 检查编辑节点草稿的目标 Model Hub |
 | POST | `/managed-nodes/{id}/rescan` | Rescan a saved node / 重新扫描节点 |
 | POST | `/managed-nodes/{id}/runtime` | Verify image pull and container start / 验证镜像拉取和容器启动 |
 | GET | `/backend-deployment-access` | List application grants / 列出应用授权 |

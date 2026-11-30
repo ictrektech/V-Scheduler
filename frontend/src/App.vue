@@ -278,10 +278,10 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
     <button :class="{current:nodeTab==='backends'}" @click="nodeTab='backends'">{{t('应用后端')}}</button>
     <button :class="{current:nodeTab==='ollama'}" @click="modelHubDeploymentTarget=undefined;nodeTab='ollama'">{{t('分节点后端')}}</button>
    </nav>
-   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" :model-hub-target="modelHubDeploymentTarget" @models="openPage('models')" @api="openPage('api');docMode='scheduler';operationKey='GET /ollama-nodes'"/>
+   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" :model-hub-target="modelHubDeploymentTarget" @return-to-node="nodeTab='nodes'" @models="openPage('models')" @api="openPage('api');docMode='scheduler';operationKey='GET /ollama-nodes'"/>
    <ApplicationBackends v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='backends'" :request="api" :t="t"
      @api="page='api';docMode='scheduler';operationKey='POST /backend-deployments'"/>
-   <ManagedComputeNodes v-if="page==='nodes'&&connected&&(nodeViewerOnly||demo||nodeTab==='nodes')" :request="api" :locale="locale" @deploy="openModelHubDeployment"/>
+   <ManagedComputeNodes v-if="page==='nodes'&&connected" v-show="nodeViewerOnly||demo||nodeTab==='nodes'" :visible="nodeViewerOnly||demo||nodeTab==='nodes'" :request="api" :locale="locale" @deploy="openModelHubDeployment"/>
    <NodeManagement v-if="page==='nodes'&&connected&&!nodeViewerOnly&&(demo||nodeTab==='nodes')" :request="api" :nodes="nodes" :api-url="managementApiUrl" :t="t" :locale="locale" @refresh="refresh" @select="openPage($event)"/>
    <RuntimeWorkspace v-if="connected&&!nodeViewerOnly&&page==='image-hub'" key="image-hub"
      kind="image-hub" :session-recovering="sessionStale" :request="api" :locale="locale" :t="t"/>

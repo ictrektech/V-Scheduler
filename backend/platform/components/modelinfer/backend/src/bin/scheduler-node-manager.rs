@@ -26,7 +26,7 @@ use modelinfer::{
     platform::{RealPlatformClient, context_token_path, platform_base_from_env},
     ssh::{RealSshExec, SshExec, SshTarget},
 };
-use sea_orm::DatabaseConnection;
+use sea_orm::{DatabaseConnection, TryIntoModel};
 use serde_json::{Value, json};
 
 #[derive(Parser)]
@@ -89,6 +89,8 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/nodes", get(list).post(create))
         .route("/nodes/{id}", axum::routing::put(update).delete(delete))
+        .route("/nodes/model-hub-check", post(check_new_model_hub))
+        .route("/nodes/{id}/model-hub-check", post(check_updated_model_hub))
         .route("/nodes/{id}/rescan", post(rescan))
         .route("/nodes/{id}/resources", get(resources))
         .route("/nodes/{id}/runtime", post(runtime))
@@ -165,8 +167,13 @@ async fn list(State(app): App) -> Result<Vec<Value>> {
 }
 
 async fn create(State(app): App, Json(req): Json<NodeCreate>) -> Result<Value> {
-    let saved = nodes::create_node(&app.db, &app.ssh, req).await?;
-    Ok(saved_node(&app, saved).await)
+    let needed = req.app_model_hub_local;
+    let draft = nodes::prepare_node_create(&app.db, &app.ssh, req).await?;
+    if needed {
+        require_model_hub(&app, &draft).await?;
+    }
+    let saved = nodes::insert_node(&app.db, draft).await?;
+    Ok(saved_node(saved, needed))
 }
 
 async fn update(
@@ -174,27 +181,54 @@ async fn update(
     Path(id): Path<String>,
     Json(req): Json<NodeUpdate>,
 ) -> Result<Value> {
-    let saved = nodes::update_node(&app.db, &app.ssh, &id, req).await?;
-    Ok(saved_node(&app, saved).await)
+    let needed = req.app_model_hub_local == Some(true);
+    let draft = nodes::prepare_node_update(&app.db, &app.ssh, &id, req).await?;
+    if needed {
+        require_model_hub(&app, &draft).await?;
+    }
+    let saved = nodes::persist_node_update(&app.db, draft).await?;
+    Ok(saved_node(saved, needed))
 }
 
-async fn saved_node(app: &Manager, saved: NodeView) -> Json<Value> {
+fn saved_node(saved: NodeView, checked: bool) -> Json<Value> {
     let mut response = json!(saved);
-    if saved.app_model_hub_local {
-        let available = match (saved.profile.as_deref(), nodes::get_node(&app.db, &saved.id).await) {
-            (Some(profile), Ok(node)) => Some(
-                ollama_nodes::local_export(app, &nodes::ssh_target_of(&node), profile)
-                    .await
-                    .is_some(),
-            ),
-            (None, _) => Some(false),
-            (_, Err(_)) => None,
-        };
-        if let Some(available) = available {
-            response["target_model_hub_available"] = json!(available);
-        }
+    if checked {
+        response["target_model_hub_available"] = json!(true);
     }
     Json(response)
+}
+
+async fn check_new_model_hub(State(app): App, Json(req): Json<NodeCreate>) -> Result<Value> {
+    let draft = nodes::prepare_node_create(&app.db, &app.ssh, req).await?;
+    Ok(Json(json!({"target_model_hub_available": model_hub_available(&app, &draft).await?})))
+}
+
+async fn check_updated_model_hub(
+    State(app): App, Path(id): Path<String>, Json(req): Json<NodeUpdate>,
+) -> Result<Value> {
+    let draft = nodes::prepare_node_update(&app.db, &app.ssh, &id, req).await?;
+    Ok(Json(json!({"target_model_hub_available": model_hub_available(&app, &draft).await?})))
+}
+
+async fn model_hub_available(
+    app: &Manager, draft: &modelinfer::entities::node::ActiveModel,
+) -> std::result::Result<bool, ModelinferError> {
+    let node = draft.clone().try_into_model()
+        .map_err(|_| ModelinferError::new(codes::PARAM_INVALID, "invalid_node_draft"))?;
+    let target = nodes::ssh_target_of(&node);
+    let view = NodeView::from(node);
+    let Some(profile) = view.profile.as_deref() else { return Ok(false); };
+    ollama_nodes::probe_local_export(app, &target, profile).await.map(|mount| mount.is_some())
+}
+
+async fn require_model_hub(
+    app: &Manager, draft: &modelinfer::entities::node::ActiveModel,
+) -> std::result::Result<(), ModelinferError> {
+    if model_hub_available(app, draft).await? {
+        Ok(())
+    } else {
+        Err(ModelinferError::new(codes::PARAM_INVALID, "target_model_hub_required"))
+    }
 }
 
 async fn delete(State(app): App, Path(id): Path<String>) -> Result<Value> {
