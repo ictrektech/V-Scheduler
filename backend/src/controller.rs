@@ -470,6 +470,7 @@ pub async fn serve(
         .route("/ollama-nodes", get(ollama_nodes::list))
         .route("/ollama-nodes/{id}", get(ollama_nodes::status).put(ollama_nodes::deploy).delete(ollama_nodes::remove))
         .route("/ollama-nodes/{id}/transfers", get(ollama_nodes::transfers::list).post(ollama_nodes::transfers::enqueue))
+        .route("/ollama-nodes/{id}/transfers/{job_id}/retry", post(ollama_nodes::transfers::retry))
         .route("/ollama-nodes/{id}/models", get(ollama_nodes::management).delete(ollama_nodes::management))
         .route("/ollama-nodes/{id}/models/files", get(ollama_nodes::management))
         .route("/ollama-nodes/{id}/models/update", post(ollama_nodes::management))

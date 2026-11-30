@@ -70,7 +70,10 @@ async function refresh(showErrors=false) {
     ])
     if(revision!==requestRevision||scope!==chosen.value)return
     weightModels.value=weights
-    jobs.value=[...(transfers.items||[]),...downloads]
+    const tracked: Job[] = transfers.items || []
+    const downloadKey = (id: string) => id.startsWith('ollama://') && !id.split('/').at(-1)?.includes(':') ? id + ':latest' : id
+    const managed = new Set(tracked.filter(job => job.method === 'download').map(job => downloadKey(job.model_id)))
+    jobs.value=[...tracked,...downloads.filter((job: Job) => !managed.has(downloadKey(job.model_id)))]
     runtimes.value=runtime.runtimes||[]
   }catch(error){if(showErrors&&revision===requestRevision)failure.value=errorText(error)}
   finally{if(revision===requestRevision)refreshing=false}
@@ -101,10 +104,15 @@ function prepare(){
   const id=modelID.value.trim()
   if(!id)return
   const path=base()
-  const body={source:source.value,model_id:id}
+  const body={source:source.value,model_id:id,method:transport.value}
+  void action(async()=>{await props.request(path+'/transfers',body,'POST')},'权重准备已提交')
+}
+function retryPreparation(job: Job) {
+  const path = base()
+  const jobSource = job.model_id.split('://', 1)[0]
   void action(async()=>{
-    if(transport.value==='download') await props.request(path+'/downloads',body,'POST')
-    else await props.request(path+'/transfers',{...body,method:transport.value},'POST')
+    if (job.id) await props.request(path+'/transfers/'+encodeURIComponent(job.id)+'/retry',{},'POST')
+    else await props.request(path+'/transfers',{source:jobSource,model_id:job.model_id,method:'download'},'POST')
   },'权重准备已提交')
 }
 function update(model:Model){
@@ -169,8 +177,8 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
      <label>{{t('模型 ID')}}<input v-model="modelID" required :placeholder="source==='ollama'?'name:tag':'org/repo'"></label>
      <button :disabled="busy||!modelID.trim()">{{t('准备权重')}}</button>
     </form>
-    <table v-if="jobs.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('进度')}}</th></tr></thead>
-     <tbody><tr v-for="job in jobs" :key="job.id||job.task_id"><td>{{job.model_id}}</td><td>{{label(job.phase||job.state)}}<small v-if="job.error||job.error_msg">{{t(job.error||job.error_msg||'')}}</small></td><td>{{progress(job)}}</td></tr></tbody>
+    <table v-if="jobs.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('进度')}}</th><th>{{t('操作')}}</th></tr></thead>
+     <tbody><tr v-for="job in jobs" :key="job.id||job.task_id"><td>{{job.model_id}}</td><td>{{label(job.phase||job.state)}}<small v-if="job.error||job.error_msg">{{t(job.error||job.error_msg||'')}}</small></td><td>{{progress(job)}}</td><td><button v-if="job.state==='failed'||job.phase==='FAILED'" class="quiet" :disabled="busy" @click="retryPreparation(job)">{{t('续传权重')}}</button></td></tr></tbody>
     </table>
     <h3>{{t('节点权重')}}</h3>
     <label>{{t('启动目标')}}<select v-model="role"><option v-for="item in group.roles" :key="item.role" :value="item.role">{{t(roleNames[item.role])}}</option></select></label>

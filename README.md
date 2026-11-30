@@ -1,6 +1,6 @@
 # V-Scheduler · 资源调度
 
-在「节点管理 → 分节点 Ollama」统一部署或接入目标节点的三种 Ollama 服务，从目标下载、只读共享或 SSH 复制准备权重，并通过主网关调用节点模型。
+在「节点管理 → 分节点 Ollama」统一部署或接入目标节点的三种 Ollama 服务，从目标下载、只读共享或 SSH 复制准备权重。三种方式共用任务列表，失败后在原任务上点击「续传权重」。节点模型通过主网关调用。
 
 Use **Node Management → Remote Ollama** to deploy or attach chat, embedding and rerank together, prepare model weights and call the chosen node through the primary gateway. [分节点开发与接入 / Remote Ollama integration](docs/remote-ollama.md)
 
@@ -18,6 +18,32 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 推理部署页面会自动恢复 VOS 会话。恢复期间保留已加载内容并显示一条状态提示；恢复后刷新当前视图。真正的推理运行时错误仍在当前页面显示。推理接口及认证权限保持原有约定。
 
+## Model Hub 权重路径与应用接入 / Weight paths and application integration
+
+主节点和分节点采用同一个 Model Hub 目录结构。Model Hub 容器以 `/data` 为根目录，Scheduler 为应用后端挂载时以 `/modelhub-shared` 为根目录。部署端可自行选择宿主机目录或 Docker 卷。使用相对于根目录的路径接入。
+
+The primary and target nodes share a storage layout. The root is `/data` inside Model Hub and `/modelhub-shared` in a Scheduler-managed app backend. Host directories and Docker volumes can differ by node. Use paths relative to the appropriate root.
+
+| 来源 / Source | 模型 ID / Model ID | 相对路径 / Relative path |
+| --- | --- | --- |
+| Hugging Face | `hf://org/repo` | `export/hf/org/repo/current/<file>` |
+| ModelScope | `ms://org/repo` | `export/ms/org/repo/current/<file>` |
+| Ollama | `ollama://model:tag` | `ollama/models/manifests/<registry>/<namespace>/<model>/<tag>` 和 / and `ollama/models/blobs/<digest>` |
+
+HF 和 ModelScope 的 `current` 指向 `snapshots/<revision>`。新任务可读取 `current`，要固定复现的任务使用经过校验的快照路径。Ollama 使用原生 manifest 和 blob 布局。目标直接下载、SSH 复制发布后均在目标 Model Hub 的对应分类下访问。共享挂载只提供权重目录。应用专用的复制回退使用该部署私有卷中的 `/data/weight-transfers/<transfer_id>/<file_id>/<basename>`。
+
+HF and ModelScope publish `current` as a link to `snapshots/<revision>`. Resolve that link for new work and pin the verified snapshot for repeatable runs. Ollama uses its native manifests and blobs. After target downloads or SSH copies are published, use the same paths in the target Model Hub. The application-specific copy fallback uses `/data/weight-transfers/<transfer_id>/<file_id>/<basename>` in the deployment’s private volume.
+
+1. 在「节点管理 → SSH 算力节点」选「复用目标节点 Model Hub（无需 NFS）」。在目标机启动 Model Hub，按目录准备权重，再启动或停启应用后端。
+2. 应用服务身份调用 `GET /managed-nodes` 读取配置，调用 `GET /backend-deployments/{id}/model-hub` 核对实际挂载。以 `weight_transport=local` 进入目标机只读权重流程，以 `nfs` 进入主节点只读共享流程。
+3. 用 `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest` 获取支持该接口的 worker 的本地文件清单。提交清单、完成校验，再登记模型。目标分节点的下载和 SSH 复制共用 `POST /ollama-nodes/{id}/transfers`，失败后调用原任务的 `/retry`。
+
+1. Under **Node Management → SSH Compute Nodes**, select **Reuse target Model Hub (no NFS)**. Start Model Hub on the target, prepare its weights, then start or restart the app backend.
+2. With the app service identity, read the node policy from `GET /managed-nodes` and confirm the mount with `GET /backend-deployments/{id}/model-hub`. `weight_transport=local` identifies the target model store, and `nfs` identifies the primary read-only share.
+3. For compatible workers, read the local file manifest at `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest`. Submit and verify it before registering. Target downloads and SSH copies use `POST /ollama-nodes/{id}/transfers`. Resume a failed job using its `/retry` route.
+
+应用内打开「权重管理 → 路径与应用接入」，或查看 [跨节点权重协议](docs/model-weight-transfer.md) 和 [分节点准备 API](docs/remote-ollama.md)。 / Open **Weight Management → Paths and app integration** or consult the [cross-node weights protocol](docs/model-weight-transfer.md) and the [remote preparation API](docs/remote-ollama.md).
+
 ## Image Studio 节点权重传输
 
 VOS 应用通过 `GET /managed-nodes` 查询节点的 `app_model_hub_local` 和 `app_model_hub_nfs`，通过 `GET /backend-deployments/{id}/model-hub` 查询可用的 `weight_transport`。删除自己部署的 SSH 后端时默认保留权重，传 `delete_weights=true` 可同时清理该部署的私有权重传输目录。见[部署 API](docs/application-backend-deployment.md)和[传输协议](docs/model-weight-transfer.md)。
@@ -25,7 +51,7 @@ VOS 应用通过 `GET /managed-nodes` 查询节点的 `app_model_hub_local` 和 
 VOS applications read `app_model_hub_local` and `app_model_hub_nfs` from `GET /managed-nodes` and the available `weight_transport` from `GET /backend-deployments/{id}/model-hub`. Removing an owned SSH backend retains copies by default. Pass `delete_weights=true` to clean its private transfer directory. See the [deployment API](docs/application-backend-deployment.md) and [transfer protocol](docs/model-weight-transfer.md).
 
 
-Image Studio 优先在目标节点只读使用 ModelInfer 已解析的 Model Hub NFS。共享无法使用或文件校验失败时，经受信部署通道上传所需权重。两种方式都用清单记录模型协议 ID、权重角色、文件名、大小和 SHA-256。上传每块最多 1 MiB，断开后可从已接收字节数继续。凭据由部署控制面注入，部署的公开配置和列表不返回该凭据。接口见 [API 参考](docs/api-reference.md)。
+Image Studio 按节点设置使用目标 Model Hub 或主节点 NFS。共享不可用时，可经受信部署通道上传主节点权重。各方式使用清单记录模型协议 ID、权重角色、文件名、大小和 SHA-256。上传每块最多 1 MiB，断开后可从已接收字节数继续。凭据由部署控制面注入，部署的公开配置和列表不返回该凭据。接口见 [API 参考](docs/api-reference.md)。
 
 校验通过后，Image Studio 将该模型登记到部署所在节点。目标 Agent 须在线，实际硬件、模型及运行设置须匹配实测校准，调度器再按目标节点预算安排运行。参考图及生成结果通过同一部署通道传递。部署仍有在途任务时，先等任务结束或取消，再停止或移除部署。
 

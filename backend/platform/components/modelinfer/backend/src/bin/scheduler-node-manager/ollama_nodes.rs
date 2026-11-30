@@ -615,7 +615,10 @@ fn allowed(role: &str, method: &Method, path: &str) -> bool {
                         | "api/v1/models/sync"
                         | "api/v1/ollama/runtime/start"
                         | "api/v1/ollama/runtime/stop"
-                ) || path
+                ) || path.strip_prefix("api/v1/tasks/")
+                    .and_then(|tail| tail.strip_suffix("/retry"))
+                    .is_some_and(|id| (1..=96).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+                || path
                     .strip_prefix("api/v1/inference-services/v-scheduler-ollama-")
                     .is_some_and(|tail| {
                         ROLES.iter().any(|(role, _)| {
@@ -788,6 +791,8 @@ mod tests {
         assert!(!allowed("embedding", &Method::POST, "v1/chat/completions"));
         assert!(!allowed("qa", &Method::POST, "api/pull"));
         assert!(!allowed("hub", &Method::POST, "api/v1/import-archive"));
+        assert!(allowed("hub", &Method::POST, "api/v1/tasks/task-example/retry"));
+        assert!(!allowed("hub", &Method::POST, "api/v1/tasks/../other/retry"));
         assert!(!allowed(
             "hub",
             &Method::GET,

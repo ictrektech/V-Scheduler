@@ -663,7 +663,8 @@ V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包
 | PUT | `/ollama-nodes/{id}` | Deploy the node backend and Ollama containers or attach matching existing services |
 | DELETE | `/ollama-nodes/{id}` | Remove remote Ollama management |
 | GET | `/ollama-nodes/{id}/transfers` | List cross-node weight preparations |
-| POST | `/ollama-nodes/{id}/transfers` | Prepare weights through NFS or SSH |
+| POST | `/ollama-nodes/{id}/transfers` | Prepare weights by target download, NFS or SSH / 统一准备目标权重 |
+| POST | `/ollama-nodes/{id}/transfers/{job_id}/retry` | Resume a failed preparation / 续传失败的权重任务 |
 | GET | `/ollama-nodes/{id}/models` | List node weights |
 | DELETE | `/ollama-nodes/{id}/models` | Delete a model from the node |
 | GET | `/ollama-nodes/{id}/models/files` | List HF or MS files on the node |

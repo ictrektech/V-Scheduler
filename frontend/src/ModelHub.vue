@@ -4,11 +4,12 @@ import {ref,computed,nextTick,onMounted,onUnmounted,watch} from 'vue'
 import {messages} from './modelhub/messages'
 import {request as api,encode,fileSize,schedulerRequest} from './modelhub/client'
 import ModelHubGuide from './modelhub/Guide.vue'
+import WeightLayout from './modelhub/WeightLayout.vue'
 import ModelLifecycle from './ModelLifecycle.vue'
 import OllamaPreload from './modelhub/OllamaPreload.vue'
 import {gatewayRequest} from './gateway-client'
 const props=defineProps<{locale:string,t:(text:string)=>string,docsOnly?:boolean,targetService?:string}>()
-const emit=defineEmits<{serviceFocused:[]}>()
+const emit=defineEmits<{serviceFocused:[], weightDocs:[]}>()
 const stateLabels:Record<string,string>={all:'全部',ready:'就绪',pulling:'下载中',failed:'失败',deleting:'删除中',PENDING:'等待中',DOWNLOADING:'下载中',VERIFYING:'校验中',READY:'就绪',FAILED:'失败'}
 function t(text:string){text=stateLabels[text]||text;return props.locale==='zh-CN'?text:messages[text]?.[props.locale==='en'?1:0]||props.t(text)}
 const tab=ref(props.docsOnly?'guide':props.targetService?'runtime':'models'),busy=ref(false),error=ref(''),notice=ref('')
@@ -97,7 +98,8 @@ onUnmounted(()=>{disposed=true;clearInterval(timer)})
 </script>
 <template>
  <div class="model-hub">
-  <nav v-if="!docsOnly" class="hub-tabs" :aria-label="t('模型管理')"><button v-for="item in [{id:'models',label:'本地模型'},{id:'pull',label:'拉取模型'},{id:'import',label:'压缩包导入'},{id:'tasks',label:'下载任务'},{id:'runtime',label:'推理服务'},{id:'lifecycle',label:'模型接入状态'},{id:'references',label:'别名与引用'}]" :key="item.id" :class="{current:tab===item.id}" @click="tab=item.id">{{t(item.label)}}</button></nav>
+  <nav v-if="!docsOnly" class="hub-tabs" :aria-label="t('模型管理')"><button v-for="item in [{id:'models',label:'本地模型'},{id:'pull',label:'拉取模型'},{id:'import',label:'压缩包导入'},{id:'tasks',label:'下载任务'},{id:'runtime',label:'推理服务'},{id:'lifecycle',label:'模型接入状态'},{id:'references',label:'别名与引用'},{id:'layout',label:'路径与应用接入'}]" :key="item.id" :class="{current:tab===item.id}" @click="tab=item.id">{{t(item.label)}}</button></nav>
+  <WeightLayout v-if="tab==='layout'" :t="t" @weight-docs="emit('weightDocs')"/>
   <p v-if="error" class="error" role="alert">{{error}}</p><p v-if="notice" class="hub-notice" role="status">{{notice}}</p>
   <template v-if="tab==='models'">
    <section class="panel hub-toolbar"><input v-model="modelQuery" :placeholder="t('搜索模型')"><select v-model="status"><option v-for="state in ['all','ready','pulling','failed','deleting']" :key="state" :value="state">{{t(state)}}</option></select><button :disabled="busy" @click="syncModels">{{t('同步磁盘')}}</button><button :disabled="busy" @click="checkAll">{{t('检查全部更新')}}</button><button @click="tab='pull'">{{t('拉取模型')}}</button><button @click="tab='import'">{{t('压缩包导入')}}</button></section>

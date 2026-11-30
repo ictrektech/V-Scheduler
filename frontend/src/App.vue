@@ -264,7 +264,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    <div v-if="page==='api'" class="documentation-tabs api-tabs"><button :class="{current:docMode==='gateway'}" @click="docMode='gateway'">{{t('模型与网关 API')}}</button><button :class="{current:docMode==='scheduler'}" :aria-pressed="docMode==='scheduler'" @click="docMode='scheduler'">{{t('调度管理 API')}}</button><button :class="{current:docMode==='model-hub'}" @click="docMode='model-hub'">{{t('模型管理 API')}}</button><button :class="{current:docMode==='image-hub'}" @click="docMode='image-hub'">{{t('镜像仓库 API')}}</button><button :class="{current:docMode==='guide'}" @click="docMode='guide'">{{t('应用接入')}}</button><button :class="{current:transferDocs}" :aria-pressed="transferDocs" @click="docMode='weight-transfer'">{{t('跨节点模型权重传输')}}</button></div>
    <AutoRouting v-if="page==='auto'" :t="t"/>
    <DiagnosticLogs v-if="page==='logs'" :t="t" :locale="locale"/>
-   <ModelHub v-if="page==='model-hub'" :locale="locale" :t="t" :target-service="targetService" @service-focused="targetService=''"/>
+   <ModelHub v-if="page==='model-hub'" :locale="locale" :t="t" :target-service="targetService" @service-focused="targetService=''" @weight-docs="page='api';docMode='weight-transfer'"/>
    <ModelHub v-if="page==='api'&&docMode==='model-hub'" :locale="locale" :t="t" docs-only/>
    <ImageRegistryApiDocs v-if="page==='api'&&docMode==='image-hub'" :t="t"/>
    <nav v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo" class="documentation-tabs" :aria-label="t('节点管理')">

@@ -257,7 +257,7 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p>{{t('完整字段、状态与响应见调度管理 API 的分节点 Ollama 分组。撤销默认保留权重。')}}</p>
   <p>{{t('Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移调用地址、请求或认证。')}}</p>
   <p>{{t('版本 API 的 images 按实际容器返回。读取 Ollama 角色请使用 images[].components。')}}</p>
-  <p>{{t('直接下载支持 hf、ms 与 ollama。准备共享或复制权重时，传入 source、model_id 和 method。使用 GET /ollama-nodes/{id} 查询 nfs_available。接入已有 VOS 时使用其下载服务，撤销时保留原容器和权重。')}}</p>
+  <p>{{t('使用 POST /ollama-nodes/{id}/transfers 统一准备权重，method 为 download、nfs 或 ssh，source 为 hf、ms 或 ollama。失败后调用 POST /ollama-nodes/{id}/transfers/{job_id}/retry 续传原任务。查询节点的 nfs_available 判断共享是否可用。')}}</p>
   <p>{{t('应用调用主网关。对话用 /v1/chat/completions，向量用 /v1/embeddings，重排用 /v1/rerank。用 PUT /api/v1/models/access-key 配置模型 Key。请求用 VOS 管理员用户令牌，生成的明文 Key 只返回一次。')}}</p>
   <pre><code>PUT /ollama-nodes/{id}
 POST /ollama-nodes/{id}/downloads

@@ -54,7 +54,8 @@ Use the VOS same-origin base `/api/com.ictrek.v-scheduler/scheduler/api/v1` or `
 | POST | `/ollama-nodes/{id}/models/check-update?model_id=…` | Compare with the repository / 检查上游版本 |
 | GET, POST | `/ollama-nodes/{id}/downloads` | List downloads or submit `source`, `model_id`, and optional `files`, `append`, `force` as in Model Hub / 直接下载与任务列表 |
 | GET | `/ollama-nodes/{id}/downloads/{task_id}` | Inspect a native Model Hub download / 查看下载阶段 |
-| GET, POST | `/ollama-nodes/{id}/transfers` | Inspect or submit `method` (`nfs` or `ssh`), `source` (`hf`, `ms`, `ollama`), and `model_id` / 查询或提交权重传输 |
+| GET, POST | `/ollama-nodes/{id}/transfers` | Inspect or submit `method` (`download`, `nfs` or `ssh`), `source` (`hf`, `ms`, `ollama`), and `model_id` / 查询或提交权重传输 |
+| POST | `/ollama-nodes/{id}/transfers/{job_id}/retry` | Retry the same failed preparation / 续传同一失败任务 |
 | GET | `/ollama-nodes/{id}/runtime` | `data.runtimes` contains actual running models / 查看三个 Ollama 的实际运行模型 |
 | POST | `/ollama-nodes/{id}/runtime/{role}/{action}` | `qa`, `embedding`, `rerank` and `start` or `stop`. Body contains `model`. When starting, optional `keep_alive` controls residency. Check `confirmed` / 指定角色和模型启停，检查确认回执 |
 
@@ -85,3 +86,14 @@ curl -fsS "$BASE/v1/chat/completions" \
   -H 'Content-Type: application/json' \
   -d '{"model":"ollama-node-NODE_ID-qa/smollm2:135m","messages":[{"role":"user","content":"Hello"}]}'
 ```
+
+
+### 统一准备和续传 / Unified preparation and resume
+
+管理员在「分节点 Ollama → 准备模型权重」选择来源 `hf`、`ms` 或 `ollama`，填写模型 ID，并选择目标下载、NFS 或 SSH。通过 `POST /ollama-nodes/{id}/transfers` 提交 `{"source":"hf","model_id":"org/repo","method":"download"}`。选 SSH 或 NFS 时分别传 `ssh` 或 `nfs`。所有方式从同一任务列表返回 `queued`、`running`、`succeeded` 或 `failed`。相同活动请求返回原任务，同一节点上其他权重准备返回 `409 OLLAMA_NODE_TRANSFER_BUSY`。失败后点击「续传权重」，或空请求体调用 `POST /ollama-nodes/{id}/transfers/{job_id}/retry`，使用 32 位小写十六进制任务 ID。运行中的任务可安全重试请求，成功的任务返回 `409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED`。认证、节点权限和旧的 `/downloads` API 保持兼容。
+
+Administrators use **Remote Ollama → Prepare model weights** and choose `hf`, `ms` or `ollama`, a model ID, and the download, NFS, or SSH method. POST `{"source":"hf","model_id":"org/repo","method":"download"}` to `/ollama-nodes/{id}/transfers`. Use `ssh` or `nfs` for the other methods. All appear in the same task list as `queued`, `running`, `succeeded`, or `failed`. A matching active request returns the existing job. Other preparations on the same node yield `409 OLLAMA_NODE_TRANSFER_BUSY`. Click **Resume weights** on a failed job or send empty-body `POST /ollama-nodes/{id}/transfers/{job_id}/retry`, using the 32-character lowercase hex ID. Repeating the request for an active job is safe. A successful job yields `409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED`. The previous `/downloads` API remains available.
+
+SSH 根据目标确认的每个文件偏移与 SHA-256 清单续传。HF 和 ModelScope 重用同一 revision 的已下载文件及未完成文件，源站接受 Range 时按字节续传。Ollama 重用其下载器保留的 blob 与分片。NFS 重新校验共享。主节点重启后队列重新接管未完成任务。切换方式时，各方式仍使用各自的暂存文件及对应校验，原来源的部分数据不拼接。响应的 `bytes_received` 和 `bytes_total` 为字节；目标下载若只能获取比例，则通过 `progress` 返回 0 至 1，分母未知时 `bytes_total=null`。
+
+SSH resumes from per-file target offsets validated against the SHA-256 manifest. Hugging Face and ModelScope reuse complete and partial files from the same revision, resuming by byte when the upstream supports Range. Ollama reuses blobs and partial layers retained by its downloader. NFS revalidates the shared files. The persistent queue picks up unfinished jobs after restarting the controller. Each method keeps its own staging and validation, so switching methods does not splice partial data from the previous source. `bytes_received` and `bytes_total` are bytes. `progress` gives a 0–1 fraction for target downloads when available. An unknown total is `null`.

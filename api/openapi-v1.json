@@ -12041,15 +12041,15 @@
         ]
       },
       "post": {
-        "summary": "Prepare weights through NFS or SSH",
-        "description": "NFS reads from the read-only share. SSH copies a model from the primary. Retry the same input to resume from confirmed offsets.",
+        "summary": "Prepare weights via download, NFS or SSH",
+        "description": "VOS admin only. Use download to fetch on the target, nfs to use the read-only share, or ssh to copy from the primary. Matching active requests reuse the job. Resume a failed job using its ID.",
         "x-summary": {
-          "zh-CN": "提交 NFS 或 SSH 权重准备",
-          "en": "Prepare weights through NFS or SSH"
+          "zh-CN": "准备目标节点模型权重",
+          "en": "Prepare weights via download, NFS or SSH"
         },
         "x-description": {
-          "zh-CN": "NFS 读取只读共享，SSH 从主节点的模型文件复制。失败后重试相同参数可按已确认偏移继续。",
-          "en": "NFS reads from the read-only share. SSH copies a model from the primary. Retry the same input to resume from confirmed offsets."
+          "zh-CN": "需要 VOS 管理员。download 让目标机下载，nfs 使用只读共享，ssh 从主节点复制。活动任务按同一节点、模型和方式复用。失败后可使用同一任务 ID 续传。",
+          "en": "VOS admin only. Use download to fetch on the target, nfs to use the read-only share, or ssh to copy from the primary. Matching active requests reuse the job. Resume a failed job using its ID."
         },
         "security": [
           {
@@ -12205,6 +12205,7 @@
                 "properties": {
                   "method": {
                     "enum": [
+                      "download",
                       "nfs",
                       "ssh"
                     ]
@@ -12234,6 +12235,174 @@
             }
           }
         }
+      }
+    },
+    "/ollama-nodes/{id}/transfers/{job_id}/retry": {
+      "post": {
+        "summary": "Resume a failed weight preparation",
+        "description": "Queue the same job again. Target downloads keep provider staging data, and SSH copies resume at acknowledged target offsets. An active retry returns the existing job. A successful job returns 409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED.",
+        "x-summary": {
+          "zh-CN": "续传失败的权重任务",
+          "en": "Resume a failed weight preparation"
+        },
+        "x-description": {
+          "zh-CN": "重新排队同一任务。目标下载沿用已有暂存文件，SSH 按目标已确认偏移续传。已在排队或执行时直接返回原任务。成功的任务返回 409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED。",
+          "en": "Queue the same job again. Target downloads keep provider staging data, and SSH copies resume at acknowledged target offsets. An active retry returns the existing job. A successful job returns 409 OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED."
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OllamaNodeTransfer"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid remote model-management input.",
+            "x-description": {
+              "zh-CN": "上游模型管理参数无效。",
+              "en": "Invalid remote model-management input."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Supply a valid VOS login token.",
+            "x-description": {
+              "zh-CN": "使用有效的 VOS 登录令牌。",
+              "en": "Supply a valid VOS login token."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required.",
+            "x-description": {
+              "zh-CN": "需要 VOS 管理员。",
+              "en": "VOS administrator required."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or resource not found.",
+            "x-description": {
+              "zh-CN": "节点或目标资源不存在。",
+              "en": "Node or resource not found."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Node, deployment or model state blocks the operation.",
+            "x-description": {
+              "zh-CN": "节点、部署或模型状态不允许该操作。",
+              "en": "Node, deployment or model state blocks the operation."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Check parameters, source and role.",
+            "x-description": {
+              "zh-CN": "检查参数、来源和角色。",
+              "en": "Check parameters, source and role."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Node, image catalog or node manager unavailable.",
+            "x-description": {
+              "zh-CN": "节点、发布镜像清单或节点管理服务暂不可用。",
+              "en": "Node, image catalog or node manager unavailable."
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Managed SSH node ID.",
+            "x-description": {
+              "zh-CN": "托管 SSH 节点 ID。",
+              "en": "Managed SSH node ID."
+            },
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ]
       }
     },
     "/ollama-nodes/{id}/models": {
@@ -18576,6 +18745,7 @@
           },
           "method": {
             "enum": [
+              "download",
               "nfs",
               "ssh"
             ]
@@ -18607,6 +18777,15 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Target download progress fraction, when known. / 目标下载的进度比例，可用时返回。"
           }
         },
         "required": [

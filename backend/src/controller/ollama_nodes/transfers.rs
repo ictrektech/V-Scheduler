@@ -20,6 +20,7 @@ struct Job {
     state: String,
     bytes_received: i64,
     bytes_total: Option<i64>,
+    progress: Option<f64>,
     error: Option<String>,
     updated_at: DateTime<Utc>,
 }
@@ -37,7 +38,7 @@ pub async fn enqueue(
 ) -> Api<Json<Value>> {
     manage(&app, &headers).await?;
     let model = node_weights::canonical(&input.source, &input.model_id).map_err(|_| invalid())?;
-    if !matches!(input.method.as_str(), "nfs" | "ssh") {
+    if !matches!(input.method.as_str(), "download" | "nfs" | "ssh") {
         return Err(invalid());
     }
     let mut tx = app.db.begin().await.map_err(unavailable)?;
@@ -50,7 +51,7 @@ pub async fn enqueue(
     if node.state != "ready" || node.last_error.is_some() {
         return Err(unavailable_node());
     }
-    if node.placement.as_deref() != Some("managed") {
+    if input.method != "download" && node.placement.as_deref() != Some("managed") {
         return Err(Error(
             StatusCode::CONFLICT,
             "OLLAMA_NODE_TRANSFER_UNSUPPORTED",
@@ -100,6 +101,117 @@ pub async fn list(
     Ok(ok(json!({"items":jobs})))
 }
 
+pub async fn retry(
+    State(app): State<App>,
+    Path((id, job_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Api<Json<Value>> {
+    manage(&app, &headers).await?;
+    if job_id.len() != 32 || !job_id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+        return Err(invalid());
+    }
+    let mut tx = app.db.begin().await.map_err(unavailable)?;
+    let node: Node = sqlx::query_as("SELECT * FROM vrs_ollama_nodes WHERE node_id=$1 FOR UPDATE")
+        .bind(&id).fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or_else(missing)?;
+    if node.state != "ready" || node.last_error.is_some() {
+        return Err(unavailable_node());
+    }
+    let job: Job = sqlx::query_as("SELECT * FROM vrs_ollama_node_transfers WHERE id=$1 AND node_id=$2")
+        .bind(&job_id).bind(&id).fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or_else(missing)?;
+    if matches!(job.state.as_str(), "queued" | "running") {
+        return Ok(ok(json!(job)));
+    }
+    if job.state != "failed" {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_WEIGHT_RETRY_NOT_FAILED"));
+    }
+    let busy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vrs_ollama_node_transfers WHERE node_id=$1 AND state IN ('queued','running'))")
+        .bind(&id).fetch_one(&mut *tx).await.map_err(unavailable)?;
+    if busy {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_TRANSFER_BUSY"));
+    }
+    let retried: Job = sqlx::query_as("UPDATE vrs_ollama_node_transfers SET state='queued',error=NULL,updated_at=now() WHERE id=$1 RETURNING *")
+        .bind(&job_id).fetch_one(&mut *tx).await.map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(ok(json!(retried)))
+}
+
+fn matching_download<'a>(tasks: &'a [Value], source: &str, model: &str) -> Option<&'a Value> {
+    tasks.iter().find(|task| task["model_id"].as_str()
+        .filter(|id| id.split_once("://").is_some_and(|(kind, _)| kind == source))
+        .and_then(|id| node_weights::canonical(source, id).ok()).as_deref() == Some(model))
+}
+
+fn download_task_id(task: &Value) -> anyhow::Result<&str> {
+    task["task_id"].as_str()
+        .filter(|id| (1..=96).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .ok_or_else(|| anyhow::anyhow!("invalid download task receipt"))
+}
+
+async fn execute_download(db: &PgPool, job: &Job, node: &Node) -> anyhow::Result<()> {
+    let base = format!("{}/api/v1", node.origin("hub"));
+    let value = json_request(client().get(format!("{base}/tasks"))).await?;
+    let tasks = value.as_array().ok_or_else(|| anyhow::anyhow!("invalid download task list"))?;
+    let previous = matching_download(tasks, &job.source, &job.model_id);
+    if tasks.iter().any(|task| Some(task) != previous && !matches!(task["phase"].as_str(), Some("READY" | "FAILED"))) {
+        anyhow::bail!("node has active work");
+    }
+    let task_id = match previous {
+        Some(task) if task["phase"] == "READY" => {
+            let models = json_request(client().get(format!("{base}/models?status=ready"))).await?;
+            if models.as_array().and_then(|items| matching_download(items, &job.source, &job.model_id)).is_some() {
+                record_download_progress(db, &job.id, task).await?;
+                return Ok(());
+            }
+            start_download(&base, job).await?
+        }
+        Some(task) if task["phase"] == "FAILED" => {
+            let id = download_task_id(task)?;
+            let receipt = json_request(client().post(format!("{base}/tasks/{id}/retry"))).await?;
+            download_task_id(&receipt)?.to_owned()
+        }
+        Some(task) => download_task_id(task)?.to_owned(),
+        None => {
+            let models = json_request(client().get(format!("{base}/models?status=ready"))).await?;
+            if models.as_array().and_then(|items| matching_download(items, &job.source, &job.model_id)).is_some() {
+                record_download_progress(db, &job.id, &json!({"progress":1})).await?;
+                return Ok(());
+            }
+            start_download(&base, job).await?
+        }
+    };
+
+    loop {
+        let task = json_request(client().get(format!("{base}/tasks/detail/{task_id}"))).await?;
+        anyhow::ensure!(
+            matching_download(std::slice::from_ref(&task), &job.source, &job.model_id).is_some(),
+            "download receipt belongs to a different model",
+        );
+        record_download_progress(db, &job.id, &task).await?;
+        match task["phase"].as_str() {
+            Some("READY") => return Ok(()),
+            Some("FAILED") => anyhow::bail!("target download failed"),
+            Some("PENDING" | "DOWNLOADING" | "VERIFYING") => {}
+            _ => anyhow::bail!("invalid target download state"),
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+async fn start_download(base: &str, job: &Job) -> anyhow::Result<String> {
+    let receipt = json_request(client().post(format!("{base}/models/pull"))
+        .json(&json!({"source":job.source,"model_id":job.model_id}))).await?;
+    Ok(download_task_id(&receipt)?.to_owned())
+}
+
+async fn record_download_progress(db: &PgPool, id: &str, task: &Value) -> sqlx::Result<()> {
+    let progress = task["progress"].as_f64().filter(|p| (0.0..=1.0).contains(p));
+    let total = task["bytes_total"].as_i64().filter(|&n| n > 0);
+    let received = task["bytes_received"].as_i64().filter(|&n| n >= 0 && total.is_none_or(|total| n <= total));
+    sqlx::query("UPDATE vrs_ollama_node_transfers SET progress=$2,bytes_received=coalesce($3,bytes_received),bytes_total=coalesce($4,bytes_total),updated_at=now() WHERE id=$1")
+        .bind(id).bind(progress).bind(received).bind(total).execute(db).await?;
+    Ok(())
+}
+
 async fn json_request(request: reqwest::RequestBuilder) -> anyhow::Result<Value> {
     let data = request
         .timeout(Duration::from_secs(620))
@@ -119,6 +231,11 @@ async fn execute(db: &PgPool, job: &Job) -> anyhow::Result<()> {
         node.state == "ready" && node.last_error.is_none(),
         "node unavailable"
     );
+    if job.method == "download" {
+        let prefix = format!("ollama-node-{}-", node.node_id);
+        anyhow::ensure!(!crate::router::remote_ollama_inflight(&prefix), "node has active work");
+        return execute_download(db, job, &node).await;
+    }
     anyhow::ensure!(!super::active(&node).await, "node has active work");
     let origin = format!("{}/api/v1/node-weights", node.origin("hub"));
     if job.method == "nfs" {
@@ -245,4 +362,25 @@ pub fn run(db: PgPool) {
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     });
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn download_resume_uses_the_same_source_and_normalized_model() {
+        let tasks = [
+            json!({"task_id":"task-ms","model_id":"ms://sample/model","phase":"FAILED"}),
+            json!({"task_id":"task-hf","model_id":"hf://sample/model","phase":"DOWNLOADING"}),
+            json!({"task_id":"task-ollama","model_id":"ollama://model","phase":"FAILED"}),
+        ];
+        let hf = matching_download(&tasks, "hf", "hf://sample/model").unwrap();
+        assert_eq!(download_task_id(hf).unwrap(), "task-hf");
+        let ollama = matching_download(&tasks, "ollama", "ollama://model:latest").unwrap();
+        assert_eq!(download_task_id(ollama).unwrap(), "task-ollama");
+        assert!(matching_download(&tasks, "ollama", "ollama://model:other").is_none());
+        assert!(download_task_id(&json!({"task_id":"../task"})).is_err());
+    }
 }

@@ -310,6 +310,7 @@ async fn finish_task(hub: &Hub, id: &str, outcome: Result<()>) {
             Ok(()) => {
                 task["phase"] = json!("READY");
                 task["progress"] = json!(1.);
+                task["bytes_received"] = task["bytes_total"].clone();
                 task["error_msg"] = Value::Null;
                 task["error_code"] = Value::Null;
             }
@@ -503,6 +504,8 @@ async fn pull_repository(hub: &Hub, task: &mut Value) -> Result<()> {
                 } else {
                     0.01
                 });
+                task["bytes_received"] = json!(completed + file_bytes);
+                task["bytes_total"] = json!(total);
                 task["speed"] = json!(speed);
                 task["eta"] = if total > 0 {
                     json!(total.saturating_sub(completed + file_bytes) as f64 / speed.max(1.))
@@ -704,6 +707,8 @@ async fn ollama_attempt(hub: &Hub, task: &mut Value, url: &str, name: &str) -> R
                 } else {
                     0.
                 });
+                task["bytes_received"] = json!(done);
+                task["bytes_total"] = json!(total);
                 task["speed"] = json!(speed);
                 task["eta"] = if speed > 0. {
                     json!(total.saturating_sub(done) as f64 / speed)
