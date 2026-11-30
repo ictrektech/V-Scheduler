@@ -278,7 +278,8 @@ ensure() {{
         .join(" ");
     let launcher = r#"pids=()
 cleanup() { kill "${pids[@]}" 2>/dev/null || true; wait || true; }
-trap 'exit 0' TERM INT
+terminate() { exit 0; }
+trap terminate TERM INT
 trap cleanup EXIT
 run() {
   home="/data/ollama/runtime/$1"
@@ -291,14 +292,13 @@ run 11435 11536 4 8192
 run 11436 11537 2 8192
 wait -n
 exit 1"#;
-    let launcher = format!("'{}'", launcher.replace(char::from(39), "'\\''"));
     script.push_str(&format!(
-        "else\nensure '{PREFIX}-ollama' --init --network-alias v-scheduler-ollama {ports} {gpu} {share} -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /bin/bash '{}' -ec {launcher}\nfi\n",
+        "else\nensure '{PREFIX}-ollama' --init --network-alias v-scheduler-ollama {ports} {gpu} {share} -e OLLAMA_MODELS=/data/ollama/models -e OLLAMA_PRELOAD_ENABLED=false --entrypoint /bin/bash '{}' -ec '{launcher}'\nfi\n",
         bundle.images.ollama
     ));
     script.push_str(&format!(r#"runtime_env=''
 if docker inspect '{PREFIX}-ollama' >/dev/null 2>&1; then
-  runtime_env='-e SCHEDULER_OLLAMA_MERGED=true -e OLLAMA_QA_API_URL=http://v-scheduler-ollama:11434 -e OLLAMA_EMBEDDING_API_URL=http://v-scheduler-ollama:11435 -e OLLAMA_RERANK_API_URL=http://v-scheduler-ollama:11436'
+  runtime_env='-e SCHEDULER_OLLAMA_MERGED=true -e OLLAMA_QA_API_URL=http://v-scheduler-ollama:11434 -e OLLAMA_EMBEDDING_API_URL=http://v-scheduler-ollama:11435 -e OLLAMA_RERANK_API_URL=http://v-scheduler-ollama:11436 -e OLLAMA_QA_GATEWAY_URL=http://v-scheduler-ollama:11535 -e OLLAMA_EMBEDDING_GATEWAY_URL=http://v-scheduler-ollama:11536 -e OLLAMA_RERANK_GATEWAY_URL=http://v-scheduler-ollama:11537'
 fi
 "#));
     let mirror = bundle
@@ -660,6 +660,13 @@ mod tests {
         assert_eq!(mounted.matches("dst=/modelhub-shared,readonly").count(), 5);
         assert_eq!(script.matches("OLLAMA_PRELOAD_ENABLED=false").count(), 4);
         assert!(script.contains("--entrypoint /bin/bash"));
+        assert!(script.contains("OLLAMA_EMBEDDING_GATEWAY_URL=http://v-scheduler-ollama:11536"));
+        let launcher = script
+            .split_once("--entrypoint /bin/bash 'registry.example.test/ollama:1' -ec '")
+            .unwrap().1.split_once("'\nfi\n").unwrap().0;
+        // The entire deployment script is already quoted once by the SSH executor.
+        assert!(!launcher.contains(char::from(39)));
+        assert!(launcher.contains("trap terminate TERM INT"));
         assert!(script.contains("127.0.0.1:43134:11435"));
         assert!(script.contains("127.0.0.1:43234:11436"));
         assert!(!script.contains("--runtime=nvidia"));
