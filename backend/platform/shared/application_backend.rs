@@ -5,6 +5,8 @@ pub const PORT_MIN: u16 = 42000;
 pub const PORT_MAX: u16 = 42999;
 pub const PROJECT: &str = "scheduler-app-backend";
 
+fn is_false(value: &bool) -> bool { !*value }
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
@@ -27,6 +29,8 @@ pub struct Instance {
     pub config_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_token: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub delete_weights: bool,
     pub operation: Operation,
 }
 
@@ -41,6 +45,7 @@ impl Instance {
                 .id
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            && (!self.delete_weights || self.operation == Operation::Remove)
             && self.container_port != 0
             && (PORT_MIN..=PORT_MAX).contains(&self.host_port)
             && image_repository(&self.image).is_some()

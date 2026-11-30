@@ -69,6 +69,7 @@ struct Deployment {
     image: String,
     nvidia: bool,
     state: String,
+    delete_weights: Option<bool>,
     last_error: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -77,6 +78,7 @@ struct Deployment {
 impl Deployment {
     fn view(&self) -> Value {
         let mut value = json!(self);
+        value["can_delete_weights"] = json!(self.target_kind == "ssh" && self.channel_token.is_some());
         value["endpoint"] = if self.state == "running" && self.last_error.is_none() {
             json!(format!("http://{}:{}", self.host, self.host_port))
         } else {
@@ -123,6 +125,7 @@ impl Deployment {
                 STANDARD.encode(serde_json::to_vec(&self.config).map_err(|_| UNAVAILABLE)?),
             ),
             channel_token: (operation == Operation::Ensure).then(|| self.channel_token.clone()).flatten(),
+            delete_weights: self.state == "deleting" && self.delete_weights == Some(true) && operation == Operation::Remove,
             operation,
         };
         let endpoint = if self.target_kind == "ssh" {
@@ -159,6 +162,7 @@ impl Deployment {
         }
         if let Some(code) = data["code"].as_i64() {
             return Err(match data["msg"].as_str() {
+                Some("backend_weight_cleanup_failed") => "BACKEND_WEIGHT_CLEANUP_FAILED",
                 Some("backend_image_pull_failed") => "BACKEND_IMAGE_PULL_FAILED",
                 Some("backend_host_port_busy") => "BACKEND_PORT_IN_USE",
                 Some("backend_docker_access_denied") => "BACKEND_DOCKER_ACCESS_DENIED",
@@ -844,7 +848,13 @@ async fn exchange_row(
     }
 }
 
-async fn change(app: App, h: HeaderMap, id: String, desired: &str) -> Api<Json<Value>> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RemoveOptions {
+    delete_weights: Option<bool>,
+}
+
+async fn change(app: App, h: HeaderMap, id: String, desired: &str, delete_weights: Option<bool>) -> Api<Json<Value>> {
     let principal = auth(&app, &h).await?;
     let mut tx = app.db.begin().await.map_err(unavailable)?;
     let mut row = sqlx::query_as::<_, Deployment>(
@@ -856,6 +866,14 @@ async fn change(app: App, h: HeaderMap, id: String, desired: &str) -> Api<Json<V
             unavailable(error)
         }
     })?.ok_or_else(missing)?;
+    if delete_weights == Some(true) && (row.target_kind != "ssh" || row.channel_token.is_none()) {
+        return Err(conflict("BACKEND_WEIGHT_DELETE_UNSUPPORTED"));
+    }
+    if (row.delete_weights.is_some() || matches!(row.state.as_str(), "deleting" | "removed"))
+        && delete_weights.is_some_and(|value| value != row.delete_weights.unwrap_or(false))
+    {
+        return Err(conflict("BACKEND_WEIGHT_DELETE_CONFLICT"));
+    }
     let desired = match (desired, row.state.as_str()) {
         ("pending", "stopped" | "failed") => "pending",
         ("pending", "pending" | "running") => &row.state,
@@ -870,15 +888,17 @@ async fn change(app: App, h: HeaderMap, id: String, desired: &str) -> Api<Json<V
             let active: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM vrs_backend_executor_bindings b
                  JOIN vrs_tasks t ON t.body->'executor'->>'id'=b.executor_id
-                 WHERE b.deployment_id=$1 AND t.status IN ('queued','assigned','running','cancelling','recovering'))",
+                 WHERE b.deployment_id=$1 AND t.status IN ('queued','retry_wait','assigned','running','cancelling','recovering'))",
             ).bind(&id).fetch_one(&mut *tx).await.map_err(unavailable)?;
             if active {
                 return Err(conflict("BACKEND_TASKS_ACTIVE"));
             }
         }
+        let cleanup = (desired == "deleting").then(|| row.delete_weights.or(delete_weights).unwrap_or(false));
         row = sqlx::query_as::<_, Deployment>(
-            "UPDATE vrs_backend_deployments SET state=$1,retry_at=now(),last_error=NULL,updated_at=now() WHERE id=$2 RETURNING *",
-        ).bind(desired).bind(id).fetch_one(&mut *tx).await.map_err(unavailable)?;
+            "UPDATE vrs_backend_deployments SET state=$1,retry_at=now(),last_error=NULL,updated_at=now(),
+             delete_weights=COALESCE($3, delete_weights) WHERE id=$2 RETURNING *",
+        ).bind(desired).bind(id).bind(cleanup).fetch_one(&mut *tx).await.map_err(unavailable)?;
     }
     tx.commit().await.map_err(unavailable)?;
     Ok(ok(row.view()))
@@ -889,7 +909,7 @@ pub(super) async fn start(
     h: HeaderMap,
     Path(id): Path<String>,
 ) -> Api<Json<Value>> {
-    change(app, h, id, "pending").await
+    change(app, h, id, "pending", None).await
 }
 
 pub(super) async fn stop(
@@ -897,15 +917,16 @@ pub(super) async fn stop(
     h: HeaderMap,
     Path(id): Path<String>,
 ) -> Api<Json<Value>> {
-    change(app, h, id, "stopping").await
+    change(app, h, id, "stopping", None).await
 }
 
 pub(super) async fn remove(
     State(app): State<App>,
     h: HeaderMap,
     Path(id): Path<String>,
+    Query(options): Query<RemoveOptions>,
 ) -> Api<Json<Value>> {
-    change(app, h, id, "deleting").await
+    change(app, h, id, "deleting", options.delete_weights).await
 }
 
 pub(super) fn run(db: PgPool) {
@@ -977,6 +998,7 @@ async fn tick(db: &PgPool) -> anyhow::Result<bool> {
                 None,
             ),
             (Operation::Remove, Ok(RuntimeState::Pending)) => (job.state.as_str(), None),
+            (Operation::Remove, Err("BACKEND_WEIGHT_CLEANUP_FAILED")) => ("cleanup_failed", Some("BACKEND_WEIGHT_CLEANUP_FAILED")),
             (Operation::Remove, _) => ("cleanup_failed", Some("BACKEND_CLEANUP_FAILED")),
             (Operation::Ensure, Err(code)) => ("failed", Some(code)),
             _ if job.target_kind == "cluster" => ("failed", Some("BACKEND_CLUSTER_PROJECT_FAILED")),

@@ -144,6 +144,7 @@ pub(super) async fn forward(
                     "arch": row["arch"], "gpu_model": row["gpu_model"], "profile": row["profile"],
                     "detected_profile": row["detected_profile"],
                     "compatible_profiles": row["compatible_profiles"],
+                    "app_model_hub_nfs": row["app_model_hub_nfs"].as_bool().unwrap_or(true),
                     "last_checked_at": row["last_checked_at"],
                 })).collect::<Vec<_>>(),
                 "can_manage": false

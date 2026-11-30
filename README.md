@@ -12,6 +12,11 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 ## Image Studio 节点权重传输
 
+VOS 应用通过 `GET /managed-nodes` 查询节点的 `app_model_hub_nfs`，通过 `GET /backend-deployments/{id}/model-hub` 查询可用的 `weight_transport`。删除自己部署的 SSH 后端时默认保留权重，传 `delete_weights=true` 可同时清理该部署的私有权重传输目录。见[部署 API](docs/application-backend-deployment.md)和[传输协议](docs/model-weight-transfer.md)。
+
+VOS applications read `app_model_hub_nfs` from `GET /managed-nodes` and the available `weight_transport` from `GET /backend-deployments/{id}/model-hub`. Removing an owned SSH backend retains copies by default. Pass `delete_weights=true` to clean its private transfer directory. See the [deployment API](docs/application-backend-deployment.md) and [transfer protocol](docs/model-weight-transfer.md).
+
+
 Image Studio 优先在目标节点只读使用 ModelInfer 已解析的 Model Hub NFS。共享无法使用或文件校验失败时，经受信部署通道上传所需权重。两种方式都用清单记录模型协议 ID、权重角色、文件名、大小和 SHA-256。上传每块最多 1 MiB，断开后可从已接收字节数继续。凭据由部署控制面注入，部署的公开配置和列表不返回该凭据。接口见 [API 参考](docs/api-reference.md)。
 
 校验通过后，Image Studio 将该模型登记到部署所在节点。目标 Agent 须在线，实际硬件、模型及运行设置须匹配实测校准，调度器再按目标节点预算安排运行。参考图及生成结果通过同一部署通道传递。部署仍有在途任务时，先等任务结束或取消，再停止或移除部署。

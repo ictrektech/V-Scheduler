@@ -86,6 +86,10 @@ pub(super) async fn create(
 
 async fn model_hub_ready(app: &App, headers: &HeaderMap, id: &str) -> Api<bool> {
     backend_deployments::channel_target(app, headers, id).await?;
+    probe_model_hub(app, headers, id).await
+}
+
+async fn probe_model_hub(app: &App, headers: &HeaderMap, id: &str) -> Api<bool> {
     match backend_deployments::exchange(app, headers, id, wire::Operation::ModelHub, &[]).await {
         Ok(reply) => Ok(reply.0["data"]["state"] == "ready"),
         Err(Error(_, "BACKEND_CHANNEL_UNAVAILABLE" | "BACKEND_TRANSFER_NOT_FOUND")) => Ok(false),
@@ -98,8 +102,10 @@ pub(super) async fn model_hub(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Api<Json<Value>> {
-    let ready = model_hub_ready(&app, &headers, &id).await?;
-    Ok(ok(json!({"state": if ready { "ready" } else { "unavailable" }})))
+    let target = backend_deployments::channel_target(&app, &headers, &id).await?;
+    let ready = probe_model_hub(&app, &headers, &id).await?;
+    let transport = if ready { "nfs" } else if target.kind == "ssh" { "ssh" } else { "copy" };
+    Ok(ok(json!({"state": if ready { "ready" } else { "unavailable" }, "weight_transport": transport})))
 }
 
 pub(super) async fn read(

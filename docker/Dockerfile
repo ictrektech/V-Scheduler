@@ -107,6 +107,7 @@ COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-sc
 RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
 COPY config/app-calibrations.json /opt/v-scheduler/app-calibrations.json
+COPY providers/bridge.mjs /opt/v-scheduler/providers/bridge.mjs
 
 FROM scheduler-core AS scheduler-node-manager-build
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
@@ -120,8 +121,14 @@ RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
       --manifest-path platform/components/modelinfer/backend/Cargo.toml \
       --bin modelinfer --bin scheduler-node-manager
 
+FROM scheduler-core AS scheduler-cluster-manager-build
+RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
+    VOS_CLUSTER_MANAGER_OWNER_APP=com.ictrek.v-scheduler cargo build --release --locked "$@" \
+      --manifest-path platform/components/vos-cluster-manager/backend/Cargo.toml
+
 FROM scheduler-application AS scheduler-with-node-manager
 COPY --from=scheduler-node-manager-build /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
+COPY --from=scheduler-cluster-manager-build /build/target/release/vos-cluster-manager /usr/local/bin/vos-cluster-manager
 
 FROM scheduler-application AS scheduler-with-modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/modelinfer /usr/local/bin/modelinfer

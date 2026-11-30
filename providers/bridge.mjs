@@ -12,7 +12,7 @@ export function contextFromChat(body, model) {
   const messages = body.messages.map(m => {
     if (!m || typeof m !== 'object') throw new InputError('invalid message');
     const timestamp = Date.now();
-    if (m.role === 'system' || m.role === 'developer') return {role:'system',content: textContent(m.content)};
+    if (m.role === 'system' || m.role === 'developer') return {role:'system',content: textContent(m.content),timestamp};
     if (m.role === 'user') return {role:'user',content:content(m.content),timestamp};
     if (m.role === 'tool') return {role:'toolResult',toolCallId:m.tool_call_id,toolName:names.get(m.tool_call_id)||m.name||'tool',content:content(m.content),isError:false,timestamp};
     if (m.role === 'assistant') {

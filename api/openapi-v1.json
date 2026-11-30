@@ -23,9 +23,22 @@
     "/backend-deployments/{id}/model-hub": {
       "get": {
         "summary": "Check read-only Model Hub access / 检查只读 Model Hub",
-        "description": "Checks the authorized running application backend. Unavailable means the app can use its chunk transfer fallback. / 检查授权且运行中的应用后端。不可用时可使用分块传输。",
-        "security": [{ "bearerAuth": [] }],
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "description": "For the deployment owner or VOS administrator. Probe a running deployment with a weight channel and choose an initial method. Verify the requested files and fall back to copying if shared validation fails.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Read-only share status / 只读共享状态",
@@ -33,23 +46,66 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["code", "data"],
+                  "required": [
+                    "code",
+                    "data"
+                  ],
                   "properties": {
-                    "code": { "const": "OK" },
+                    "code": {
+                      "const": "OK"
+                    },
                     "data": {
                       "type": "object",
-                      "required": ["state"],
-                      "properties": { "state": { "enum": ["ready", "unavailable"] } }
+                      "required": [
+                        "state",
+                        "weight_transport"
+                      ],
+                      "properties": {
+                        "state": {
+                          "enum": [
+                            "ready",
+                            "unavailable"
+                          ]
+                        },
+                        "weight_transport": {
+                          "type": "string",
+                          "enum": [
+                            "nfs",
+                            "ssh",
+                            "copy"
+                          ],
+                          "description": "nfs: read-only shared Model Hub is available; ssh: copy through the managed SSH node; copy: copy through the cluster deployment channel. This is an initial choice, not a receipt for an existing model.",
+                          "x-description": {
+                            "en": "nfs: read-only shared Model Hub is available; ssh: copy through the managed SSH node; copy: copy through the cluster deployment channel. This is an initial choice, not a receipt for an existing model.",
+                            "zh-CN": "nfs 表示只读 Model Hub 共享可用；ssh 表示通过纳管 SSH 节点复制；copy 表示通过集群部署通道复制。该字段用于选择初始方式，已有模型的来源以传输回执为准。",
+                            "zh-TW": "nfs 表示唯讀 Model Hub 共享可用；ssh 表示透過受管 SSH 節點複製；copy 表示透過叢集部署通道複製。此欄位用於選擇初始方式，現有模型的來源以傳輸回執為準。"
+                          }
+                        }
+                      }
                     }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Authentication required / 需要鉴权" },
-          "403": { "description": "Current authorization required / 需要当前授权" },
-          "404": { "description": "Deployment not found / 实例不存在" },
-          "409": { "description": "Deployment state or profile conflict / 部署状态或 Profile 冲突" }
+          "401": {
+            "description": "Authentication required / 需要鉴权"
+          },
+          "403": {
+            "description": "Current authorization required / 需要当前授权"
+          },
+          "404": {
+            "description": "Deployment not found / 实例不存在"
+          },
+          "409": {
+            "description": "Deployment state or profile conflict / 部署状态或 Profile 冲突"
+          }
+        },
+        "operationId": "getApplicationBackendModelHub",
+        "x-description": {
+          "en": "For the deployment owner or VOS administrator. Probe a running deployment with a weight channel and choose an initial method. Verify the requested files and fall back to copying if shared validation fails.",
+          "zh-CN": "部署所属应用或 VOS 管理员可探测运行中且有权重通道的部署，选择初始传输方式。仍须校验所需文件，共享校验失败时改用复制。",
+          "zh-TW": "部署所屬應用程式或 VOS 管理員可探測執行中且有權重通道的部署，選擇初始傳輸方式。仍須驗證所需檔案，共享驗證失敗時改用複製。"
         }
       }
     },
@@ -171,7 +227,10 @@
                     "type": "string"
                   },
                   "source": {
-                    "enum": ["shared", null],
+                    "enum": [
+                      "shared",
+                      null
+                    ],
                     "description": "Use the verified read-only Model Hub mount. Omit or pass null for byte transfer. / 使用已探测的只读 Model Hub。省略或传 null 时走分块上传。"
                   },
                   "files": {
@@ -812,12 +871,29 @@
                         },
                         "resources": {
                           "type": "object",
-                          "required": ["cpu_millicores", "memory_mib", "gpu_slots", "gpu_memory_mib"],
+                          "required": [
+                            "cpu_millicores",
+                            "memory_mib",
+                            "gpu_slots",
+                            "gpu_memory_mib"
+                          ],
                           "properties": {
-                            "cpu_millicores": {"type": "integer", "minimum": 1},
-                            "memory_mib": {"type": "integer", "minimum": 1},
-                            "gpu_slots": {"type": "integer", "minimum": 0},
-                            "gpu_memory_mib": {"type": "integer", "minimum": 0}
+                            "cpu_millicores": {
+                              "type": "integer",
+                              "minimum": 1
+                            },
+                            "memory_mib": {
+                              "type": "integer",
+                              "minimum": 1
+                            },
+                            "gpu_slots": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "gpu_memory_mib": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
                           }
                         }
                       }
@@ -869,13 +945,37 @@
                     "pattern": "^[0-9a-f]{64}$"
                   },
                   "budget": {
-                    "type": ["object", "null"],
+                    "type": [
+                      "object",
+                      "null"
+                    ],
                     "additionalProperties": false,
                     "description": "Omit or null to inherit the calibrated or deployment budget. Each omitted/null field inherits its default. Deployment CPU and memory limits and node capacity apply. GPU slots come from the profile or calibration. / 省略或传 null 时使用实测或部署预算。单个字段省略或传 null 时继承默认值。受部署 CPU、内存上限与节点容量约束。GPU 槽由 Profile 或校准决定。",
                     "properties": {
-                      "cpu_millicores": {"type": ["integer", "null"], "minimum": 1, "format": "int64"},
-                      "memory_mib": {"type": ["integer", "null"], "minimum": 1, "format": "int64"},
-                      "gpu_memory_mib": {"type": ["integer", "null"], "minimum": 0, "format": "int64"}
+                      "cpu_millicores": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "format": "int64"
+                      },
+                      "memory_mib": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "format": "int64"
+                      },
+                      "gpu_memory_mib": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0,
+                        "format": "int64"
+                      }
                     }
                   }
                 }
@@ -3100,7 +3200,13 @@
                                   },
                                   "app_model_hub_nfs": {
                                     "type": "boolean",
-                                    "description": "Whether application backends may use the read-only Model Hub NFS share on this SSH node. False copies weights. / 应用后端是否可使用此节点的只读 Model Hub NFS。false 直接复制权重。 Visible to administrators. / 管理员可见。"
+                                    "description": "Available to authenticated apps and administrators. True prefers read-only NFS and falls back to SSH transfer; false skips NFS and uses SSH transfer.",
+                                    "default": true,
+                                    "x-description": {
+                                      "en": "Available to authenticated apps and administrators. True prefers read-only NFS and falls back to SSH transfer; false skips NFS and uses SSH transfer.",
+                                      "zh-CN": "已认证的应用和管理员均可读取。true 优先只读 NFS，不可用时通过 SSH 传输；false 跳过 NFS，直接通过 SSH 传输。",
+                                      "zh-TW": "已驗證的應用程式和管理員均可讀取。true 優先唯讀 NFS，不可用時透過 SSH 傳輸；false 跳過 NFS，直接透過 SSH 傳輸。"
+                                    }
                                   },
                                   "gpu_model": {
                                     "type": "string"
@@ -10307,16 +10413,16 @@
       "delete": {
         "operationId": "remove_backend_deployment",
         "summary": "Remove an application backend",
-        "description": "Stops and removes the runtime asynchronously. After confirmed removal, the port is released and the idempotency record stays.",
+        "description": "Owning app service bearer or VOS administrator. Asynchronously remove the backend and release the port. Active tasks block removal. Poll deployment detail. State removed confirms completion; cleanup_failed can be retried with the recorded option. Deletes only this deployment’s /data/weight-transfers when requested. Shared NFS, the main-node weights, and other data are preserved.",
         "x-title": {
           "en": "Remove an application backend",
           "zh-CN": "删除应用后端部署",
           "zh-TW": "删除应用后端部署"
         },
         "x-description": {
-          "en": "Stops and removes the runtime asynchronously. After confirmed removal, the port is released and the idempotency record stays.",
-          "zh-CN": "异步停止并移除实例。确认清理后释放端口，并保留幂等记录。",
-          "zh-TW": "异步停止并移除实例。确认清理后释放端口，并保留幂等记录。"
+          "en": "Owning app service bearer or VOS administrator. Asynchronously remove the backend and release the port. Active tasks block removal. Poll deployment detail. State removed confirms completion; cleanup_failed can be retried with the recorded option. Deletes only this deployment’s /data/weight-transfers when requested. Shared NFS, the main-node weights, and other data are preserved.",
+          "zh-CN": "部署所属应用的服务令牌或 VOS 管理员可异步删除后端并释放端口。存在活动任务时拒绝删除。轮询详情，removed 确认完成，cleanup_failed 可用已记录的选项重试。明确选择清理时，仅清理此部署的 /data/weight-transfers，保留 NFS、主节点权重和其他数据。",
+          "zh-TW": "部署所屬應用程式的服務權杖或 VOS 管理員可非同步刪除後端並釋放連接埠。存在活動任務時拒絕刪除。輪詢詳情，removed 確認完成，cleanup_failed 可用已記錄的選項重試。明確選擇清理時，僅清除此部署的 /data/weight-transfers，保留 NFS、主節點權重及其他資料。"
         },
         "x-role": "administrator or owner",
         "security": [
@@ -10333,6 +10439,21 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-f0-9]{32}$"
+            }
+          },
+          {
+            "name": "delete_weights",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Pass true to delete the private weight-transfer directory of a managed SSH deployment with a weight channel. Omit on retry to reuse the recorded option. False or omission on the first request keeps copies.",
+            "x-description": {
+              "en": "Pass true to delete the private weight-transfer directory of a managed SSH deployment with a weight channel. Omit on retry to reuse the recorded option. False or omission on the first request keeps copies.",
+              "zh-CN": "对启用权重通道的纳管 SSH 部署传 true 可删除其私有权重传输目录。重试时可省略以沿用已记录的选项。首次传 false 或省略时保留副本。",
+              "zh-TW": "對啟用權重通道的受管 SSH 部署傳 true 可刪除其私有權重傳輸目錄。重試時可省略以沿用已記錄的選項。首次傳 false 或省略時保留副本。"
             }
           }
         ],
@@ -10392,11 +10513,11 @@
             }
           },
           "409": {
-            "description": "BACKEND_REQUEST_CONFLICT for changed idempotent input; BACKEND_PROFILE_UNSUPPORTED for SSH Profile mismatch; BACKEND_NO_PORTS for a full allocation range; BACKEND_BUSY for an operation in progress; BACKEND_STATE_CONFLICT for a prohibited state transition.",
+            "description": "BACKEND_TASKS_ACTIVE: wait for active tasks. BACKEND_BUSY: retry. BACKEND_WEIGHT_DELETE_UNSUPPORTED: only a channel-enabled SSH deployment supports true. BACKEND_WEIGHT_DELETE_CONFLICT: retry without changing the recorded choice.",
             "x-description": {
-              "en": "BACKEND_REQUEST_CONFLICT for changed idempotent input; BACKEND_PROFILE_UNSUPPORTED for SSH Profile mismatch; BACKEND_NO_PORTS for a full allocation range; BACKEND_BUSY for an operation in progress; BACKEND_STATE_CONFLICT for a prohibited state transition.",
-              "zh-CN": "幂等请求参数不一致为 BACKEND_REQUEST_CONFLICT，SSH Profile 不匹配为 BACKEND_PROFILE_UNSUPPORTED，端口耗尽为 BACKEND_NO_PORTS，操作正执行为 BACKEND_BUSY，状态不允许为 BACKEND_STATE_CONFLICT。",
-              "zh-TW": "幂等请求参数不一致为 BACKEND_REQUEST_CONFLICT，SSH Profile 不匹配为 BACKEND_PROFILE_UNSUPPORTED，端口耗尽为 BACKEND_NO_PORTS，操作正执行为 BACKEND_BUSY，状态不允许为 BACKEND_STATE_CONFLICT。"
+              "en": "BACKEND_TASKS_ACTIVE: wait for active tasks. BACKEND_BUSY: retry. BACKEND_WEIGHT_DELETE_UNSUPPORTED: only a channel-enabled SSH deployment supports true. BACKEND_WEIGHT_DELETE_CONFLICT: retry without changing the recorded choice.",
+              "zh-CN": "BACKEND_TASKS_ACTIVE 等待活动任务结束。BACKEND_BUSY 稍后重试。BACKEND_WEIGHT_DELETE_UNSUPPORTED 表示仅支持权重通道的 SSH 部署可传 true。BACKEND_WEIGHT_DELETE_CONFLICT 表示重试须沿用原选项。",
+              "zh-TW": "BACKEND_TASKS_ACTIVE 等待活動任務結束。BACKEND_BUSY 稍後重試。BACKEND_WEIGHT_DELETE_UNSUPPORTED 表示僅支援權重通道的 SSH 部署可傳 true。BACKEND_WEIGHT_DELETE_CONFLICT 表示重試須沿用原選項。"
             }
           },
           "503": {
@@ -10406,6 +10527,9 @@
               "zh-CN": "节点清单、地址或适配器不可用时返回 BACKEND_TARGET_UNAVAILABLE；数据库不可用时返回 TEMPORARILY_UNAVAILABLE。",
               "zh-TW": "节点清单、地址或适配器不可用时返回 BACKEND_TARGET_UNAVAILABLE；数据库不可用时返回 TEMPORARILY_UNAVAILABLE。"
             }
+          },
+          "400": {
+            "description": "Invalid boolean query or unknown query field. / 查询参数的布尔值无效或包含未知字段。"
           }
         }
       }
@@ -14628,6 +14752,27 @@
             },
             "additionalProperties": true,
             "default": {}
+          },
+          "can_delete_weights": {
+            "type": "boolean",
+            "description": "Whether DELETE supports delete_weights=true for this SSH backend.",
+            "x-description": {
+              "en": "Whether DELETE supports delete_weights=true for this SSH backend.",
+              "zh-CN": "此 SSH 后端是否支持 delete_weights=true。",
+              "zh-TW": "此 SSH 後端是否支援 delete_weights=true。"
+            }
+          },
+          "delete_weights": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Persisted deletion choice. Null before an option has been recorded.",
+            "x-description": {
+              "en": "Persisted deletion choice. Null before an option has been recorded.",
+              "zh-CN": "已记录的删除选项，未记录时为 null。",
+              "zh-TW": "已記錄的刪除選項，未記錄時為 null。"
+            }
           }
         },
         "required": [

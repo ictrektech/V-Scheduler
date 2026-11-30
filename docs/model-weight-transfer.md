@@ -1,5 +1,14 @@
 # 跨节点模型权重传输规范 / Cross-node model weight transfer
 
+
+## 应用如何选择传输方式 / Choose a transport
+
+应用使用自己的 Scheduler 服务 Bearer 令牌读取 `GET /managed-nodes`。按目标节点 ID 取 `data.items[].app_model_hub_nfs`。`false` 表示直接 SSH 传输，`true` 表示优先只读 NFS。等该应用的部署运行后，调用 `GET /backend-deployments/{id}/model-hub`。`data.weight_transport` 为 `nfs` 时尝试共享并校验所需文件，为 `ssh` 时走 SSH 复制，为 `copy` 时通过 VOS 集群通道复制。共享校验失败仍应回退到复制。已有模型的来源以其传输回执 `source` 为准。
+
+Use the application's Scheduler service Bearer token to read `GET /managed-nodes`, then look up the target's `data.items[].app_model_hub_nfs`. `false` selects SSH transfer, and `true` prefers read-only NFS. Once the app's deployment is running, call `GET /backend-deployments/{id}/model-hub`. The `data.weight_transport` values are `nfs` for shared files with integrity verification, `ssh` for SSH copying, and `copy` for copying through the VOS cluster channel. Fall back to copying if shared file validation fails. For an existing model, read the transfer receipt's `source`.
+
+删除整个 SSH 后端时，所属应用可传 `DELETE /backend-deployments/{id}?delete_weights=true` 清理该部署的权重副本。首次省略参数时保留，轮询部署详情直到 `removed`。 / To remove a whole SSH backend, the owning application can request `DELETE /backend-deployments/{id}?delete_weights=true` to clear its deployment's weight copies. Omit the option on the first request to retain them. Poll deployment detail until `removed`. [完整流程 / Lifecycle and retries](application-backend-deployment.md)
+
 适用于 Image Studio 等需要在已部署计算节点上准备模型的应用。主应用读取本节点已准备的权重，向 V-Scheduler 的部署通道上传。Scheduler 根据 deployment ID 将请求转给该部署的受信 SSH 节点或 VOS 集群成员。权重落在目标 worker 的持久卷。应用以文件清单和回执处理传输，宿主机目录由部署方管理。
 
 This flow prepares a model for an already deployed compute worker. The main application reads its prepared weights and sends them to the Scheduler deployment channel. Scheduler forwards requests for that deployment through its trusted SSH or VOS cluster connection. The target worker writes to its persistent volume. The caller works with file manifests and receipts.

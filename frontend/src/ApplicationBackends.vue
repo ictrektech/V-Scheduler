@@ -5,9 +5,9 @@ import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {nodeIdentity} from './node-identity'
 
 type Target = {kind:'ssh'|'cluster',id:string,profile:string}
-type Node = {id:string,name:string,hostname?:string,address?:string,host?:string,profile?:string,compatible_profiles?:string[],ssh_node_id?:string}
+type Node = {id:string,name:string,hostname?:string,address?:string,host?:string,profile?:string,compatible_profiles?:string[],ssh_node_id?:string,app_model_hub_nfs?:boolean}
 type DeploymentOptions = {app_id:string,targets:Target[],repositories:string[],automatic?:boolean,images?:Record<string,string>}
-type Deployment = {id:string,app_id:string,target_kind:Target['kind'],target_id:string,profile:string,host:string,host_port:number,container_port:number,cpu_millicores?:number,memory_mib?:number,config?:Record<string,unknown>,image:string,state:string,endpoint?:string,last_error?:string}
+type Deployment = {id:string,app_id:string,target_kind:Target['kind'],target_id:string,profile:string,host:string,host_port:number,container_port:number,cpu_millicores?:number,memory_mib?:number,config?:Record<string,unknown>,image:string,state:string,endpoint?:string,last_error?:string,can_delete_weights?:boolean,delete_weights?:boolean|null}
 type Candidate = {node:Node,kind:Target['kind'],profiles:string[]}
 const props=defineProps<{request:(path:string,body?:unknown,method?:string)=>Promise<any>,t:(text:string)=>string}>()
 const emit=defineEmits<{api:[]}>()
@@ -18,6 +18,8 @@ const deployments=ref<Deployment[]>([])
 const busy=ref(false)
 const ready=ref(false)
 const error=ref('')
+const removing=ref<Deployment|null>(null)
+const deleteWeights=ref(false)
 let timer:number|undefined
 const deploymentForm=ref<{app_id:string,request_key:string,targetKey:string,image:string,container_port:number,host_port:number|'',cpu_millicores:number|'',memory_mib:number|'',configText:string}|null>(null)
 const states:Record<string,string>={pending:'等待部署',running:'运行中',failed:'部署失败',stopped:'已停止',stopping:'正在停止',deleting:'正在删除',removed:'已删除',cleanup_failed:'清理未确认'}
@@ -36,6 +38,9 @@ const failureLabels:Record<string,string>={
  BACKEND_CLUSTER_PEER_UNAVAILABLE:'无法访问 VOS 集群对端，请检查入会状态和 HTTPS 信任。',
  BACKEND_CLUSTER_PROJECT_FAILED:'VOS Projects 部署失败，请查看目标节点的项目任务。',
  BACKEND_RUNTIME_UNAVAILABLE:'暂时无法读取后端运行状态。',
+ BACKEND_WEIGHT_CLEANUP_FAILED:'未能清理目标节点的权重副本，请检查目标镜像和连接后重试删除。',
+ BACKEND_WEIGHT_DELETE_CONFLICT:'此部署的删除选项已提交，请用相同选项重试。',
+ BACKEND_WEIGHT_DELETE_UNSUPPORTED:'只有支持权重传输的 SSH 后端可以清理权重副本。',
  BACKEND_CLEANUP_FAILED:'目标上未确认清理，请检查连接后重试删除。',
  BACKEND_START_FAILED:'容器启动失败，请检查镜像入口、运行时和端口。',
  BACKEND_BUSY:'正在处理上一次操作，请稍后重试。',
@@ -114,11 +119,21 @@ async function submit() {
  deploymentForm.value=null
  await loadDeployments()
 }
-async function action(item:Deployment,method:'start'|'stop'|'remove') {
- if(method==='remove'&&!window.confirm(t('删除此部署并释放端口？')))return
+function confirmRemove(item:Deployment) {
+ removing.value=item
+ deleteWeights.value=item.delete_weights===true
+}
+async function remove() {
+ const item=removing.value
+ if(!item)return
  const path='backend-deployments/'+encodeURIComponent(item.id)
- if(method==='remove')await props.request(path,undefined,'DELETE')
- else await props.request(path+'/'+method,undefined,'POST')
+ const query=item.can_delete_weights?'?delete_weights='+deleteWeights.value:''
+ await props.request(path+query,undefined,'DELETE')
+ removing.value=null
+ await loadDeployments()
+}
+async function action(item:Deployment,method:'start'|'stop') {
+ await props.request('backend-deployments/'+encodeURIComponent(item.id)+'/'+method,undefined,'POST')
  await loadDeployments()
 }
 onMounted(()=>{
@@ -140,6 +155,7 @@ onUnmounted(()=>window.clearInterval(timer))
     <article v-for="item in inventory" :key="item.kind+item.node.id">
      <strong>{{nodeIdentity(item.node).name || item.node.id}}</strong>
      <small>{{[nodeIdentity(item.node).address,kindLabel(item.kind)].filter(Boolean).join(' · ')}}</small>
+     <small v-if="item.kind==='ssh'">{{t(item.node.app_model_hub_nfs===false?'模型权重：SSH 传输':'模型权重：优先 NFS')}}</small>
      <div class="profile-tags"><code v-for="profile in (item.node.compatible_profiles||item.profiles)" :key="profile">{{profile}}</code>
       <span v-if="!item.node.profile&&item.kind==='cluster'">{{t('尚未识别硬件 Profile')}}</span>
      </div>
@@ -188,12 +204,28 @@ onUnmounted(()=>window.clearInterval(timer))
      <div class="buttons">
       <button v-if="item.state==='failed'||item.state==='stopped'" class="quiet" :disabled="busy" @click="run(()=>action(item,'start'),true)">{{t('启动后端')}}</button>
       <button v-if="item.state==='running'||item.state==='pending'" class="quiet" :disabled="busy" @click="run(()=>action(item,'stop'),true)">{{t('停止')}}</button>
-      <button v-if="item.state!=='deleting'" class="quiet" :disabled="busy" @click="run(()=>action(item,'remove'),true)">{{t('删除')}}</button>
+      <button v-if="item.state!=='deleting'" class="quiet" :disabled="busy" @click="confirmRemove(item)">{{t('删除')}}</button>
      </div>
     </article>
    </div>
    <p v-else-if="ready&&!deploymentForm" class="empty">{{t('暂无应用后端部署。')}}</p>
   </section>
+  <div v-if="removing" class="modal-backdrop" @click.self="!busy&&(removing=null)">
+   <section class="modal" role="dialog" aria-modal="true" aria-labelledby="backend-remove-title">
+    <h2 id="backend-remove-title">{{t('删除此部署并释放端口？')}}</h2>
+    <p>{{removing.app_id}} · {{targetLabel({kind:removing.target_kind,id:removing.target_id,profile:removing.profile})}}</p>
+    <label v-if="removing.can_delete_weights">
+     <input v-model="deleteWeights" type="checkbox" :disabled="busy||removing.delete_weights!=null">
+     {{t('同时删除此部署在节点上的权重副本')}}
+    </label>
+    <p v-if="removing.can_delete_weights">{{t('默认保留权重副本。选择删除时，仅清理此部署的传输目录，并保留 NFS 和其他应用数据。')}}</p>
+    <p v-if="error" role="alert">{{error}}</p>
+    <div class="buttons">
+     <button class="quiet" type="button" :disabled="busy" @click="removing=null">{{t('取消')}}</button>
+     <button type="button" :disabled="busy" @click="run(remove,true)">{{t('确认删除')}}</button>
+    </div>
+   </section>
+  </div>
  </div>
 </template>
 

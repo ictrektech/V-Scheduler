@@ -50,6 +50,22 @@ test('native OpenAI-compatible provider uses actual SDK, preserves tools, usage 
   assert.equal(f.requests[0].headers.authorization,'Bearer fixture-private-key');assert.equal(f.requests[0].body.tools[0].function.name,'weather');assert.ok(!r.raw.includes('fixture-private-key'));
  }finally{f.close();}
 });
+test('DeepSeek upstream receives system and developer instructions without tools',async()=>{
+ const f=await fixture((req,res)=>sse(res));
+ try {
+  const result=await run({...openai,base_url:f.base,body:{...openai.body,model:'deepseek-flash',messages:[
+   {role:'system',content:'Follow the system instruction.'},
+   {role:'developer',content:'Follow the developer instruction.'},
+   {role:'user',content:'hello'},
+  ]}}).result;
+  assert.equal(result.head.status,200,result.body);
+  const messages=f.requests[0].body.messages;
+  assert.equal(messages[0].role,'system');
+  assert.match(messages[0].content,/Follow the system instruction/);
+  assert.match(messages[0].content,/Follow the developer instruction/);
+  assert.equal(messages.at(-1).role,'user');
+ }finally{f.close();}
+});
 test('streamed native chat terminates with DONE and emits usage',async()=>{
  const f=await fixture((req,res)=>sse(res));
  try {const r=await run({...openai,base_url:f.base,body:{...openai.body,stream:true,stream_options:{include_usage:true}}}).result;assert.equal(r.head.content_type,'text/event-stream');assert.match(r.body,/"content":"hello"/);assert.match(r.body,/"total_tokens":6/);assert.match(r.body,/data: \[DONE\]/);}finally{f.close();}

@@ -406,10 +406,26 @@ async fn application_backend(
         ),
         Operation::Remove => {
             let dir = model_hub_mount_dir(&instance.id);
+            let purge = if instance.delete_weights {
+                // The deployment volume may also hold application data. Mount only that
+                // volume and delete the standardized transfer directory, never the NFS mount.
+                format!(
+                    "volumes=$(docker volume ls -q --filter 'name=^{name}-data$') || exit 1\n\
+                     if printf '%s\\n' \"$volumes\" | grep -Fxq '{name}-data'; then\n\
+                       docker run --rm --pull=never --network none --read-only --user 0:0 \
+                         --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges \
+                         --mount 'type=volume,src={name}-data,dst=/data,volume-nocopy' \
+                         --entrypoint /bin/sh '{}' -c 'rm -rf -- /data/weight-transfers' >/dev/null \
+                         || {{ echo weight_cleanup_failed; exit 1; }}\nfi\n",
+                    instance.image,
+                )
+            } else {
+                String::new()
+            };
             format!(
                 "if test -n \"$current\"; then docker rm -f \"$current\" >/dev/null || exit 1; fi; \
                  if mountpoint -q '{dir}'; then umount '{dir}' 2>/dev/null || sudo -n umount '{dir}' || exit 1; fi; \
-                 rmdir '{dir}' 2>/dev/null || true; echo absent"
+                 rmdir '{dir}' 2>/dev/null || true;\n{purge}echo absent"
             )
         }
         Operation::Ensure => {
@@ -460,6 +476,8 @@ async fn application_backend(
             &format!("{state_check}{operation}"),
             Duration::from_secs(if instance.operation == Operation::Ensure {
                 150
+            } else if instance.delete_weights {
+                120
             } else {
                 15
             }),
@@ -469,6 +487,10 @@ async fn application_backend(
         (true, Some("running")) => Ok(Json(RuntimeState::Running)),
         (true, Some("stopped")) => Ok(Json(RuntimeState::Stopped)),
         (true, Some("absent")) => Ok(Json(RuntimeState::Absent)),
+        (false, Some("weight_cleanup_failed")) => Err(ModelinferError::new(
+            codes::SSH_COMMAND_FAILED,
+            "backend_weight_cleanup_failed",
+        )),
         (false, Some("image_pull_failed")) => Err(ModelinferError::new(
             codes::SSH_COMMAND_FAILED,
             "backend_image_pull_failed",

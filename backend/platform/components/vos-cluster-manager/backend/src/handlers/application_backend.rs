@@ -19,7 +19,7 @@ use crate::{
 use wire::{Instance, Operation, PROJECT, RuntimeState};
 
 fn validate(instance: &Instance) -> Result<(), VcmError> {
-    if APP_ID != "com.ictrek.v-scheduler" || !instance.valid() {
+    if APP_ID != "com.ictrek.v-scheduler" || !instance.valid() || instance.delete_weights {
         return Err(VcmError::new(
             codes::PARAM_INVALID,
             "invalid_application_backend",
