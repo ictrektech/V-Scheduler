@@ -22,7 +22,7 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 主节点和分节点采用同一个 Model Hub 目录结构。Model Hub 容器以 `/data` 为根目录，Scheduler 为应用后端挂载时以 `/modelhub-shared` 为根目录。部署端可自行选择宿主机目录或 Docker 卷。使用相对于根目录的路径接入。
 
-The primary and target nodes share a storage layout. The root is `/data` inside Model Hub and `/modelhub-shared` in a Scheduler-managed app backend. Host directories and Docker volumes can differ by node. Use paths relative to the appropriate root.
+The primary and target nodes share a storage layout. The root is `/data` inside Model Hub and `/modelhub-shared` in a Scheduler-managed app backend. Host directories and Docker volumes can differ by node. Use paths relative to the appropriate root. [宿主机目录、NFS 挂载点和 Docker 卷 / Host directories, NFS mount points and Docker volumes](docs/model-weight-transfer.md#宿主机挂载--host-mounts)
 
 | 来源 / Source | 模型 ID / Model ID | 相对路径 / Relative path |
 | --- | --- | --- |

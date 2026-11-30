@@ -24,6 +24,34 @@ Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no 
 
 Administrators can use `POST /managed-nodes/model-hub-check` or `POST /managed-nodes/{id}/model-hub-check` with the JSON draft for create or update. The check leaves node settings intact. `data.target_model_hub_available` is true for a reusable backend and false when none is detected. Explicitly saving local reuse rechecks availability and returns `409 NODE_MODEL_HUB_REQUIRED` before changing settings if no usable backend exists. SSH or Docker failures return their corresponding errors. Before preparing weights, still query the deployment’s `/model-hub` endpoint.
 
+## 宿主机挂载 / Host mounts
+
+下表适用于托管 SSH 节点。`<hub-root>` 是 VOS 安装配置「模型共享目录」的实际宿主机路径，对应 `MODEL_HUB_SHARED_MODELS_PATH`，默认 `/data/vos_workspace/model_hub`。`<owner>` 是分节点后端组的拥有者标识，`<deployment-id>` 是应用后端部署 ID。
+
+This table covers managed SSH nodes. `<hub-root>` is the actual host path set by **Shared Models Directory** (`MODEL_HUB_SHARED_MODELS_PATH`) in the VOS installation. Its default is `/data/vos_workspace/model_hub`. `<owner>` identifies the owner of the remote backend group, and `<deployment-id>` is the application backend deployment ID.
+
+| 场景 / Scenario | 宿主机上的来源 / Host-side source | 容器挂载 / Container mount |
+| --- | --- | --- |
+| 主节点 VOS Model Hub / Primary VOS Model Hub | 主节点的 `<hub-root>`，可在安装时选择 NAS 公共目录 / Primary host’s `<hub-root>`, which can be a NAS public directory selected at install time | Docker bind mount → `/data`（读写 / read-write） |
+| 注入独立分节点后端 / Standalone remote backend | 目标 Docker 创建 `v-scheduler-ollama-node-<owner>-data` 命名卷，目标机无需 VOS / Named volume created by Docker on the target, which can run without VOS | Model Hub 和 Ollama 共用卷 → `/data`（读写 / read-write），Ollama 使用 `/data/ollama/models` |
+| 复用目标节点 Model Hub (`local`) / Reuse target Model Hub | 目标机上面的独立后端卷，或目标机自身 VOS 实例的 `<hub-root>` / Target Docker volume above, or the target VOS instance’s own `<hub-root>` | 仅挂载 `export` 和 `ollama/models` → `/modelhub-shared/export` 和 `/modelhub-shared/ollama/models`（只读 / read-only）。命名卷用 Docker `volume-subpath`，宿主机目录用 bind mount。 |
+| 主节点只读 NFS (`nfs`) / Primary read-only NFS | VOS 解析出的 `<nfs-server>:<hub-root>` → **目标宿主机** `/var/lib/v-scheduler/model-hub/<deployment-id>` / Resolved NFS source → mount point on the **target host** | Docker 将目标宿主机的 NFS 挂载点 bind 到 `/modelhub-shared`（只读 / read-only）。独立分节点后端组走相同的挂载方式，目录末段使用 `<owner>`。 / Standalone remote backends use `<owner>` for the final path segment. |
+| 应用后端 SSH 复制 (`ssh`) / SSH copy to an application backend | 目标 Docker 卷 `vs-backend-<deployment-id>-data` / Private Docker volume on the target | `/data`（读写 / read-write），复制权重落在 `/data/weight-transfers/<transfer_id>/<file_id>/<basename>`。此方式无需共享挂载。 / Copied weights are stored under this path without a shared mount. |
+
+V-Scheduler 通过托管 SSH 在目标机执行 NFS 挂载，确认实际来源和 `ro` 后再让 Docker 挂入容器。权重路径保留 `export/hf`、`export/ms` 和 `ollama/models` 的分类。向独立分节点 **Model Hub** 发起的 SSH 复制和目标直下载会入库到它的 `/data`，应用后端的复制回退则写入上表所列的应用私有卷。使用共享挂载的应用仍可使用自己的 `/data`。删除应用部署默认保留私有卷里的权重，显式清理仅删除该卷中的 `/data/weight-transfers`。
+
+V-Scheduler mounts NFS over managed SSH on the target and verifies the source and `ro` flag before bind-mounting it into Docker. The `export/hf`, `export/ms` and `ollama/models` layout is preserved. SSH copies and direct downloads requested by the standalone node **Model Hub** publish into its own `/data`. Application copy fallback writes to the application's private volume above. An application using a shared mount can still use its own `/data`. Removing an application deployment retains its private weights by default. Explicit cleanup deletes only `/data/weight-transfers` in that volume.
+
+在运行容器的宿主机上执行以下只读命令，替换示例参数。`docker inspect` 显示挂载来源、容器路径和读写状态。命名卷的实际宿主机路径以 `docker volume inspect` 为准。NFS 用 `findmnt` 确认源和 `ro`，应用可用 `GET /backend-deployments/{id}/model-hub` 确认实际 `weight_transport`。
+
+Run these read-only commands on the host running the container, substituting the example arguments. Docker reports the mount source, container path and read/write status. Inspect a named volume for its actual host path, and use `findmnt` to confirm the NFS source and `ro` flag. An application can verify the effective `weight_transport` with `GET /backend-deployments/{id}/model-hub`.
+
+```sh
+docker inspect --format '{{range .Mounts}}{{printf "%s %s %s -> %s (rw=%t)\n" .Type .Name .Source .Destination .RW}}{{end}}' '<container>'
+docker volume inspect --format '{{.Mountpoint}}' '<volume>'
+findmnt --mountpoint '/var/lib/v-scheduler/model-hub/<deployment-id>' --output SOURCE,TARGET,FSTYPE,OPTIONS
+```
+
 ## 入口与认证 / Entry point and identity
 
 在 V-Scheduler 打开「API 文档 → 跨节点模型权重传输」。该标签提供接口索引、请求和响应字段，并可下载本规范。
