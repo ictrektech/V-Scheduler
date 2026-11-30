@@ -361,16 +361,25 @@ if [[ "${SCHEDULER_CARGO_OFFLINE:-0}" == 1 ]]; then
 fi
 if [[ -n "$application_base" ]]; then
   [[ "$(docker image inspect --format '{{.Architecture}}' "$application_base")" == "$arch" ]]     || die 'pull the published base image for the selected architecture'
+  base_layers="$(docker image inspect --format '{{len .RootFS.Layers}}' "$application_base")"
   target=scheduler-application
+  added_layers=5
   if [[ "$with_modelinfer" == true ]]; then
     target=scheduler-with-modelinfer
+    added_layers=9
   elif [[ "$with_node_manager" == true ]]; then
     target=scheduler-with-node-manager
+    added_layers=7
   fi
+  (( base_layers + added_layers <= 120 )) || die 'incremental build would exceed 120 filesystem layers; rebuild without --application-only'
   build_args+=(--target "$target" --build-arg "SCHEDULER_APPLICATION_BASE=$application_base")
 fi
 log "Rust builder: ${SCHEDULER_RUST_BUILD_IMAGE:-rust:1.97-bookworm} (offline=${SCHEDULER_CARGO_OFFLINE:-0})"
 docker buildx build "${build_args[@]}" --platform "linux/${arch}" --load --provenance=false --sbom=false -f "$BUILD_DIR/context/docker/Dockerfile" -t "$IMAGE" "$BUILD_DIR/context"
+# Keep headroom below the classic Docker image store limit for the writable layer.
+layers="$(docker image inspect --format '{{len .RootFS.Layers}}' "$IMAGE")"
+(( layers <= 120 )) || die "image has ${layers} filesystem layers; rebuild without --application-only"
+log "Verified image filesystem layers: $layers"
 # Verify runtime linkage and bundled UI before any registry publication.
 docker run --rm --network none "$IMAGE" --help > "$BUILD_DIR/runtime-help.txt"
 docker run --rm --network none --entrypoint /bin/sh "$IMAGE" -ec '
