@@ -75,7 +75,7 @@ Container references prevent model deletion. Removing a reference does not stop 
 
 Other apps can mount the installer-selected shared directory read-only at `/modelhub`, then read `/modelhub/export/hf/<org>/<repo>/current/...` or `/modelhub/export/ms/...`. For Ollama, mount `ollama/models` at its configured model directory. External downloaders use snapshots and incomplete markers, then publish current only after completion. Automatic scans run every60seconds; `POST /api/v1/models/sync` scans immediately.
 
-The global **About / 关于** button shows the VOS App version, installation profile and each configured image name/tag (without a registry URL), including the controller, node backend and Ollama container with three role processes. Values come from the actual packaged profile, including distinct L4T/Thor Ollama tags; absent metadata is shown as unknown.
+The global **About / 关于** button shows the VOS App version, installation profile and each configured image name/tag (without a registry URL), including the controller, node backend and Ollama container with three role processes. Values come from the actual packaged profile, including distinct L4T/Thor Ollama tags; absent metadata is shown as unknown. `GET /api/v1/version` lists physical containers in `images`; clients looking up a logical Ollama role should read `images[].components`.
 
 Full operation reference: `http://v-scheduler:6005/openapi.json`, host `http://<vos-host>:36005/openapi.json`, and the application API tab.
 

@@ -1,6 +1,7 @@
 export const messages:Record<string,[string,string]>={
- "Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移请求、响应或认证。":["Model Hub keeps v-scheduler:6005, the legacy aliases, the configured host port, and the existing VOS paths. New clients can use v-scheduler-node-backend:6005. Existing applications keep their request, response and authentication contracts.", "Model Hub 繼續支援 v-scheduler:6005、舊別名、原宿主連接埠及 VOS 路徑。新應用可使用 v-scheduler-node-backend:6005。既有應用可沿用請求、回應與驗證契約。"],
+ "Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移调用地址、请求或认证。":["Model Hub keeps v-scheduler:6005, the legacy aliases, the configured host port, and the existing VOS paths. New clients can use v-scheduler-node-backend:6005. Existing applications keep their addresses, requests and authentication.", "Model Hub 繼續支援 v-scheduler:6005、舊別名、原宿主連接埠及 VOS 路徑。新應用可使用 v-scheduler-node-backend:6005。既有應用可沿用呼叫位址、請求與驗證契約。"],
  "节点后端":["Node backend","節點後端"],
+ "版本 API 的 images 按实际容器返回。读取 Ollama 角色请使用 images[].components。":["The version API lists actual containers in images. Use images[].components to read the Ollama roles.","版本 API 的 images 按實際容器回傳。請使用 images[].components 讀取 Ollama 角色。"],
  "目标节点":["Target node", "目標節點"],
  "方式":["Method", "方式"],
  "来源":["Source", "來源"],
