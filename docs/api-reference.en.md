@@ -2,7 +2,7 @@
 
 Follow the [application-owned integration workflow](application-backend-deployment.md#应用内接入流程--application-owned-integration) to select nodes, deploy backends, verify weights, register models and execute on the selected node from your application.
 
-Use the [Remote Ollama integration](remote-ollama.md#management-api) for grouped Ollama deployment, target downloads, NFS and SSH transfers, model lifecycle and node-specific inference. In the app, open **API Documentation → Scheduling Management API → Remote Ollama** for the request fields and response schemas.
+Use the [Remote Ollama integration](remote-ollama.md) for grouped Ollama deployment, target downloads, NFS and SSH transfers, model lifecycle and node-specific inference. In the app, open **API Documentation → Scheduling Management API → Remote Ollama** for the request fields and response schemas.
 
 VOS administrators can open Weight management → Model integration status to see weight progress, service status, and where requests go. Built-in Ollama shows the local VOS host. External services show the host the gateway connects to. If the upstream uses a proxy, the physical node behind it cannot be verified. Remote weights are marked as managed by the upstream. Select a model in Models & providers, click Test, and send a Playground request. Return to the status page for the selected upstream, result, and time. Playground identifies connection, authentication, model loading, or timeout failures and reports reachability. The latest result per model and upstream survives reload for the same signed-in identity in this browser. Clearing site data or disabling local storage can prevent recovery after reload.
 
