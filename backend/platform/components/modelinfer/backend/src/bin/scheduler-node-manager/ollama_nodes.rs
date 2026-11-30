@@ -436,6 +436,52 @@ rmdir '{dir}' 2>/dev/null || true
     )
 }
 
+pub(super) struct DeploymentProgress {
+    phase: &'static str,
+    images_ready: usize,
+    delivery: Option<image_delivery::DeliveryProgress>,
+}
+
+struct ProgressEntry<'a> {
+    manager: &'a Manager,
+    id: &'a str,
+}
+
+impl ProgressEntry<'_> {
+    fn update(&self, phase: &'static str, images_ready: usize, delivery: Option<image_delivery::DeliveryProgress>) {
+        self.manager.ollama_progress.lock().unwrap().insert(
+            self.id.to_owned(), DeploymentProgress { phase, images_ready, delivery },
+        );
+    }
+}
+
+impl Drop for ProgressEntry<'_> {
+    fn drop(&mut self) {
+        self.manager.ollama_progress.lock().unwrap().remove(self.id);
+    }
+}
+
+pub(super) async fn progress(State(app): App) -> Json<Value> {
+    use image_delivery::DeliveryProgress::*;
+    use std::sync::atomic::Ordering;
+    let progress = app.ollama_progress.lock().unwrap().iter().map(|(id, row)| {
+        let (step, bytes, total) = match &row.delivery {
+            Some(Pulling) => (Some("pulling"), None, None),
+            Some(Staging(path)) => (Some("staging"), std::fs::metadata(path).ok().map(|meta| meta.len()), None),
+            Some(Sending { bytes, total }) => {
+                let bytes = bytes.load(Ordering::Relaxed);
+                (Some(if bytes >= *total { "importing" } else { "sending" }), Some(bytes), Some(*total))
+            }
+            None => (None, None, None),
+        };
+        (id.clone(), json!({
+            "phase":row.phase, "images_ready":row.images_ready, "images_total":2,
+            "image_step":step, "bytes_processed":bytes, "bytes_total":total,
+        }))
+    }).collect::<serde_json::Map<String, Value>>();
+    Json(Value::Object(progress))
+}
+
 pub async fn lifecycle(
     State(app): App,
     Path(id): Path<String>,
@@ -460,8 +506,26 @@ pub async fn lifecycle(
     if matches!(&target.auth, modelinfer::ssh::SshAuth::Local) {
         return Err(failed("ollama_node_target_is_local"));
     }
-    let _serial = app.ollama_lifecycle.lock().await;
-    let key = (id, command.bundle.owner.clone());
+    // Serialize lifecycle operations on a target only. A large image transfer
+    // must not block the other targets or their health checks.
+    let lifecycle = {
+        let mut locks = app.ollama_lifecycle.lock().await;
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(&id).and_then(std::sync::Weak::upgrade) {
+            lock
+        } else {
+            let lock = Arc::new(tokio::sync::Mutex::new(()));
+            locks.insert(id.clone(), Arc::downgrade(&lock));
+            lock
+        }
+    };
+    let _serial = lifecycle.lock().await;
+    let progress = matches!(command.action, Action::Deploy)
+        .then(|| ProgressEntry { manager: &app, id: &id });
+    if let Some(progress) = &progress {
+        progress.update("checking", 0, None);
+    }
+    let key = (id.clone(), command.bundle.owner.clone());
     if matches!(command.action, Action::Remove) {
         app.ollama_destinations.lock().await.remove(&key);
         let placement = command.placement.unwrap_or(Placement::Managed);
@@ -526,14 +590,26 @@ pub async fn lifecycle(
     if command.placement == Some(Placement::Existing) {
         return Err(failed("ollama_node_existing_unavailable"));
     }
-    for image in [
-        &command.bundle.images.scheduler,
-        &command.bundle.images.ollama,
-    ] {
+    for (index, (phase, image)) in [
+        ("scheduler_image", &command.bundle.images.scheduler),
+        ("ollama_image", &command.bundle.images.ollama),
+    ].into_iter().enumerate() {
+        if let Some(progress) = &progress {
+            progress.update("waiting_image", index, None);
+        }
+        let _slot = app.image_slots.acquire().await.map_err(|_| failed("backend_image_pull_failed"))?;
+        if let Some(progress) = &progress {
+            progress.update(phase, index, None);
+        }
         let repository = application_backend::image_repository(image)
             .ok_or_else(|| failed("invalid_backend_image"))?;
-        image_delivery::prepare(&app.ssh, &target, image, repository, &node.arch).await?;
+        image_delivery::prepare(&app.ssh, &target, image, repository, &node.arch, |delivery| {
+            if let Some(progress) = &progress {
+                progress.update(phase, index, Some(delivery));
+            }
+        }).await?;
     }
+    if let Some(progress) = &progress { progress.update("starting", 2, None); }
     let mount = if node.app_model_hub_nfs {
         mount_model_hub(&target, &command.bundle.owner).await
     } else {
@@ -557,6 +633,7 @@ pub async fn lifecycle(
             },
         ));
     }
+    if let Some(progress) = &progress { progress.update("verifying", 2, None); }
     let (placement, endpoints) = inspect(&app, &target, &command)
         .await?
         .ok_or_else(|| failed("ollama_node_incomplete"))?;

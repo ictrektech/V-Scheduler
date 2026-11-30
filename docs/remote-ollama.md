@@ -2,7 +2,7 @@
 
 ## 部署和调用
 
-1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记有 Docker 的节点，并指定硬件 Profile。在「节点管理 → 分节点后端」选择节点，点击「部署独立后端」或「接入已有实例」。独立部署创建权重管理和 Ollama 两个容器，使用专用 Docker 卷和端口，目标只需 SSH 和 Docker。接入已有实例使用该实例的 Model Hub 和 Ollama。每个节点默认折叠，展开后可查看和操作权重及运行状态。
+1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记有 Docker 的节点，并指定硬件 Profile。在「节点管理 → 分节点后端」选择节点，点击「部署分节点后端」。独立部署创建权重管理和 Ollama 两个容器，使用专用 Docker 卷和端口，目标只需 SSH 和 Docker。同一部署已经运行时直接使用其节点后端。目标上的 VOS V-Scheduler 继续独立运行，界面仍可查看和撤销旧版接入记录。节点标签横向排列。点击可展开节点详情，再点一次收起。展开后查看部署阶段、权重任务与实际运行状态。
 2. 在分节点的「准备模型权重」选择来源 `ollama`、`hf` 或 `ms`。目标节点直接下载支持 Ollama 模型名或 HF/MS 的 `org/repo`。只读 NFS 从已挂载的主 Model Hub 读取，SSH 从主节点的 Model Hub 复制并验证 SHA-256。NFS 共享未就绪时可选择 SSH 或在目标节点下载。已有 VOS 实例使用其自己的 Model Hub。
 3. 等待任务完成。对 Ollama 权重选择对话、向量或重排并启动模型。HF/MS 文件可由目标节点上的兼容推理服务使用。Ollama 启动需要已导入的 Ollama 模型名。按模型实际能力选择服务。
 4. 在「模型与上游」按目标节点名称找到模型。复制「调用方式」的地址与完整模型 ID。使用管理员签发的模型访问 Key 或有权限的 VOS 用户令牌。在需要调度策略时为该上游设置资源预算和绑定，管理员也可以明确对单个模型直接放行。
@@ -14,7 +14,7 @@
 
 ## Deploy and invoke
 
-1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Under **Remote Node Backends**, select **Deploy standalone backend** or **Attach existing instance**. Standalone deployment creates the Model Hub and Ollama containers with dedicated ports and a Docker volume. The target needs SSH and Docker. Attaching uses that instance’s Model Hub and Ollama. Expand a node to manage its weights and runtime.
+1. Register a Docker-capable target with a fixed hardware Profile under **Node Management → Nodes and permissions → SSH compute nodes**. Under **Remote Node Backends**, select **Deploy node backend**. Standalone deployment creates the Model Hub and Ollama containers with dedicated ports and a Docker volume. The target needs SSH and Docker. The same deployment is reused if it is already running. A VOS V-Scheduler installed on the target runs independently. The interface can still show and remove legacy attachments. Select a node tab to expand its deployment, weights and runtime details. Select it again to collapse.
 2. Select `ollama`, `hf` or `ms` in **Prepare model weights**. Use an Ollama model name or a Hugging Face or ModelScope `org/repo`. Direct downloads run on the target node. Read-only NFS reads verified files from the primary Model Hub share. SSH copies selected files from the primary hub and verifies SHA-256. If the share is unavailable, choose SSH or direct download. An attached VOS instance uses its existing Model Hub.
 3. After preparation, start a compatible Ollama model on chat, embedding or rerank. HF/MS files are available to compatible runtimes on the target. Ollama expects an imported Ollama model name.
 4. Under **Models & upstreams**, find the target by name and open its invocation examples. Use the qualified model ID and a scoped model access key or an authorized VOS user token. Configure a resource budget and binding when required. An administrator may explicitly allow direct routing for a model.
@@ -66,6 +66,10 @@ Use the VOS same-origin base `/api/com.ictrek.v-scheduler/scheduler/api/v1` or `
 Deployments report `pending`, `ready`, `failed`, `removing`, `removed` or `remove_failed`. The list hides removed deployments. The new worker uses `placement=managed`. Attached instances use `placement=existing`. `placement=null` means placement is still unresolved. Check `last_error` when a deployment fails or a previously ready node becomes unreachable.
 
 部署记录包含 `pending`、`ready`、`failed`、`removing`、`removed`、`remove_failed`。列表隐藏已撤销记录。新部署为 `placement=managed`，已有实例为 `existing`，尚未确定为 `null`。部署失败或节点失联时查看 `last_error`。
+
+部署中使用 `GET /ollama-nodes` 或 `GET /ollama-nodes/{id}` 读取可选的 `deployment_progress`。从 `queued`（等待）到 `checking`（检查目标），随后 `waiting_image`（等待准备槽）、`scheduler_image`（节点后端镜像）、`ollama_image`（Ollama 镜像）、`starting`（启动）、`verifying`（核验）。`images_ready` 与 `images_total` 分别表示已就绪镜像数量及总数（2）。`image_step` 可能是 `pulling`（目标拉取）、`staging`（主节点准备镜像包）、`sending`（送入 SSH）、`importing`（等待目标导入），不适用时为 null。`bytes_processed` 是已经写入归档或送入 SSH 的字节数，`bytes_total` 是镜像包大小。无法观测时返回 null，且发送完成仍需等待目标确认导入。
+
+While pending, `GET /ollama-nodes` and `GET /ollama-nodes/{id}` include optional `deployment_progress`. Phases are `queued`, `checking`, `waiting_image`, `scheduler_image`, `ollama_image`, `starting`, and `verifying`. `images_ready` is the number of completed images out of `images_total` (2). The current `image_step` is null, `pulling` on the target, `staging` the archive on the primary, `sending` it over SSH, or `importing` on the target. `bytes_processed` counts archive bytes written or bytes sent into SSH. `bytes_total` is the completed archive size. Unknown byte fields are null. Target import must still complete after SSH sending.
 
 Download phases follow Model Hub `PENDING`, `DOWNLOADING`, `VERIFYING`, `READY`, `FAILED` and `error_msg`. Cross-node transfers report `queued`, `running`, `succeeded` or `failed`, with bytes and a failure code. NFS can leave `bytes_total` null. Retry the same source, model and method after an SSH interruption to resume confirmed offsets. Prepare a shared snapshot again after the primary updates it. The API runs one transfer at a time per node.
 

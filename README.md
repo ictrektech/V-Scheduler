@@ -1,6 +1,6 @@
 # V-Scheduler · 资源调度
 
-在「节点管理 → 分节点 Ollama」统一部署或接入目标节点的三种 Ollama 服务，从目标下载、只读共享或 SSH 复制准备权重。三种方式共用任务列表，失败后在原任务上点击「续传权重」。节点模型通过主网关调用。
+在「节点管理 → 分节点后端」一步部署并接入目标节点的三个独立 Ollama 角色，从目标下载、只读共享或 SSH 复制准备权重。三种方式共用任务列表，失败后在原任务上点击「续传权重」。节点模型通过主网关调用。
 
 Use **Node Management → Remote Ollama** to deploy or attach chat, embedding and rerank together, prepare model weights and call the chosen node through the primary gateway. [分节点开发与接入 / Remote Ollama integration](docs/remote-ollama.md)
 
@@ -132,6 +132,8 @@ v0.0.30 将 Router 与模型仓库合入 Scheduler 的同一 Rust 进程，安�
 试聊在等待响应、模型思考和接收正文时显示当前阶段与耗时；请求期间发送按钮变为「停止」，可取消本次调用并保留已收到的正文；停止后由后端核验计算退出再释放资源。思考流与正文分别识别，只有正文作为回答。HTTP 成功后的流错误和没有正文的结束会明确报错，避免空白或一直显示省略号。
 
 自带 Ollama 的完整 SSE `[DONE]` 事件作为同步计算结束证据；客户端在该事件后关闭连接，不再因尚未读取传输 EOF 而留下停止未知的许可。此规则只用于固定来源的自带 Ollama；中途断连、残缺事件及其他后端仍保留原停止确认要求。
+
+「节点管理 → 分节点后端」用「部署分节点后端」一步启动并接入独立后端。目标只需 SSH 和 Docker，使用专用端口及权重卷。同一部署已运行时直接复用，目标上的 VOS 主服务独立运行。点击节点标签展开后可看到镜像准备、传输、启动和模型权重任务的状态。部署接口的 GET 回执包含进行中的 `deployment_progress`。部署和旧版接入兼容见[分节点后端接入说明](docs/remote-ollama.md)。
 
 ## Host alias、内部端口与宿主机端口
 

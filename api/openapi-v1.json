@@ -18667,6 +18667,31 @@
               "remove_failed"
             ]
           },
+          "deployment_progress": {
+            "type": "object",
+            "description": "Present on GET while deployment is pending. Byte counters describe only the current archive and reset for the next image. / GET 查询部署中记录时返回。字节数仅表示当前镜像包，下一镜像重新计数。",
+            "required": ["phase", "images_ready", "images_total", "image_step", "bytes_processed", "bytes_total"],
+            "properties": {
+              "phase": {
+                "enum": ["queued", "checking", "waiting_image", "scheduler_image", "ollama_image", "starting", "verifying"],
+                "description": "Waiting, checking the target, waiting for an image slot, preparing one of the two images, starting containers, or verifying them. / 等待、检查目标、等待镜像准备槽、准备两种镜像之一、启动容器、核验容器。"
+              },
+              "images_ready": { "type": "integer", "minimum": 0, "maximum": 2 },
+              "images_total": { "const": 2 },
+              "image_step": {
+                "enum": [null, "pulling", "staging", "sending", "importing"],
+                "description": "No active image stage, target pull, primary archive creation, feeding the archive into SSH, or awaiting target import. / 无镜像阶段、目标拉取、主节点准备归档、送入 SSH、等待目标导入。"
+              },
+              "bytes_processed": {
+                "type": ["integer", "null"], "minimum": 0,
+                "description": "Bytes written to the staged archive or read into the SSH stream. Null means unavailable. / 已写入归档或已送入 SSH 的字节数，无法观测时为 null。"
+              },
+              "bytes_total": {
+                "type": ["integer", "null"], "minimum": 0,
+                "description": "Size of the complete archive, in bytes. Null until available. / 已完成归档的字节总数，未知时为 null。"
+              }
+            }
+          },
           "placement": {
             "enum": [
               null,

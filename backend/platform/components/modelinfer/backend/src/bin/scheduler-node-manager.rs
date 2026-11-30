@@ -50,7 +50,8 @@ struct Manager {
     connection_errors: tokio::sync::Mutex<HashMap<String, &'static str>>,
     image_jobs: tokio::sync::Mutex<HashMap<String, ImageJob>>,
     image_slots: tokio::sync::Semaphore,
-    ollama_lifecycle: tokio::sync::Mutex<()>,
+    ollama_lifecycle: tokio::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+    ollama_progress: std::sync::Mutex<HashMap<String, ollama_nodes::DeploymentProgress>>,
     ollama_destinations: tokio::sync::Mutex<HashMap<(String,String),HashMap<String,std::net::SocketAddrV4>>>,
     ollama_connections: Arc<tokio::sync::Semaphore>,
 }
@@ -80,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         image_jobs: tokio::sync::Mutex::new(HashMap::new()),
         image_slots: tokio::sync::Semaphore::new(2),
         ollama_lifecycle: Default::default(),
+        ollama_progress: Default::default(),
         ollama_destinations: Default::default(),
         ollama_connections: Arc::new(tokio::sync::Semaphore::new(48)),
     });
@@ -92,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/nodes/{id}/runtime", post(runtime))
         .route("/nodes/{id}/application-backend", post(application_backend))
         .route("/nodes/{id}/application-backend/channel", post(application_backend_channel))
+        .route("/ollama-bundle-progress", get(ollama_nodes::progress))
         .route("/nodes/{id}/ollama-bundle", post(ollama_nodes::lifecycle))
         .route("/nodes/{id}/ollama-bundle/{owner}/{role}/{*path}", axum::routing::any(ollama_nodes::proxy))
         .with_state(manager);
@@ -389,7 +392,7 @@ async fn application_backend(
                     let repository = application_backend::image_repository(&image).ok_or_else(|| {
                         ModelinferError::new(codes::PARAM_INVALID, "invalid_backend_target")
                     })?;
-                    image_delivery::prepare(&owner.ssh, &target, &image, repository, &arch).await
+                    image_delivery::prepare(&owner.ssh, &target, &image, repository, &arch, |_| {}).await
                 });
                 jobs.insert(instance.id.clone(), ImageJob { started: Instant::now(), task: job });
                 return Ok(Json(RuntimeState::Pending));

@@ -7,6 +7,7 @@ type Group = {
   node_id: string; name: string; profile: string; state: string
   placement: 'managed' | 'existing' | null; nfs_available: boolean
   last_error: string | null; can_delete_weights: boolean
+  deployment_progress?: { phase: string; images_ready: number; images_total: number; image_step?: string; bytes_processed?: number; bytes_total?: number }
   roles: { role: string; port: number | null; model_prefix: string; endpoint: string }[]
 }
 type Model = { model_id: string; source: 'hf' | 'ms' | 'ollama'; status: string; weight_transport?: 'ssh' | 'nfs' }
@@ -53,6 +54,12 @@ const profiles=['amd-cpu','amd-cuda','arm-cpu','arm-cuda','jetson-orin','jetson-
 const roleNames:Record<string,string>={qa:'对话',embedding:'向量',rerank:'重排序'}
 const stateText:Record<string,string>={pending:'准备中',ready:'就绪',failed:'失败',removing:'撤销中',remove_failed:'撤销失败',queued:'排队中',running:'运行中',succeeded:'已完成',PENDING:'排队中',DOWNLOADING:'下载中',VERIFYING:'校验中',READY:'已完成',FAILED:'失败'}
 const label=(value?:string)=>props.t(stateText[value||'']||value||'')
+const deployPhase:Record<string,string>={queued:'等待部署',checking:'检查目标节点',waiting_image:'等待镜像准备',scheduler_image:'准备节点后端镜像',ollama_image:'准备 Ollama 镜像',starting:'启动分节点容器',verifying:'核验容器状态'}
+const imageStep:Record<string,string>={pulling:'目标节点拉取镜像',staging:'主节点准备镜像包',sending:'经 SSH 发送镜像包',importing:'等待目标节点导入镜像'}
+const jobMethod:Record<string,string>={download:'目标节点下载',ssh:'SSH 传输',nfs:'NFS 权重校验'}
+const activeJob=(job:Job)=>!['succeeded','failed','READY','FAILED','CANCELLED'].includes(job.phase||job.state||'')
+const deploymentLabel=(item:Group)=>props.t(deployPhase[item.deployment_progress?.phase||'']||'等待部署')
+const formatMiB=(size:number)=>Math.round(size/1048576)+' MiB'
 const errorText=(error:unknown)=>{
   if(isSessionError(error))return ''
   const code=(error as {code?:string} | null)?.code
@@ -178,30 +185,41 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
   </div>
   <form class="controls" @submit.prevent="deploy('managed')">
    <label>{{t('目标节点')}}<select v-model="target" required><option v-for="item in targets" :key="item.id" :value="item.id">{{item.name}} · {{item.profile}}</option></select></label>
-   <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)">{{t('部署独立后端')}}</button>
-   <button type="button" class="quiet" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)" @click="deploy('existing')">{{t('接入已有实例')}}</button>
+   <button type="submit" :disabled="!selectedTarget||busy||!canDeploy(currentTargetGroup)||currentTargetGroup?.placement==='existing'">{{t('部署分节点后端')}}</button>
   </form>
-  <p class="notes">{{t('独立部署只需目标节点具备 Docker，会使用独立端口和权重卷。接入已有实例会使用该实例的权重。')}}</p>
+  <p class="notes">{{t('在目标节点运行独立后端，使用专用端口和权重卷。已部署的同一后端可直接继续使用。')}}</p>
   <p v-if="message" role="status">{{message}}</p>
   <p v-if="failure" class="failure" role="alert">{{failure}}</p>
-  <div v-if="groups.length" class="node-list">
-   <article v-for="item in groups" :key="item.node_id" class="node-card">
-    <button class="node-toggle" type="button" :aria-expanded="chosen===item.node_id"
+  <div v-if="groups.length" class="remote-node-list">
+   <nav class="remote-node-tabs" :aria-label="t('分节点后端')">
+    <button v-for="item in groups" :key="item.node_id" class="remote-node-toggle" type="button" :aria-expanded="chosen===item.node_id"
       :aria-controls="'node-backend-'+item.node_id" :disabled="busy"
       @click="chosen=chosen===item.node_id?'':item.node_id">
-     <span class="node-name"><strong>{{item.name}}</strong><small>{{item.profile}}</small></span>
-     <span class="node-status">
-      <span>{{label(item.state)}}</span>
-      <small v-if="item.placement">{{t(item.placement==='existing'?'接入已有 V-Scheduler':'由本机部署')}}</small>
+     <span class="remote-node-name"><strong>{{item.name}}</strong><small>{{item.profile}}</small></span>
+     <span class="remote-node-status">
+      <span>{{item.state==='pending'?deploymentLabel(item):label(item.state)}}</span>
+      <small v-if="item.placement">{{t(item.placement==='existing'?'旧版接入 · 目标主服务':'由本机部署')}}</small>
      </span>
-     <span class="node-chevron" aria-hidden="true">›</span>
+     <span class="remote-node-chevron" aria-hidden="true">›</span>
     </button>
-    <div v-if="chosen===item.node_id && group" :id="'node-backend-'+item.node_id" class="node-details">
-     <div class="toolbar node-heading">
+   </nav>
+    <div v-if="group" :id="'node-backend-'+group.node_id" class="remote-node-details">
+     <div class="toolbar remote-node-heading">
       <p v-if="existing" class="notes">{{t('权重和下载任务来自该节点已有的 Model Hub。')}}</p>
-      <button v-if="canDeploy(group)" class="quiet" :disabled="busy" @click="deploy(group.placement||'managed',group.node_id)">{{t('重试部署')}}</button>
+      <button v-if="!existing&&canDeploy(group)" class="quiet" :disabled="busy" @click="deploy('managed',group.node_id)">{{t('重试部署')}}</button>
       <button class="quiet" :disabled="busy||['pending','removing'].includes(group.state)" @click="displayRemove">{{t('撤销部署')}}</button>
      </div>
+   <div v-if="group.state==='pending'" class="remote-node-progress" role="status">
+    <strong>{{deploymentLabel(group)}}</strong>
+    <span v-if="group.deployment_progress?.images_total">{{t('镜像已就绪')}} {{group.deployment_progress.images_ready}} / {{group.deployment_progress.images_total}}</span>
+    <span v-if="group.deployment_progress?.image_step">{{t(imageStep[group.deployment_progress.image_step])}}</span>
+    <span v-if="group.deployment_progress?.bytes_processed!=null">
+      {{formatMiB(group.deployment_progress.bytes_processed)}}<template v-if="group.deployment_progress.bytes_total"> / {{formatMiB(group.deployment_progress.bytes_total)}}</template>
+    </span>
+    <progress v-if="group.deployment_progress && !['queued','waiting_image'].includes(group.deployment_progress.phase)"
+      :aria-label="deploymentLabel(group)" :max="group.deployment_progress.bytes_total||1"
+      :value="group.deployment_progress.bytes_total?group.deployment_progress.bytes_processed:undefined"></progress>
+   </div>
    <p v-if="group.last_error" role="status">{{t(group.last_error)}}</p>
    <template v-if="ready">
     <h3>{{t('准备模型权重')}}</h3>
@@ -213,13 +231,13 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
     </form>
     <p v-if="!detailsLoaded && !failure" class="notes" role="status">{{t('正在读取节点后端信息…')}}</p>
     <p v-for="error in detailErrors" :key="error" class="notes" role="status">{{t(error)}}</p>
-    <details v-if="jobs.length" class="node-section">
+    <details v-if="jobs.length" :open="jobs.some(activeJob)" class="remote-node-section">
      <summary>{{t('权重准备任务')}} <small>{{jobs.length}}</small></summary>
      <table class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('进度')}}</th><th>{{t('操作')}}</th></tr></thead>
-     <tbody><tr v-for="job in jobs" :key="job.id||job.task_id"><td>{{job.model_id}}</td><td>{{label(job.phase||job.state)}}<small v-if="job.error||job.error_msg">{{t(job.error||job.error_msg||'')}}</small></td><td>{{progress(job)}}</td><td><button v-if="job.state==='failed'||job.phase==='FAILED'" class="quiet" :disabled="busy" @click="retryPreparation(job)">{{t('续传权重')}}</button></td></tr></tbody>
+     <tbody><tr v-for="job in jobs" :key="job.id||job.task_id"><td>{{job.model_id}}</td><td>{{label(job.phase||job.state)}}<small v-if="job.method||job.phase">{{t(jobMethod[job.method||'download']||job.method||'')}}</small><small v-if="job.error||job.error_msg">{{t(job.error||job.error_msg||'')}}</small></td><td><progress v-if="activeJob(job)" :aria-label="label(job.phase||job.state)" :value="progress(job)==='—'?undefined:parseFloat(progress(job))" max="100"></progress> {{progress(job)}}<small v-if="job.bytes_received!=null">{{formatMiB(job.bytes_received)}}<template v-if="job.bytes_total"> / {{formatMiB(job.bytes_total)}}</template></small></td><td><button v-if="job.state==='failed'||job.phase==='FAILED'" class="quiet" :disabled="busy" @click="retryPreparation(job)">{{t('续传权重')}}</button></td></tr></tbody>
      </table>
     </details>
-    <details v-if="detailsLoaded" class="node-section">
+    <details v-if="detailsLoaded" class="remote-node-section">
      <summary>{{t('节点权重')}} <small>{{weightModels.length}}</small></summary>
     <label>{{t('启动目标')}}<select v-model="role"><option v-for="item in group.roles" :key="item.role" :value="item.role">{{t(roleNames[item.role])}}</option></select></label>
     <table v-if="weightModels.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
@@ -231,7 +249,7 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
     </table>
     <p v-else-if="!detailErrors.includes('节点权重暂时无法读取。')" class="empty">{{t('该节点尚无模型权重。')}}</p>
     </details>
-    <details v-if="detailsLoaded" class="node-section">
+    <details v-if="detailsLoaded" class="remote-node-section">
      <summary>{{t('运行中的模型')}} <small>{{runtimes.reduce((count,row)=>count+(row.running_models?.length||0),0)}}</small></summary>
      <div class="toolbar"><button class="quiet" @click="emit('models')">{{t('查看模型与上游及访问 Key')}}</button></div>
     <article v-for="item in group.roles" :key="item.role" class="runtime">
@@ -247,7 +265,6 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
     </details>
    </template>
     </div>
-   </article>
   </div>
   <p v-else-if="loaded" class="empty">{{t('尚无分节点后端部署。')}}</p>
   <dialog ref="removal">
@@ -268,21 +285,23 @@ label {display:grid;gap:.35rem}
 .notes,.empty,small {color:#607188}
 small {display:block}
 .failure {color:#a0232a}
-.node-heading {margin-top:.5rem}
-.node-list {display:grid;gap:.65rem}
-.node-card {border:1px solid #d5dfec;border-radius:.6rem;overflow:hidden}
-.node-toggle {display:flex;align-items:center;gap:1rem;width:100%;padding:.8rem 1rem;border:0;border-radius:0;background:#f6f8fb;color:inherit;text-align:start}
-.node-toggle:hover,.node-toggle[aria-expanded="true"] {background:#eaf0f7}
-.node-name {flex:1;min-width:0;overflow-wrap:anywhere}
-.node-status {text-align:end}
-.node-chevron {font-size:1.35rem;line-height:1}
-.node-toggle[aria-expanded="true"] .node-chevron {transform:rotate(90deg)}
-.node-details {padding:0 1rem 1rem}
-.node-details .node-heading {justify-content:end}
-.node-details .notes {margin-inline-end:auto}
-.node-section {margin-top:.75rem;border-top:1px solid #d5dfec}
-.node-section summary {cursor:pointer;padding:.7rem 0;font-weight:600}
-.node-section summary small {display:inline;margin-inline-start:.4rem;font-weight:400}
+.remote-node-heading {margin-top:.5rem}
+.remote-node-list {display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem}
+.remote-node-tabs {display:flex;flex-wrap:wrap;gap:.65rem}
+.remote-node-progress {display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+progress {vertical-align:middle;max-width:100%;accent-color:#087f86}
+.remote-node-toggle {display:flex;align-items:center;gap:.7rem;max-width:100%;padding:.7rem .85rem;border:1px solid #d5dfec;border-radius:.6rem;background:#f6f8fb;color:inherit;text-align:start}
+.remote-node-toggle:hover,.remote-node-toggle[aria-expanded="true"] {background:#eaf0f7}
+.remote-node-name {flex:1;min-width:0;overflow-wrap:anywhere}
+.remote-node-status {text-align:end}
+.remote-node-chevron {font-size:1.35rem;line-height:1}
+.remote-node-toggle[aria-expanded="true"] .remote-node-chevron {transform:rotate(90deg)}
+.remote-node-details {min-width:0;padding:.45rem 1rem 1rem;border:1px solid #d5dfec;border-radius:.6rem}
+.remote-node-details .remote-node-heading {justify-content:end}
+.remote-node-details .notes {margin-inline-end:auto}
+.remote-node-section {overflow-x:auto;margin-top:.75rem;border-top:1px solid #d5dfec}
+.remote-node-section summary {cursor:pointer;padding:.7rem 0;font-weight:600}
+.remote-node-section summary small {display:inline;margin-inline-start:.4rem;font-weight:400}
 .runtime {display:grid;gap:.3rem;padding:.75rem;border:1px solid #d5dfec;border-radius:.5rem}
 .runtime li {margin:.25rem 0}
 .runtime li button {margin-inline-start:.75rem}

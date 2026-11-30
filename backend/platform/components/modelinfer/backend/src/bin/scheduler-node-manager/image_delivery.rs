@@ -1,7 +1,8 @@
 use std::{
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::Duration,
 };
 
@@ -75,12 +76,32 @@ fn configured_registry_auth(settings: &Value, repository: &str) -> Option<Vec<u8
     serde_json::to_vec(&json!({"auths":{(registry):{"auth":auth}}})).ok()
 }
 
+pub enum DeliveryProgress {
+    Pulling,
+    Staging(PathBuf),
+    Sending { bytes: Arc<AtomicU64>, total: u64 },
+}
+
+struct CountingReader {
+    file: std::fs::File,
+    bytes: Arc<AtomicU64>,
+}
+
+impl Read for CountingReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.file.read(buffer)?;
+        self.bytes.fetch_add(count as u64, Ordering::Relaxed);
+        Ok(count)
+    }
+}
+
 pub async fn prepare(
     ssh: &RealSshExec,
     target: &SshTarget,
     image: &str,
     repository: &str,
     hardware_arch: &str,
+    report: impl Fn(DeliveryProgress),
 ) -> Result<(), ModelinferError> {
     let arch = if let Some(arch) = target_arch(hardware_arch) {
         arch
@@ -95,6 +116,7 @@ pub async fn prepare(
     if ssh.run(target, &inspect).await?.success() {
         return Ok(());
     }
+    report(DeliveryProgress::Pulling);
     let hub = image_hub_directory();
     let credentials = read_json(&hub.join("settings.json"))
         .and_then(|doc| configured_registry_auth(&doc, repository))
@@ -139,6 +161,7 @@ pub async fn prepare(
         .tempdir_in(&hub)
         .map_err(|_| failure())?;
     let archive = staging.path().join("image.tar");
+    report(DeliveryProgress::Staging(archive.clone()));
     let mut copy = tokio::process::Command::new("skopeo");
     copy.args(["--override-os", "linux", "--override-arch", arch, "copy"]);
     let relay_auth = credentials
@@ -164,7 +187,11 @@ pub async fn prepare(
     if !downloaded {
         return Err(failure());
     }
-    let input = std::fs::File::open(&archive).map_err(|_| failure())?;
+    let file = std::fs::File::open(&archive).map_err(|_| failure())?;
+    let total = file.metadata().map_err(|_| failure())?.len();
+    let bytes = Arc::new(AtomicU64::new(0));
+    report(DeliveryProgress::Sending { bytes: bytes.clone(), total });
+    let input = CountingReader { file, bytes };
     let load = format!("docker image load >/dev/null && {inspect}");
     if ssh
         .run_with_docker_input(target, &load, input, RELAY_TIMEOUT)

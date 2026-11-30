@@ -117,6 +117,28 @@ async fn manage(app: &App, headers: &HeaderMap) -> Api<()> {
     require(&auth(app, headers).await?, "admin")
 }
 
+async fn deployment_progress() -> Value {
+    let response = client()
+        .get(format!("{}/ollama-bundle-progress", crate::managed_nodes::origin()))
+        .timeout(Duration::from_secs(2))
+        .send()
+        .await;
+    match response.and_then(reqwest::Response::error_for_status) {
+        Ok(response) => response.json().await.unwrap_or_default(),
+        Err(_) => Value::Null,
+    }
+}
+
+fn view_with_progress(node: &Node, progress: &Value) -> Value {
+    let mut view = node.view();
+    if node.state == "pending" {
+        view["deployment_progress"] = progress.get(&node.node_id).cloned().unwrap_or_else(|| {
+            json!({"phase":"queued","images_ready":0,"images_total":2,"image_step":null,"bytes_processed":null,"bytes_total":null})
+        });
+    }
+    view
+}
+
 pub(super) async fn list(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     manage(&app, &headers).await?;
     let nodes: Vec<Node> = sqlx::query_as(
@@ -125,9 +147,12 @@ pub(super) async fn list(State(app): State<App>, headers: HeaderMap) -> Api<Json
     .fetch_all(&app.db)
     .await
     .map_err(unavailable)?;
-    Ok(ok(
-        json!({"items":nodes.iter().map(Node::view).collect::<Vec<_>>()}),
-    ))
+    let progress = if nodes.iter().any(|node| node.state == "pending") {
+        deployment_progress().await
+    } else {
+        Value::Null
+    };
+    Ok(ok(json!({"items":nodes.iter().map(|node| view_with_progress(node, &progress)).collect::<Vec<_>>()})))
 }
 
 pub(super) async fn status(
@@ -136,7 +161,9 @@ pub(super) async fn status(
     headers: HeaderMap,
 ) -> Api<Json<Value>> {
     manage(&app, &headers).await?;
-    Ok(ok(get(&app.db, &id).await?.view()))
+    let node = get(&app.db, &id).await?;
+    let progress = if node.state == "pending" { deployment_progress().await } else { Value::Null };
+    Ok(ok(view_with_progress(&node, &progress)))
 }
 
 #[derive(Deserialize)]

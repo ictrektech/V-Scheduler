@@ -252,7 +252,8 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/application-backend-deployment.md" target="_blank" rel="noopener">{{t("通用后端接入与完整字段")}}</a></p>
   <h3 id="integration-remote-ollama" tabindex="-1">{{t('分节点后端')}}</h3>
   <p>{{t('在节点管理中一次部署节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量、重排三个进程，按需加载模型。controller 和 PGV 留在主节点。')}}</p>
-  <p>{{t('管理 API 使用 VOS 管理员 Bearer 令牌。PUT /ollama-nodes/{id}：mode=managed 部署独立后端，mode=existing 接入已有实例。提交后轮询 GET。')}}</p>
+  <p>{{t('管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id}?mode=managed 即可部署并接入独立后端，提交后轮询 GET。mode=existing 是兼容旧版接入的 API 参数。')}}</p>
+  <p>{{t('部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。')}}</p>
   <p>{{t('通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。')}}</p>
   <p>{{t('完整字段、状态与响应见调度管理 API 的分节点后端分组。撤销默认保留权重。')}}</p>
   <p>{{t('Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移调用地址、请求或认证。')}}</p>
