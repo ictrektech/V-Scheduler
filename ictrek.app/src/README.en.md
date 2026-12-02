@@ -1,6 +1,8 @@
 # V-Scheduler Resource Scheduling
 
 
+Primary NFS shows shared weights and running models. When the node shows Weight mode pending, wait for active tasks to finish, then select Apply weight mode.
+
 Choose a different machine in Remote Node Backends. Deployment prepares images automatically and shows Ready when complete. The target Model Hub check offers deployment when a backend is missing. If the existing service is unavailable or the Profile differs, check the service, weight directories, or node settings.
 Under **Node Management → Remote Node Backends**, select **Deploy node backend** to deploy and connect the standalone node backend and Ollama containers in one action. Select a node tab to expand or collapse full-width details, including image preparation, archive transfer and model weight progress. Choose direct download on the target, read-only Model Hub NFS, or SSH copying to prepare weights. Start Ollama models by role and configure access keys from **Models & upstreams**. Removing a managed group retains its private weights by default. See **API Documentation → Scheduling Management API → Remote Ollama** for the integration contract.
 

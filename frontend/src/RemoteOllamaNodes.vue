@@ -30,10 +30,11 @@ const runtimes=ref<Runtime[]>([])
 const target=ref(props.modelHubTarget?.id || '')
 const chosen=ref('')
 const source=ref<Model['source']>('ollama')
-const transport=ref<'download'|'nfs'|'ssh'>('download')
+const transport=ref<'download'|'ssh'>('download')
 const modelID=ref('')
 const role=ref('qa')
 const busy=ref(false)
+const applyingNode=ref('')
 const loaded=ref(false)
 const detailsLoaded=ref(false)
 const message=ref('')
@@ -48,6 +49,9 @@ const ready=computed(()=>group.value?.state==='ready' && !group.value.last_error
 const selectedTarget=computed(()=>targets.value.find(item=>item.id===target.value))
 const existing=computed(()=>group.value?.placement==='existing')
 const savedNfs=computed(()=>targets.value.find(item=>item.id===chosen.value)?.app_model_hub_nfs===true)
+const nfsView=computed(()=>savedNfs.value||group.value?.nfs_available===true)
+const mountChangePending=computed(()=>ready.value&&!!group.value&&savedNfs.value!==group.value.nfs_available)
+const displayedWeights=computed(()=>nfsView.value?weightModels.value.filter(model=>model.shared_read_only):weightModels.value)
 const currentTargetGroup=computed(()=>groups.value.find(item=>item.node_id===target.value))
 const originalTargetGroup=computed(()=>groups.value.find(item=>item.node_id===props.modelHubTarget?.id))
 const deploymentErrors:Record<string,string>={'OLLAMA_NODE_TARGET_IS_LOCAL': '目标是当前主节点，请选择其他节点部署。', 'OLLAMA_NODE_PROFILE_MISMATCH': '所选 Profile 与实际硬件不匹配，请检查 SSH 节点设置。', 'OLLAMA_NODE_IDENTITY_CHECK_FAILED': '无法确认目标节点身份，请检查 SSH 连接后重试。', 'OLLAMA_NODE_START_FAILED': '后端容器启动失败，请检查目标运行环境和硬件 Profile。'}
@@ -82,15 +86,17 @@ async function refresh(showErrors=false) {
     if(revision!==requestRevision)return
     if(inventory)targets.value=(inventory.items||[]).filter((item:Target)=>profiles.includes(item.profile||''))
     groups.value=data.items||[]
-    if(!groups.value.some(item=>item.node_id===chosen.value))chosen.value=''
+    if(chosen.value!==applyingNode.value&&!groups.value.some(item=>item.node_id===chosen.value))chosen.value=''
     if(!target.value && targets.value.length)target.value=targets.value[0].id
     loaded.value=true
     if(!ready.value){return}
     const scope=chosen.value
     const path=base(scope)
     const [weights,downloads,transfers,runtime]=await Promise.allSettled([
-      props.request(path+'/models?status=all'),props.request(path+'/downloads'),
-      props.request(path+'/transfers'),props.request(path+'/runtime'),
+      !nfsView.value||group.value?.nfs_available?props.request(path+'/models?status=all'):Promise.resolve([]),
+      nfsView.value?Promise.resolve([]):props.request(path+'/downloads'),
+      nfsView.value?Promise.resolve({items:[]}):props.request(path+'/transfers'),
+      props.request(path+'/runtime'),
     ])
     if(revision!==requestRevision||scope!==chosen.value)return
     if(weights.status==='fulfilled')weightModels.value=weights.value
@@ -118,6 +124,61 @@ async function action(work:()=>Promise<void>, finished:string) {
 function deploy(mode: NonNullable<Group['placement']>, id=target.value){
   if(!id)return
   void action(async()=>{await props.request(base(id)+'?mode='+mode,{},'PUT');chosen.value=id},'部署已提交')
+}
+async function readBackend(id:string):Promise<Group|undefined> {
+  const response=await props.request('ollama-nodes')
+  return response.items.find((item:Group)=>item.node_id===id)
+}
+async function waitForBackend(id:string, removed:boolean) {
+  for(let attempt=0;attempt<(removed?90:800);attempt++){
+    const current=await readBackend(id)
+    if(!current&&removed)return undefined
+    if(current?.state==='remove_failed'||current?.state==='failed')throw new Error(current.last_error||'OLLAMA_NODE_UNAVAILABLE')
+    if(current?.state==='ready'&&!current.last_error&&!removed)return current
+    await new Promise(resolve=>window.setTimeout(resolve,5000))
+  }
+  throw new Error('OLLAMA_NODE_UNAVAILABLE')
+}
+function applyWeightMode(){
+  const previous=group.value
+  if(!previous||!mountChangePending.value)return
+  const id=previous.node_id
+  const path=base(id)
+  const requestedNfs=savedNfs.value
+  void action(async()=>{
+    const [runtime,downloads,transfers]=await Promise.all([
+      props.request(path+'/runtime'),props.request(path+'/downloads'),props.request(path+'/transfers'),
+    ])
+    if(runtime.runtimes.some((item:{active_slots?:number})=>(item.active_slots||0)>0)||
+       downloads.some(activeJob)||transfers.items.some(activeJob)){
+      throw new Error('节点仍有任务，请在任务结束后应用权重方式。')
+    }
+    let detached=false
+    applyingNode.value=id
+    try{
+      await props.request(path+'?delete_weights=false',undefined,'DELETE')
+      await waitForBackend(id,true)
+      detached=true
+      await props.request(path+'?mode=managed',{},'PUT')
+      const current=await waitForBackend(id,false)
+      if(current?.nfs_available!==requestedNfs)throw new Error('主节点 NFS 暂不可用。')
+    }catch(reason){
+      if(detached&&previous.placement==='existing'){
+        const current=await readBackend(id)
+        if(current?.state==='ready'&&!current.last_error&&current.nfs_available===requestedNfs)return
+        if(current?.placement==='existing'&&current.state==='ready')throw reason
+        if(current?.state==='ready'||current?.state==='failed'){
+          await props.request(path+'?delete_weights=false',undefined,'DELETE')
+          await waitForBackend(id,true)
+        }
+        if(!current||current.state==='ready'||current.state==='failed'){
+          await props.request(path+'?mode=existing',{},'PUT')
+          await waitForBackend(id,false)
+        }
+      }
+      throw reason
+    }finally{applyingNode.value=''}
+  },'权重方式已应用')
 }
 function displayRemove(){
   removeWeights.value=false
@@ -199,6 +260,7 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
   <p class="notes">{{t('在目标节点运行独立后端，使用专用端口和权重卷。已部署的同一后端可直接继续使用。')}}</p>
   <p v-if="loaded&&modelHubTarget?.id===target&&!selectedTarget" class="notes" role="status">{{t('此 Profile 暂不支持部署。')}}</p>
   <p v-if="message" role="status">{{message}}</p>
+  <p v-if="applyingNode" role="status">{{t('正在应用权重方式…')}}</p>
   <p v-if="failure" class="failure" role="alert">{{failure}}</p>
   <div v-if="groups.length" class="remote-node-list">
    <nav class="remote-node-tabs" :aria-label="t('分节点后端')">
@@ -215,9 +277,12 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
    </nav>
     <div v-if="group" :id="'node-backend-'+group.node_id" class="remote-node-details">
      <div class="toolbar remote-node-heading">
-      <p v-if="existing && savedNfs" class="notes">{{t('主节点 NFS 待应用。撤销旧接入后部署独立后端。')}}</p>
+      <p v-if="mountChangePending" class="notes">{{t('权重方式待应用。')}}</p>
+      <p v-else-if="group.nfs_available" class="notes">{{t('主节点 NFS（只读）')}}</p>
+      <p v-else-if="savedNfs && ready" class="notes">{{t('主节点 NFS 暂不可用。')}}</p>
       <p v-else-if="existing && ready" class="notes">{{t('权重和下载任务来自该节点已有的 Model Hub。')}}</p>
       <button v-if="!existing&&canDeploy(group)" class="quiet" :disabled="busy" @click="deploy('managed',group.node_id)">{{t('重试部署')}}</button>
+      <button v-if="mountChangePending" type="button" :disabled="busy" @click="applyWeightMode">{{t('应用权重方式')}}</button>
       <button class="quiet" :disabled="busy||['pending','removing'].includes(group.state)" @click="displayRemove">{{t(existing?'撤销接入':'撤销部署')}}</button>
      </div>
    <div v-if="group.state==='pending'" class="remote-node-progress" role="status">
@@ -233,26 +298,28 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
    </div>
    <p v-if="group.last_error" role="status">{{t(deploymentErrors[group.last_error]||group.last_error)}}</p>
    <template v-if="ready">
+    <template v-if="!nfsView">
     <h3>{{t('准备模型权重')}}</h3>
     <form class="controls" @submit.prevent="prepare">
-     <label>{{t('方式')}}<select v-model="transport"><option value="download">{{t('目标节点直接下载')}}</option><option v-if="!existing" value="nfs" :disabled="!group.nfs_available">{{t('只读 NFS')}}</option><option v-if="!existing" value="ssh">{{t('主节点经 SSH 复制')}}</option></select></label>
+     <label>{{t('方式')}}<select v-model="transport"><option value="download">{{t('目标节点直接下载')}}</option><option v-if="!existing" value="ssh">{{t('主节点经 SSH 复制')}}</option></select></label>
      <label>{{t('来源')}}<select v-model="source"><option value="ollama">Ollama</option><option value="hf">Hugging Face</option><option value="ms">ModelScope</option></select></label>
      <label>{{t('模型 ID')}}<input v-model="modelID" required :placeholder="source==='ollama'?'name:tag':'org/repo'"></label>
      <button :disabled="busy||!modelID.trim()">{{t('准备权重')}}</button>
     </form>
+    </template>
     <p v-if="!detailsLoaded && !failure" class="notes" role="status">{{t('正在读取节点后端信息…')}}</p>
     <p v-for="error in detailErrors" :key="error" class="notes" role="status">{{t(error)}}</p>
-    <details v-if="jobs.length" :open="jobs.some(activeJob)" class="remote-node-section">
+    <details v-if="!nfsView && jobs.length" :open="jobs.some(activeJob)" class="remote-node-section">
      <summary>{{t('权重准备任务')}} <small>{{jobs.length}}</small></summary>
      <table class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('进度')}}</th><th>{{t('操作')}}</th></tr></thead>
      <tbody><tr v-for="job in jobs" :key="job.id||job.task_id"><td>{{job.model_id}}</td><td>{{label(job.phase||job.state)}}<small v-if="job.method||job.phase">{{t(jobMethod[job.method||'download']||job.method||'')}}</small><small v-if="job.error||job.error_msg">{{t(job.error||job.error_msg||'')}}</small></td><td><progress v-if="activeJob(job)" :aria-label="label(job.phase||job.state)" :value="progress(job)==='—'?undefined:parseFloat(progress(job))" max="100"></progress> {{progress(job)}}<small v-if="job.bytes_received!=null">{{formatMiB(job.bytes_received)}}<template v-if="job.bytes_total"> / {{formatMiB(job.bytes_total)}}</template></small></td><td><button v-if="job.state==='failed'||job.phase==='FAILED'" class="quiet" :disabled="busy" @click="retryPreparation(job)">{{t('续传权重')}}</button></td></tr></tbody>
      </table>
     </details>
-    <details v-if="detailsLoaded" class="remote-node-section">
-     <summary>{{t('节点权重')}} <small>{{weightModels.length}}</small></summary>
+    <details v-if="detailsLoaded && (!nfsView || group.nfs_available)" class="remote-node-section">
+     <summary>{{t(nfsView?'共享权重':'节点权重')}} <small>{{displayedWeights.length}}</small></summary>
     <label>{{t('启动目标')}}<select v-model="role"><option v-for="item in group.roles" :key="item.role" :value="item.role">{{t(roleNames[item.role])}}</option></select></label>
-    <table v-if="weightModels.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
-     <tbody><tr v-for="model in weightModels" :key="model.model_id"><td>{{model.model_id}}</td><td>{{model.shared_read_only ? t('主节点 NFS（只读）') : label(model.status.toUpperCase())}}</td><td class="row-actions">
+    <table v-if="displayedWeights.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
+     <tbody><tr v-for="model in displayedWeights" :key="model.model_id"><td>{{model.model_id}}</td><td>{{model.shared_read_only ? t('主节点 NFS（只读）') : label(model.status.toUpperCase())}}</td><td class="row-actions">
       <button v-if="model.source==='ollama'" class="quiet" :disabled="busy||model.status!=='ready'" @click="modelAction(role,model.model_id,'start')">{{t('启动模型')}}</button>
       <button v-if="!model.shared_read_only" class="quiet" :disabled="busy||model.status!=='ready'" @click="update(model)">{{t('更新权重')}}</button>
       <button v-if="!model.shared_read_only" class="quiet" :disabled="busy||model.status==='pulling'" @click="deleteModel(model)">{{t('删除权重')}}</button>

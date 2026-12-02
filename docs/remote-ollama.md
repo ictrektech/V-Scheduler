@@ -8,9 +8,9 @@
 
 Deployment prepares its images automatically and shows Ready after completion. Before pulling images, it verifies the target host and device Profile. Poll `last_error` for `OLLAMA_NODE_TARGET_IS_LOCAL` (select a different node), `OLLAMA_NODE_PROFILE_MISMATCH` (check node settings), `OLLAMA_NODE_IDENTITY_CHECK_FAILED` (check SSH), or `OLLAMA_NODE_START_FAILED` (check the container runtime).
 
-节点无法连接时显示「不可用」，恢复连接后可准备权重。旧版接入继续使用目标 Model Hub。选择主节点 NFS 后，旧接入会显示「主节点 NFS 待应用」。使用主节点 NFS 时，先撤销旧接入，再部署独立后端。撤销接入保留目标节点的服务和权重。轮询接口仍通过 `placement`、`nfs_available` 和 `last_error` 报告实际状态。
+节点无法连接时显示「不可用」。选择主节点 NFS 后，分节点卡片只显示共享权重与运行模型，隐藏目标 Model Hub 的下载、任务和本地权重操作。已有部署的设置与挂载不一致时，在「分节点后端」点击「应用权重方式」并等待结果。切换要求节点没有活动任务，保留远端权重。旧接入切换至独立后端时保留目标 VOS 的原有服务。应用操作使用现有部署、撤销和状态查询 API，轮询字段 `placement`、`nfs_available` 和 `last_error` 保持兼容。
 
-The UI shows Unavailable when a node cannot be reached. Weight preparation is available after it reconnects. A legacy attachment uses the target Model Hub. If primary NFS is selected, the legacy attachment shows Primary NFS pending. Detach it and deploy a standalone backend to use the primary share. Detaching preserves the target services and weights. The polling contract continues to report actual status through `placement`, `nfs_available`, and `last_error`.
+The UI shows Unavailable when a node cannot be reached. Selecting primary NFS shows shared weights and running models and hides target Model Hub downloads, jobs, and local weight controls. When a deployment's mount differs from its saved setting, select **Apply weight mode** in Remote Node Backends and wait for the result. The node must be idle. The operation preserves remote weights and leaves the target VOS services running when converting a legacy attachment. The UI uses the existing deployment, removal, and status APIs. The polling contract retains `placement`, `nfs_available`, and `last_error`.
 
 2. 在分节点的「准备模型权重」选择来源 `ollama`、`hf` 或 `ms`。目标节点直接下载支持 Ollama 模型名或 HF/MS 的 `org/repo`。只读 NFS 从已挂载的主 Model Hub 读取，SSH 从主节点的 Model Hub 复制并验证 SHA-256。NFS 共享未就绪时可选择 SSH 或在目标节点下载。已有 VOS 实例使用其自己的 Model Hub。
 3. 等待任务完成。对 Ollama 权重选择对话、向量或重排并启动模型。HF/MS 文件可由目标节点上的兼容推理服务使用。Ollama 启动需要已导入的 Ollama 模型名。按模型实际能力选择服务。

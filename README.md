@@ -6,7 +6,7 @@
 
 Under **Node Management → Remote Node Backends**, choose a different host and deploy the backend as a group. Deployment prepares its images automatically. Once the node is ready, manage its weights and models. For target Model Hub reuse, check the hardware Profile and weights in the node settings. [分节点开发与接入 / Remote backend integration](docs/remote-ollama.md)
 
-旧接入选择主节点 NFS 时，会提示先撤销接入再部署独立后端。Existing attachments show when primary NFS is pending and a standalone backend is required.
+分节点使用主节点 NFS 时，只显示共享权重和运行模型。变更节点设置后，若挂载方式待应用，在分节点后端选择「应用权重方式」。该操作保留权重，需等当前任务结束。For primary NFS the node shows shared weights and running models. After changing node settings, select **Apply weight mode** if the mount is pending. The operation preserves weights and requires an idle backend.
 
 统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。使用目录模型 ID 和图片即可调用。
 
