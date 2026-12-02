@@ -47,6 +47,7 @@ const group=computed(()=>groups.value.find(item=>item.node_id===chosen.value))
 const ready=computed(()=>group.value?.state==='ready' && !group.value.last_error)
 const selectedTarget=computed(()=>targets.value.find(item=>item.id===target.value))
 const existing=computed(()=>group.value?.placement==='existing')
+const savedNfs=computed(()=>targets.value.find(item=>item.id===chosen.value)?.app_model_hub_nfs===true)
 const currentTargetGroup=computed(()=>groups.value.find(item=>item.node_id===target.value))
 const originalTargetGroup=computed(()=>groups.value.find(item=>item.node_id===props.modelHubTarget?.id))
 const deploymentErrors:Record<string,string>={'OLLAMA_NODE_TARGET_IS_LOCAL': '目标是当前主节点，请选择其他节点部署。', 'OLLAMA_NODE_PROFILE_MISMATCH': '所选 Profile 与实际硬件不匹配，请检查 SSH 节点设置。', 'OLLAMA_NODE_IDENTITY_CHECK_FAILED': '无法确认目标节点身份，请检查 SSH 连接后重试。', 'OLLAMA_NODE_START_FAILED': '后端容器启动失败，请检查目标运行环境和硬件 Profile。'}
@@ -59,6 +60,8 @@ const profiles=['amd-cpu','amd-cuda','arm-cpu','arm-cuda','jetson-orin','jetson-
 const roleNames:Record<string,string>={qa:'对话',embedding:'向量',rerank:'重排序'}
 const stateText:Record<string,string>={pending:'准备中',ready:'就绪',failed:'失败',removing:'撤销中',remove_failed:'撤销失败',queued:'排队中',running:'运行中',succeeded:'已完成',PENDING:'排队中',DOWNLOADING:'下载中',VERIFYING:'校验中',READY:'已完成',FAILED:'失败'}
 const label=(value?:string)=>props.t(stateText[value||'']||value||'')
+const groupLabel=(item:Group)=>item.state==='pending'?deploymentLabel(item):
+  item.state==='ready'&&item.last_error?props.t('不可用'):label(item.state)
 const deployPhase:Record<string,string>={queued:'等待部署',checking:'检查目标节点',waiting_image:'等待镜像准备',scheduler_image:'正在准备后端镜像',ollama_image:'正在准备后端镜像',starting:'启动分节点容器',verifying:'核验容器状态'}
 const imageStep:Record<string,string>={pulling:'目标节点拉取镜像',staging:'主节点准备镜像包',sending:'经 SSH 发送镜像包',importing:'等待目标节点导入镜像'}
 const jobMethod:Record<string,string>={download:'目标节点下载',ssh:'SSH 传输',nfs:'NFS 权重校验'}
@@ -204,7 +207,7 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
       @click="chosen=chosen===item.node_id?'':item.node_id">
      <span class="remote-node-name"><strong>{{item.name}}</strong><small>{{item.profile}}</small></span>
      <span class="remote-node-status">
-      <span>{{item.state==='pending'?deploymentLabel(item):label(item.state)}}</span>
+      <span>{{groupLabel(item)}}</span>
       <small v-if="item.placement">{{t(item.placement==='existing'?'旧版接入 · 目标主服务':'由本机部署')}}</small>
      </span>
      <span class="remote-node-chevron" aria-hidden="true">›</span>
@@ -212,9 +215,10 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
    </nav>
     <div v-if="group" :id="'node-backend-'+group.node_id" class="remote-node-details">
      <div class="toolbar remote-node-heading">
-      <p v-if="existing" class="notes">{{t('权重和下载任务来自该节点已有的 Model Hub。')}}</p>
+      <p v-if="existing && savedNfs" class="notes">{{t('主节点 NFS 待应用。撤销旧接入后部署独立后端。')}}</p>
+      <p v-else-if="existing && ready" class="notes">{{t('权重和下载任务来自该节点已有的 Model Hub。')}}</p>
       <button v-if="!existing&&canDeploy(group)" class="quiet" :disabled="busy" @click="deploy('managed',group.node_id)">{{t('重试部署')}}</button>
-      <button class="quiet" :disabled="busy||['pending','removing'].includes(group.state)" @click="displayRemove">{{t('撤销部署')}}</button>
+      <button class="quiet" :disabled="busy||['pending','removing'].includes(group.state)" @click="displayRemove">{{t(existing?'撤销接入':'撤销部署')}}</button>
      </div>
    <div v-if="group.state==='pending'" class="remote-node-progress" role="status">
     <strong>{{deploymentLabel(group)}}</strong>

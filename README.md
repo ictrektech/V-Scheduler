@@ -6,6 +6,8 @@
 
 Under **Node Management → Remote Node Backends**, choose a different host and deploy the backend as a group. Deployment prepares its images automatically. Once the node is ready, manage its weights and models. For target Model Hub reuse, check the hardware Profile and weights in the node settings. [分节点开发与接入 / Remote backend integration](docs/remote-ollama.md)
 
+旧接入选择主节点 NFS 时，会提示先撤销接入再部署独立后端。Existing attachments show when primary NFS is pending and a standalone backend is required.
+
 统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。使用目录模型 ID 和图片即可调用。
 
 The unified `POST /v1/ocr` API uses a catalog model ID and an image across PaddleOCR Serving, Immich ML Server and OpenAI-compatible vision backends configured for OCR. [接入与调用 / Setup and invocation](docs/ocr.md)
