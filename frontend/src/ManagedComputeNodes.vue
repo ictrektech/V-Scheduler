@@ -49,6 +49,7 @@ const form = ref<ReturnType<typeof fields> | null>(null)
 const formElement = ref<HTMLFormElement>()
 const deploymentDialog = ref<HTMLDialogElement>()
 const modelHub = ref<'idle'|'checking'|'ready'|'missing'|'error'>('idle')
+const modelHubError = ref('')
 let probeRevision = 0
 let probeTimer: ReturnType<typeof setTimeout> | undefined
 const base = 'managed-nodes'
@@ -69,6 +70,9 @@ function fields(node?: Node) {
 function describe(reason: unknown) {
   const code = (reason as {code?: string})?.code
   const errors: Record<string, [string,string]> = {
+    NODE_MODEL_HUB_PROFILE_MISMATCH: ['所选 Profile 与实际节点或 Model Hub 不匹配。请核对 Profile。', 'The selected Profile does not match the node or its Model Hub. Check the Profile.'],
+    NODE_MODEL_HUB_UNAVAILABLE: ['目标已有 Model Hub，请检查服务是否运行、权重目录是否就绪。', 'The target has a Model Hub. Check that the service is running and its weights are accessible.'],
+    NODE_MODEL_HUB_CHECK_FAILED: ['无法检查目标 Model Hub，请检查 SSH 和 Docker 后重试。', 'Could not check the target Model Hub. Check SSH and Docker, then retry.'],
     NODE_SSH_FAILED: ['SSH 连接或命令执行失败。请检查连接配置，或稍后重试。', 'SSH connection or command failed. Check the connection settings or try again shortly.'],
     NODE_IMAGE_PULL_FAILED: ['镜像拉取失败，请检查节点到镜像仓库的连接。', 'Could not pull the image. Check registry access from the node.'],
     NODE_CONTAINER_START_FAILED: ['测试容器未成功启动。', 'The test container did not start successfully.'],
@@ -154,6 +158,8 @@ function probeModelHub() {
   clearTimeout(probeTimer)
   const revision = ++probeRevision
   modelHub.value = 'idle'
+  modelHubError.value = ''
+  deploymentDialog.value?.close()
   if (props.visible === false || form.value?.weightMode !== 'local') return
   probeTimer = setTimeout(async () => {
     const values = form.value
@@ -171,8 +177,10 @@ function probeModelHub() {
       } else {
         modelHub.value = 'error'
       }
-    } catch {
-      if (revision === probeRevision) modelHub.value = 'error'
+    } catch (reason) {
+      if (revision !== probeRevision) return
+      modelHubError.value = describe(reason)
+      modelHub.value = 'error'
     }
   }, 250)
 }
@@ -258,7 +266,10 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(probeTimer); probeRevisio
         <template v-if="form.weightMode==='local'">
           <small v-if="modelHub==='checking'" role="status">{{label('正在检查后端…', 'Checking backend…')}}</small>
           <small v-else-if="modelHub==='idle'">{{label('请先填好连接信息。', 'Enter the connection details first.')}}</small>
-          <button v-else-if="modelHub==='error'" type="button" class="quiet" @click="probeModelHub">{{label('检查失败，重试', 'Check failed. Retry')}}</button>
+          <div v-else-if="modelHub==='error'">
+            <small v-if="modelHubError" role="status">{{modelHubError}}</small>
+            <button type="button" class="quiet" @click="probeModelHub">{{label('重新检查', 'Check again')}}</button>
+          </div>
           <button v-else-if="modelHub==='missing'" type="button" class="quiet" @click="openDeploymentPrompt">{{label('去部署', 'Go to deployment')}}</button>
         </template>
       </label>

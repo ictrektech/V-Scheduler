@@ -308,6 +308,8 @@ async fn operation(row: &Node, action: &str) -> Result<Runtime, String> {
         "ollama_node_owned" => "OLLAMA_NODE_OWNERSHIP_CONFLICT",
         "ollama_node_port_busy" => "OLLAMA_NODE_PORT_IN_USE",
         "ollama_node_target_is_local" => "OLLAMA_NODE_TARGET_IS_LOCAL",
+        "ollama_node_identity_check_failed" => "OLLAMA_NODE_IDENTITY_CHECK_FAILED",
+        "ollama_node_start_failed" => "OLLAMA_NODE_START_FAILED",
         "ollama_node_profile_mismatch" => "OLLAMA_NODE_PROFILE_MISMATCH",
         "ollama_node_existing_unavailable" => "OLLAMA_NODE_EXISTING_UNAVAILABLE",
         "ollama_node_ambiguous" => "OLLAMA_NODE_EXISTING_AMBIGUOUS",

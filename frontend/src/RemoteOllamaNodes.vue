@@ -49,13 +49,17 @@ const selectedTarget=computed(()=>targets.value.find(item=>item.id===target.valu
 const existing=computed(()=>group.value?.placement==='existing')
 const currentTargetGroup=computed(()=>groups.value.find(item=>item.node_id===target.value))
 const originalTargetGroup=computed(()=>groups.value.find(item=>item.node_id===props.modelHubTarget?.id))
-const canDeploy=(item?: Group)=>!item||item.state==='failed'||(item.state==='ready'&&!!item.last_error)
+const deploymentErrors:Record<string,string>={'OLLAMA_NODE_TARGET_IS_LOCAL': '目标是当前主节点，请选择其他节点部署。', 'OLLAMA_NODE_PROFILE_MISMATCH': '所选 Profile 与实际硬件不匹配，请检查 SSH 节点设置。', 'OLLAMA_NODE_IDENTITY_CHECK_FAILED': '无法确认目标节点身份，请检查 SSH 连接后重试。', 'OLLAMA_NODE_START_FAILED': '后端容器启动失败，请检查目标运行环境和硬件 Profile。'}
+const canDeploy=(item?: Group)=>!item||(
+  (item.state==='failed'||(item.state==='ready'&&!!item.last_error))&&
+  !['OLLAMA_NODE_TARGET_IS_LOCAL','OLLAMA_NODE_PROFILE_MISMATCH'].includes(item.last_error||'')
+)
 const base=(id=chosen.value)=>'ollama-nodes/'+encodeURIComponent(id)
 const profiles=['amd-cpu','amd-cuda','arm-cpu','arm-cuda','jetson-orin','jetson-thor','dgx-spark']
 const roleNames:Record<string,string>={qa:'对话',embedding:'向量',rerank:'重排序'}
 const stateText:Record<string,string>={pending:'准备中',ready:'就绪',failed:'失败',removing:'撤销中',remove_failed:'撤销失败',queued:'排队中',running:'运行中',succeeded:'已完成',PENDING:'排队中',DOWNLOADING:'下载中',VERIFYING:'校验中',READY:'已完成',FAILED:'失败'}
 const label=(value?:string)=>props.t(stateText[value||'']||value||'')
-const deployPhase:Record<string,string>={queued:'等待部署',checking:'检查目标节点',waiting_image:'等待镜像准备',scheduler_image:'准备节点后端镜像',ollama_image:'准备 Ollama 镜像',starting:'启动分节点容器',verifying:'核验容器状态'}
+const deployPhase:Record<string,string>={queued:'等待部署',checking:'检查目标节点',waiting_image:'等待镜像准备',scheduler_image:'正在准备后端镜像',ollama_image:'正在准备后端镜像',starting:'启动分节点容器',verifying:'核验容器状态'}
 const imageStep:Record<string,string>={pulling:'目标节点拉取镜像',staging:'主节点准备镜像包',sending:'经 SSH 发送镜像包',importing:'等待目标节点导入镜像'}
 const jobMethod:Record<string,string>={download:'目标节点下载',ssh:'SSH 传输',nfs:'NFS 权重校验'}
 const activeJob=(job:Job)=>!['succeeded','failed','READY','FAILED','CANCELLED'].includes(job.phase||job.state||'')
@@ -223,7 +227,7 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
       :aria-label="deploymentLabel(group)" :max="group.deployment_progress.bytes_total||1"
       :value="group.deployment_progress.bytes_total?group.deployment_progress.bytes_processed:undefined"></progress>
    </div>
-   <p v-if="group.last_error" role="status">{{t(group.last_error)}}</p>
+   <p v-if="group.last_error" role="status">{{t(deploymentErrors[group.last_error]||group.last_error)}}</p>
    <template v-if="ready">
     <h3>{{t('准备模型权重')}}</h3>
     <form class="controls" @submit.prevent="prepare">

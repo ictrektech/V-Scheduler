@@ -3587,10 +3587,10 @@
                             },
                             "target_model_hub_available": {
                               "type": "boolean",
-                              "description": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED.",
+                              "description": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse returns 409 NODE_MODEL_HUB_REQUIRED when the backend is absent, NODE_MODEL_HUB_PROFILE_MISMATCH when the Profile differs, or NODE_MODEL_HUB_UNAVAILABLE when the existing backend or its exports are unavailable.",
                               "x-description": {
-                                "zh-CN": "显式保存本地复用时，确认可用后返回 true。其他请求省略该字段。未检测到可复用后端时返回 409 NODE_MODEL_HUB_REQUIRED，节点设置不落库。",
-                                "en": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED."
+                                "zh-CN": "显式保存本地复用时，确认可用后返回 true。其他请求省略该字段。未部署返回 409 NODE_MODEL_HUB_REQUIRED，Profile 不匹配返回 NODE_MODEL_HUB_PROFILE_MISMATCH，已有后端或权重目录不可用返回 NODE_MODEL_HUB_UNAVAILABLE。节点设置不落库。",
+                                "en": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse returns 409 NODE_MODEL_HUB_REQUIRED when the backend is absent, NODE_MODEL_HUB_PROFILE_MISMATCH when the Profile differs, or NODE_MODEL_HUB_UNAVAILABLE when the existing backend or its exports are unavailable."
                               }
                             },
                             "app_model_hub_local": {
@@ -3654,7 +3654,7 @@
             }
           },
           "409": {
-            "description": "NODE_MODEL_HUB_REQUIRED when local reuse has no usable backend, or a node conflict. / 缺少可复用后端或节点冲突。"
+            "description": "NODE_MODEL_HUB_REQUIRED, NODE_MODEL_HUB_PROFILE_MISMATCH or NODE_MODEL_HUB_UNAVAILABLE when local reuse cannot be saved, or a node conflict. / 本地复用检查未通过或节点冲突。"
           },
           "401": {
             "description": "Missing or invalid credential."
@@ -3814,10 +3814,10 @@
                             },
                             "target_model_hub_available": {
                               "type": "boolean",
-                              "description": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED.",
+                              "description": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse returns 409 NODE_MODEL_HUB_REQUIRED when the backend is absent, NODE_MODEL_HUB_PROFILE_MISMATCH when the Profile differs, or NODE_MODEL_HUB_UNAVAILABLE when the existing backend or its exports are unavailable.",
                               "x-description": {
-                                "zh-CN": "显式保存本地复用时，确认可用后返回 true。其他请求省略该字段。未检测到可复用后端时返回 409 NODE_MODEL_HUB_REQUIRED，节点设置不落库。",
-                                "en": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse without a usable backend returns 409 NODE_MODEL_HUB_REQUIRED."
+                                "zh-CN": "显式保存本地复用时，确认可用后返回 true。其他请求省略该字段。未部署返回 409 NODE_MODEL_HUB_REQUIRED，Profile 不匹配返回 NODE_MODEL_HUB_PROFILE_MISMATCH，已有后端或权重目录不可用返回 NODE_MODEL_HUB_UNAVAILABLE。节点设置不落库。",
+                                "en": "True when the request explicitly saves local reuse and the target has a compatible running Model Hub and usable exports. Omitted otherwise. Enabling local reuse returns 409 NODE_MODEL_HUB_REQUIRED when the backend is absent, NODE_MODEL_HUB_PROFILE_MISMATCH when the Profile differs, or NODE_MODEL_HUB_UNAVAILABLE when the existing backend or its exports are unavailable."
                               }
                             },
                             "app_model_hub_local": {
@@ -3899,7 +3899,7 @@
             "description": "SSH, Docker pull, Docker start, or node scan failure."
           },
           "409": {
-            "description": "NODE_MODEL_HUB_REQUIRED when no compatible backend is detected. NODE_HAS_BACKEND_DEPLOYMENTS when changing the address of a node with undeleted deployments."
+            "description": "NODE_MODEL_HUB_REQUIRED, NODE_MODEL_HUB_PROFILE_MISMATCH or NODE_MODEL_HUB_UNAVAILABLE when local reuse cannot be saved. NODE_HAS_BACKEND_DEPLOYMENTS when changing the address of a node with undeleted deployments."
           }
         }
       },
@@ -4043,13 +4043,13 @@
             "description": "Invalid draft configuration. / 草稿配置无效。"
           },
           "502": {
-            "description": "SSH or Docker probe failed. / SSH 或 Docker 检查失败。"
+            "description": "NODE_MODEL_HUB_CHECK_FAILED or NODE_SSH_FAILED. Check SSH and Docker and retry. / 检查 SSH 和 Docker 后重试。"
           },
           "503": {
             "description": "Node manager unreachable. / 节点管理器暂时不可用。"
           },
           "409": {
-            "description": "A node is already registered at this address. / 此地址已登记节点。"
+            "description": "NODE_MODEL_HUB_PROFILE_MISMATCH for an incompatible Profile, NODE_MODEL_HUB_UNAVAILABLE if the existing backend or its exports cannot be used, or NODE_ALREADY_EXISTS for a duplicate node. / Profile 不匹配、已有后端或权重目录不可用，或节点已登记。"
           }
         }
       }
@@ -4117,13 +4117,13 @@
             "description": "Invalid draft configuration. / 草稿配置无效。"
           },
           "502": {
-            "description": "SSH or Docker probe failed. / SSH 或 Docker 检查失败。"
+            "description": "NODE_MODEL_HUB_CHECK_FAILED or NODE_SSH_FAILED. Check SSH and Docker and retry. / 检查 SSH 和 Docker 后重试。"
           },
           "503": {
             "description": "Node manager unreachable. / 节点管理器暂时不可用。"
           },
           "409": {
-            "description": "A node is already registered at this address. / 此地址已登记节点。"
+            "description": "NODE_MODEL_HUB_PROFILE_MISMATCH for an incompatible Profile, NODE_MODEL_HUB_UNAVAILABLE if the existing backend or its exports cannot be used, or NODE_ALREADY_EXISTS for a duplicate node. / Profile 不匹配、已有后端或权重目录不可用，或节点已登记。"
           }
         },
         "parameters": [
@@ -11722,7 +11722,7 @@
       },
       "put": {
         "summary": "Deploy a standalone node backend or attach an existing instance",
-        "description": "Uses published images for the fixed node Profile. Send no body. A retry keeps the current mode unless a deployment has been removed. Poll state.",
+        "description": "Uses published images for the fixed node Profile. Send no body. A retry keeps the current mode unless a deployment has been removed. Poll state. Deploy checks the physical target before pulling images. Poll the deployment for OLLAMA_NODE_TARGET_IS_LOCAL, OLLAMA_NODE_PROFILE_MISMATCH, OLLAMA_NODE_IDENTITY_CHECK_FAILED or OLLAMA_NODE_START_FAILED. / 拉取镜像前检查目标，轮询可查看本机目标、Profile 不匹配、目标身份检查失败及容器启动失败。",
         "x-summary": {
           "zh-CN": "部署独立后端或接入已有实例",
           "en": "Deploy a standalone node backend or attach an existing instance"

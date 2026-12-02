@@ -2,7 +2,9 @@
 
 在「节点管理 → 分节点后端」一步部署并接入目标节点的三个独立 Ollama 角色，从目标下载、只读共享或 SSH 复制准备权重。三种方式共用任务列表，失败后在原任务上点击「续传权重」。节点模型通过主网关调用。
 
-Use **Node Management → Remote Ollama** to deploy or attach chat, embedding and rerank together, prepare model weights and call the chosen node through the primary gateway. [分节点开发与接入 / Remote Ollama integration](docs/remote-ollama.md)
+在「节点管理 → 分节点后端」选择另一台机器，统一部署后端。部署过程自动准备所需镜像，显示就绪后即可管理权重和模型。若复用目标 Model Hub，请在节点设置中核对实际硬件 Profile 和权重目录。
+
+Under **Node Management → Remote Node Backends**, choose a different host and deploy the backend as a group. Deployment prepares its images automatically. Once the node is ready, manage its weights and models. For target Model Hub reuse, check the hardware Profile and weights in the node settings. [分节点开发与接入 / Remote backend integration](docs/remote-ollama.md)
 
 统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。使用目录模型 ID 和图片即可调用。
 

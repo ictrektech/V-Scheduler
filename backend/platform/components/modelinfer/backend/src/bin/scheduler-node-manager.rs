@@ -217,7 +217,11 @@ async fn model_hub_available(
         .map_err(|_| ModelinferError::new(codes::PARAM_INVALID, "invalid_node_draft"))?;
     let target = nodes::ssh_target_of(&node);
     let view = NodeView::from(node);
-    let Some(profile) = view.profile.as_deref() else { return Ok(false); };
+    if ollama_nodes::device_profile_mismatch(&view) {
+        return Err(ModelinferError::new(codes::PARAM_INVALID, "target_model_hub_profile_mismatch"));
+    }
+    let profile = view.profile.as_deref()
+        .ok_or_else(|| ModelinferError::new(codes::PARAM_INVALID, "target_model_hub_profile_mismatch"))?;
     ollama_nodes::probe_local_export(app, &target, profile).await.map(|mount| mount.is_some())
 }
 

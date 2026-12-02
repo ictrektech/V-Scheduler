@@ -97,6 +97,9 @@ pub(super) async fn forward(
     if !status.is_success() || modelinfer_error.is_some() {
         let (status, code) = match (modelinfer_error, value["msg"].as_str()) {
             (_, Some("target_model_hub_required")) => (StatusCode::CONFLICT, "NODE_MODEL_HUB_REQUIRED"),
+            (_, Some("target_model_hub_profile_mismatch")) => (StatusCode::CONFLICT, "NODE_MODEL_HUB_PROFILE_MISMATCH"),
+            (_, Some("target_model_hub_unavailable")) => (StatusCode::CONFLICT, "NODE_MODEL_HUB_UNAVAILABLE"),
+            (_, Some("target_model_hub_check_failed")) => (StatusCode::BAD_GATEWAY, "NODE_MODEL_HUB_CHECK_FAILED"),
             (_, Some("image_pull_failed")) => (StatusCode::BAD_GATEWAY, "NODE_IMAGE_PULL_FAILED"),
             (_, Some("container_start_failed")) => {
                 (StatusCode::BAD_GATEWAY, "NODE_CONTAINER_START_FAILED")

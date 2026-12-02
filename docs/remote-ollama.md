@@ -3,6 +3,11 @@
 ## 部署和调用
 
 1. 在「节点管理 → 节点与权限 → SSH 算力节点」登记有 Docker 的节点，并指定硬件 Profile。在「节点管理 → 分节点后端」选择节点，点击「部署分节点后端」。独立部署创建权重管理和 Ollama 两个容器，使用专用 Docker 卷和端口，目标只需 SSH 和 Docker。同一部署已经运行时直接使用其节点后端。目标上的 VOS V-Scheduler 继续独立运行，界面仍可查看和撤销旧版接入记录。节点标签横向排列。点击可展开节点详情，再点一次收起。展开后查看部署阶段、权重任务与实际运行状态。
+
+分节点部署自动准备镜像，完成后显示「就绪」。在镜像准备前核对目标主机和设备 Profile。轮询部署记录时，`last_error` 可返回 `OLLAMA_NODE_TARGET_IS_LOCAL`（改选其他节点）、`OLLAMA_NODE_PROFILE_MISMATCH`（核对节点设置）、`OLLAMA_NODE_IDENTITY_CHECK_FAILED`（检查 SSH）或 `OLLAMA_NODE_START_FAILED`（检查容器运行时）。
+
+Deployment prepares its images automatically and shows Ready after completion. Before pulling images, it verifies the target host and device Profile. Poll `last_error` for `OLLAMA_NODE_TARGET_IS_LOCAL` (select a different node), `OLLAMA_NODE_PROFILE_MISMATCH` (check node settings), `OLLAMA_NODE_IDENTITY_CHECK_FAILED` (check SSH), or `OLLAMA_NODE_START_FAILED` (check the container runtime).
+
 2. 在分节点的「准备模型权重」选择来源 `ollama`、`hf` 或 `ms`。目标节点直接下载支持 Ollama 模型名或 HF/MS 的 `org/repo`。只读 NFS 从已挂载的主 Model Hub 读取，SSH 从主节点的 Model Hub 复制并验证 SHA-256。NFS 共享未就绪时可选择 SSH 或在目标节点下载。已有 VOS 实例使用其自己的 Model Hub。
 3. 等待任务完成。对 Ollama 权重选择对话、向量或重排并启动模型。HF/MS 文件可由目标节点上的兼容推理服务使用。Ollama 启动需要已导入的 Ollama 模型名。按模型实际能力选择服务。
 4. 在「模型与上游」按目标节点名称找到模型。复制「调用方式」的地址与完整模型 ID。使用管理员签发的模型访问 Key 或有权限的 VOS 用户令牌。在需要调度策略时为该上游设置资源预算和绑定，管理员也可以明确对单个模型直接放行。

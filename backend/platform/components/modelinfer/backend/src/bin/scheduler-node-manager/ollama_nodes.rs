@@ -37,6 +37,48 @@ fn failed(code: &'static str) -> ModelinferError {
     ModelinferError::new(codes::SSH_COMMAND_FAILED, code)
 }
 
+pub(super) fn device_profile_mismatch(node: &NodeView) -> bool {
+    incompatible_device_profile(node.profile.as_deref(), node.detected_profile.as_deref())
+}
+
+fn incompatible_device_profile(selected: Option<&str>, detected: Option<&str>) -> bool {
+    matches!(selected, Some("jetson-orin" | "jetson-thor" | "dgx-spark"))
+        && detected.is_some()
+        && selected != detected
+        && (selected, detected) != (Some("jetson-thor"), Some("dgx-spark"))
+}
+
+async fn check_deploy_target(app: &Manager, target: &SshTarget, node: &NodeView) -> std::result::Result<(), ModelinferError> {
+    let local = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map_err(|_| failed("ollama_node_identity_check_failed"))?;
+    let script = r#"set -e
+cat /proc/sys/kernel/random/boot_id
+if [ -r /proc/device-tree/compatible ]; then tr '\000' '\n' </proc/device-tree/compatible; fi
+cat /sys/class/dmi/id/product_name 2>/dev/null || true
+"#;
+    let remote = app.ssh.run_with_docker_input(
+        target,
+        "/bin/sh -s",
+        std::io::Cursor::new(script.as_bytes()),
+        Duration::from_secs(10),
+    ).await.map_err(|_| failed("ollama_node_identity_check_failed"))?;
+    let (remote_id, board) = remote.stdout.split_once('\n').unwrap_or((&remote.stdout, ""));
+    let valid = |id: &str| id.len() == 36 && wire::owner_valid(&id.replace('-', ""));
+    if !remote.success() || !valid(local.trim()) || !valid(remote_id.trim()) {
+        return Err(failed("ollama_node_identity_check_failed"));
+    }
+    if local.trim() == remote_id.trim() {
+        return Err(failed("ollama_node_target_is_local"));
+    }
+    let detected = nodes::profile::detect(&node.arch, board, "")
+        .filter(|profile| matches!(*profile, "jetson-orin" | "jetson-thor" | "dgx-spark"))
+        .or(node.detected_profile.as_deref());
+    if incompatible_device_profile(node.profile.as_deref(), detected) {
+        return Err(failed("ollama_node_profile_mismatch"));
+    }
+    Ok(())
+}
+
 fn valid_mirror(value: &str) -> bool {
     !value.contains('\'')
         && !value.chars().any(char::is_whitespace)
@@ -259,66 +301,79 @@ pub(super) async fn local_export(app: &Manager, target: &SshTarget, profile: &st
 pub(super) async fn probe_local_export(
     app: &Manager, target: &SshTarget, profile: &str,
 ) -> std::result::Result<Option<LocalExport>, ModelinferError> {
-    let Some(suffix) = wire::service_suffix(profile) else { return Ok(None); };
+    let Some(suffix) = wire::service_suffix(profile) else {
+        return Err(failed("target_model_hub_profile_mismatch"));
+    };
     let script = format!(r#"set -eu
 docker ps -q >/dev/null 2>&1 || exit 2
 if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then
     owner=$(docker inspect -f '{{{{index .Config.Labels "{LABEL}"}}}}' '{PREFIX}-hub')
-    [ "$(docker inspect -f '{{{{.State.Running}}}} {{{{index .Config.Labels "{LABEL}.profile"}}}}' '{PREFIX}-hub')" = 'true {profile}' ]
-    case "$owner" in ''|*[!0-9a-f]*) exit 1 ;; esac
-    [ "${{#owner}}" = 32 ]
+    [ "$(docker inspect -f '{{{{index .Config.Labels "{LABEL}.profile"}}}}' '{PREFIX}-hub')" = '{profile}' ] || exit 4
+    [ "$(docker inspect -f '{{{{.State.Running}}}}' '{PREFIX}-hub')" = 'true' ] || exit 3
+    case "$owner" in ''|*[!0-9a-f]*) exit 3 ;; esac
+    [ "${{#owner}}" = 32 ] || exit 3
     volume="{PREFIX}-$owner-data"
-    [ "$(docker volume inspect -f '{{{{index .Labels "{LABEL}"}}}}' "$volume")" = "$owner" ]
-    docker inspect -f '{{{{range .Mounts}}}}{{{{println .Type .Name .Destination .RW}}}}{{{{end}}}}' '{PREFIX}-hub' | grep -Fx "volume $volume /data true" >/dev/null
-    docker exec '{PREFIX}-hub' test -d /data/export
-    docker exec '{PREFIX}-hub' test -d /data/ollama/models
+    [ "$(docker volume inspect -f '{{{{index .Labels "{LABEL}"}}}}' "$volume")" = "$owner" ] || exit 3
+    docker inspect -f '{{{{range .Mounts}}}}{{{{println .Type .Name .Destination .RW}}}}{{{{end}}}}' '{PREFIX}-hub' | grep -Fx "volume $volume /data true" >/dev/null || exit 3
+    docker exec '{PREFIX}-hub' test -d /data/export || exit 3
+    docker exec '{PREFIX}-hub' test -d /data/ollama/models || exit 3
     printf 'volume %s\n' "$owner"
     exit 0
 fi
 
+for search in -q -aq; do
 for service in node-backend-{suffix} controller-{suffix}; do
     set --
-    for c in $(docker ps -q --filter "label=com.docker.compose.service=$service"); do
+    for c in $(docker ps "$search" --filter "label=com.docker.compose.service=$service"); do
         project=$(docker inspect -f '{{{{index .Config.Labels "com.docker.compose.project"}}}}' "$c")
         case "$project" in vos-app-com-ictrek-v-scheduler-*) ;; *) continue ;; esac
         docker inspect -f '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' "$c" | grep -Fxq 'MODEL_HUB_PROFILE={profile}' || continue
         set -- "$@" "$c"
     done
-    [ "$#" -le 1 ] || exit 1
+    [ "$#" -le 1 ] || exit 3
     [ "$#" -eq 1 ] || continue
+    [ "$(docker inspect -f '{{{{.State.Running}}}}' "$1")" = true ] || exit 3
     source=$(docker inspect -f '{{{{range .Mounts}}}}{{{{if and (eq .Type "bind") (eq .Destination "/data") .RW}}}}{{{{println .Source}}}}{{{{end}}}}{{{{end}}}}' "$1")
-    case "$source" in /*) ;; *) exit 1 ;; esac
-    root=$(realpath -e "$source")
-    [ "$root" != / ]
-    for subdir in export ollama/models; do
-        path=$(realpath -e "$root/$subdir")
-        [ "$path" = "$root/$subdir" ]
-        [ -d "$path" ]
-        fs=$(findmnt -n -o FSTYPE --target "$path")
-        case "$fs" in ''|nfs|nfs4) exit 1 ;; esac
-    done
+    case "$source" in /*) ;; *) exit 3 ;; esac
+    root=$(realpath -e "$source") || exit 3
+    [ "$root" != / ] || exit 3
+    docker exec "$1" /bin/sh -ec '
+        for path in /data/export /data/ollama/models; do
+            [ "$(realpath -e "$path")" = "$path" ] && [ -d "$path" ] || exit 1
+            fs=$(stat -f -c %T "$path")
+            case "$fs" in ""|nfs|nfs4) exit 1 ;; esac
+        done
+    ' || exit 3
     printf 'bind %s\n' "$root"
     exit 0
 done
+done
+services=$(docker ps -a --format '{{{{.Label "com.docker.compose.project"}}}} {{{{.Label "com.docker.compose.service"}}}}') || exit 2
+if printf '%s\n' "$services" | grep -Eq '^vos-app-com-ictrek-v-scheduler-[^ ]+ (node-backend|controller)-'; then
+    exit 4
+fi
 exit 1
 "#);
     let out = app.ssh.run_with_docker_input(
         target, "/bin/sh -s", std::io::Cursor::new(script.into_bytes()), Duration::from_secs(10)
     ).await?;
-    if out.exit_code == 2 {
+    match out.exit_code {
+        0 => {}
+        1 => return Ok(None),
+        3 => return Err(failed("target_model_hub_unavailable")),
+        4 => return Err(failed("target_model_hub_profile_mismatch")),
+        _ => return Err(failed("target_model_hub_check_failed")),
+    }
+    let Some((kind, source)) = out.stdout.trim().split_once(' ') else {
         return Err(failed("target_model_hub_check_failed"));
-    }
-    if !out.success() {
-        return Ok(None);
-    }
-    let Some((kind, source)) = out.stdout.trim().split_once(' ') else { return Ok(None); };
-    Ok(match kind {
-        "volume" if wire::owner_valid(source) => Some(LocalExport::Volume(format!("{PREFIX}-{source}-data"))),
+    };
+    match kind {
+        "volume" if wire::owner_valid(source) => Ok(Some(LocalExport::Volume(format!("{PREFIX}-{source}-data")))),
         "bind" if source.starts_with('/')
             && source.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"/-._".contains(&ch))
-            && source != "/" => Some(LocalExport::Bind(source.to_owned())),
-        _ => None,
-    })
+            && source != "/" => Ok(Some(LocalExport::Bind(source.to_owned()))),
+        _ => Err(failed("target_model_hub_check_failed")),
+    }
 }
 
 fn deploy_script(bundle: &Bundle, mount: Option<String>) -> String {
@@ -528,6 +583,9 @@ pub async fn lifecycle(
     let target = nodes::ssh_target_of(&node);
     if matches!(&target.auth, modelinfer::ssh::SshAuth::Local) {
         return Err(failed("ollama_node_target_is_local"));
+    }
+    if matches!(command.action, Action::Deploy) {
+        check_deploy_target(&app, &target, &view).await?;
     }
     // Serialize lifecycle operations on a target only. A large image transfer
     // must not block the other targets or their health checks.
@@ -880,6 +938,14 @@ pub async fn proxy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thor_images_are_not_selected_for_an_orin_node() {
+        assert!(incompatible_device_profile(Some("jetson-thor"), Some("jetson-orin")));
+        assert!(!incompatible_device_profile(Some("jetson-orin"), Some("jetson-orin")));
+        assert!(!incompatible_device_profile(Some("arm-cpu"), Some("jetson-orin")));
+        assert!(!incompatible_device_profile(Some("jetson-thor"), Some("dgx-spark")));
+    }
 
     #[test]
     fn hub_exec_keeps_the_destination_and_content_type_fixed() {

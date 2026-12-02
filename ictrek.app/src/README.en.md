@@ -1,5 +1,7 @@
 # V-Scheduler Resource Scheduling
 
+
+Choose a different machine in Remote Node Backends. Deployment prepares images automatically and shows Ready when complete. The target Model Hub check offers deployment when a backend is missing. If the existing service is unavailable or the Profile differs, check the service, weight directories, or node settings.
 Under **Node Management → Remote Node Backends**, select **Deploy node backend** to deploy and connect the standalone node backend and Ollama containers in one action. Select a node tab to expand or collapse full-width details, including image preparation, archive transfer and model weight progress. Choose direct download on the target, read-only Model Hub NFS, or SSH copying to prepare weights. Start Ollama models by role and configure access keys from **Models & upstreams**. Removing a managed group retains its private weights by default. See **API Documentation → Scheduling Management API → Remote Ollama** for the integration contract.
 
 With primary NFS enabled, **Remote Node Backends → Node weights** lists ready shared models automatically. SSH application backends can open the read-only files at `/modelhub-shared`. Ollama validates and links shared weights when starting the model. Workers with the deployment channel can generate a manifest using `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest`.
