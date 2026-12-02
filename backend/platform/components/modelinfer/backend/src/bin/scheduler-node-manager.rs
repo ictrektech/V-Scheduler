@@ -513,7 +513,7 @@ async fn application_backend(
             let channel_env = instance.channel_token.as_deref()
                 .map(|token| format!("--mount 'type=volume,source={name}-data,target=/data' --env 'V_SCHEDULER_BACKEND_CHANNEL_TOKEN={token}' "))
                 .unwrap_or_default();
-            let model_hub = if instance.channel_token.is_some() && node.app_model_hub_nfs {
+            let model_hub = if node.app_model_hub_nfs {
                 mount_model_hub(&target, &instance.id).await
             } else {
                 None

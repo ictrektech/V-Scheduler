@@ -55,6 +55,8 @@ export const messages:Record<string,[string,string]>={
  "撤销中":["Removing", "撤銷中"],
  "撤销失败":["Removal failed", "撤銷失敗"],
  "准备模型权重":["Prepare model weights", "準備模型權重"],
+ "主节点 NFS（只读）":["Primary NFS (read-only)", "主節點 NFS（唯讀）"],
+ "开启 NFS 的 SSH 节点会把主节点权重只读挂到应用后端的 /modelhub-shared。应用可直接使用共享文件。支持部署通道的 worker 也可按模型 ID 从 NFS 或目标 Model Hub 生成清单。":["On SSH nodes with NFS enabled, the app backend can read the primary weights at /modelhub-shared. Workers that support the deployment channel can also generate a manifest from NFS or the target Model Hub by model ID.", "開啟 NFS 的 SSH 節點會把主節點權重唯讀掛到應用後端的 /modelhub-shared。應用可直接使用共享檔案。支援部署通道的 worker 也可按模型 ID 從 NFS 或目標 Model Hub 產生清單。"],
  "准备权重":["Prepare weights", "準備權重"],
  "目标节点直接下载":["Download on target node", "目標節點直接下載"],
  "只读 NFS":["Read-only NFS", "唯讀 NFS"],

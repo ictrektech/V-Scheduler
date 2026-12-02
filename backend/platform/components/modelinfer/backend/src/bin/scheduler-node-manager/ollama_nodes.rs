@@ -446,6 +446,19 @@ rmdir '{dir}' 2>/dev/null || true
     )
 }
 
+fn verify_nfs_script(owner: &str) -> String {
+    let dir = model_hub_mount_dir(owner);
+    format!(
+        "set -eu\n\
+         findmnt -rn -M '{dir}' -o FSTYPE | grep -Eq '^nfs4?$'\n\
+         containers=$(docker ps -q --filter 'label={LABEL}={owner}')\n\
+         test -n \"$containers\"\n\
+         for container in $containers; do\n\
+           docker inspect --format '{{{{range .Mounts}}}}{{{{println .Type .Source .Destination .RW}}}}{{{{end}}}}' \"$container\" | grep -Fxq 'bind {dir} /modelhub-shared false'\n\
+         done\n"
+    )
+}
+
 pub(super) struct DeploymentProgress {
     phase: &'static str,
     images_ready: usize,
@@ -568,12 +581,10 @@ pub async fn lifecycle(
             && node.app_model_hub_nfs
             && app
                 .ssh
-                .run_with_timeout(
+                .run_with_docker_input(
                     &target,
-                    &format!(
-                        "mountpoint -q '{}'",
-                        model_hub_mount_dir(&command.bundle.owner)
-                    ),
+                    "/bin/sh -s",
+                    std::io::Cursor::new(verify_nfs_script(&command.bundle.owner).into_bytes()),
                     Duration::from_secs(5),
                 )
                 .await

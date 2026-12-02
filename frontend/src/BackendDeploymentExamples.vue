@@ -42,7 +42,7 @@ const json=(value:unknown)=>JSON.stringify(value,null,2)
   </template>
   <h2 v-if="transferOnly">{{t('跨节点模型权重传输')}}</h2>
   <h3 v-else>{{t('跨节点模型权重传输')}}</h3>
-  <p>{{t('当前权重通道用于 Image Studio。其他应用可参考规范，接入时需要 Scheduler 支持其部署通道。')}}</p>
+  <p>{{t('开启 NFS 的 SSH 节点会把主节点权重只读挂到应用后端的 /modelhub-shared。应用可直接使用共享文件。支持部署通道的 worker 也可按模型 ID 从 NFS 或目标 Model Hub 生成清单。')}}</p>
   <p>{{t('应用先探测目标节点的只读 Model Hub。共享不可用时，从主应用通过 Scheduler 部署通道按字节偏移续传权重；目标 worker 校验 SHA-256 后使用自己的持久卷。')}}</p>
   <a :href="weightTransferGuide" download="model-weight-transfer.md">{{t('下载权重传输规范')}}</a>
  </section>

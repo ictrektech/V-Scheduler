@@ -349,6 +349,11 @@ pub async fn action(hub: &Hub, service: &Value, request: Value, start: bool) -> 
         return crate::router::builtin_model_action(role, model, start).await;
     }
     let ollama = service["kind"] == "ollama";
+    if ollama && start && service["metadata"]["builtin"] == true {
+        if let Some(share) = super::node_weights::shared_store() {
+            super::node_weights::prepare_shared_ollama(hub, share, model).await?;
+        }
+    }
     let role = request["mode"]
         .as_str()
         .or(service["role"].as_str())

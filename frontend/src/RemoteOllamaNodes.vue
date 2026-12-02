@@ -10,7 +10,7 @@ type Group = {
   deployment_progress?: { phase: string; images_ready: number; images_total: number; image_step?: string; bytes_processed?: number; bytes_total?: number }
   roles: { role: string; port: number | null; model_prefix: string; endpoint: string }[]
 }
-type Model = { model_id: string; source: 'hf' | 'ms' | 'ollama'; status: string; weight_transport?: 'ssh' | 'nfs' }
+type Model = { model_id: string; source: 'hf' | 'ms' | 'ollama'; status: string; weight_transport?: 'ssh' | 'nfs'; shared_read_only?: boolean }
 type Job = { id?: string; task_id?: string; model_id: string; state?: string; phase?: string; method?: string; bytes_total?: number; bytes_received?: number; progress?: number; error?: string; error_msg?: string }
 type Runtime = { id: string; gateway_reachable?: boolean; models?: { name?: string; model?: string; running?: boolean }[]; running_models?: { name?: string; model?: string }[]; error?: string }
 const props=defineProps<{ request: (path: string, body?: unknown, method?: string) => Promise<any>; t: (text: string)=>string; modelHubTarget?: {id:string;name:string} }>()
@@ -244,10 +244,10 @@ onUnmounted(()=>{requestRevision++;if(poll)clearInterval(poll)})
      <summary>{{t('节点权重')}} <small>{{weightModels.length}}</small></summary>
     <label>{{t('启动目标')}}<select v-model="role"><option v-for="item in group.roles" :key="item.role" :value="item.role">{{t(roleNames[item.role])}}</option></select></label>
     <table v-if="weightModels.length" class="data"><thead><tr><th>{{t('模型 ID')}}</th><th>{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
-     <tbody><tr v-for="model in weightModels" :key="model.model_id"><td>{{model.model_id}}</td><td>{{label(model.status.toUpperCase())}}</td><td class="row-actions">
+     <tbody><tr v-for="model in weightModels" :key="model.model_id"><td>{{model.model_id}}</td><td>{{model.shared_read_only ? t('主节点 NFS（只读）') : label(model.status.toUpperCase())}}</td><td class="row-actions">
       <button v-if="model.source==='ollama'" class="quiet" :disabled="busy||model.status!=='ready'" @click="modelAction(role,model.model_id,'start')">{{t('启动模型')}}</button>
-      <button class="quiet" :disabled="busy||model.status!=='ready'" @click="update(model)">{{t('更新权重')}}</button>
-      <button class="quiet" :disabled="busy||model.status==='pulling'" @click="deleteModel(model)">{{t('删除权重')}}</button>
+      <button v-if="!model.shared_read_only" class="quiet" :disabled="busy||model.status!=='ready'" @click="update(model)">{{t('更新权重')}}</button>
+      <button v-if="!model.shared_read_only" class="quiet" :disabled="busy||model.status==='pulling'" @click="deleteModel(model)">{{t('删除权重')}}</button>
      </td></tr></tbody>
     </table>
     <p v-else-if="!detailErrors.includes('节点权重暂时无法读取。')" class="empty">{{t('该节点尚无模型权重。')}}</p>

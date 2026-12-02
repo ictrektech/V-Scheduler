@@ -26,6 +26,10 @@ Administrators can use `POST /managed-nodes/model-hub-check` or `POST /managed-n
 
 ## 宿主机挂载 / Host mounts
 
+启用 NFS 后，新部署的 SSH 应用后端可直接从 `/modelhub-shared` 打开权重。支持部署通道的应用可用 `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest` 让 worker 从 NFS 或目标节点 Model Hub 生成清单。该接口不传输权重。由 Scheduler 调度的模型仍须完成应用校验和执行器登记。
+
+With NFS enabled, newly deployed SSH application backends can open weights directly under `/modelhub-shared`. Applications that implement the deployment channel can request a worker-generated manifest from either NFS or the target Model Hub via `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest`. The request sends no weight bytes. Models dispatched by Scheduler still require application verification and executor registration.
+
 下表适用于托管 SSH 节点。`<hub-root>` 是 VOS 安装配置「模型共享目录」的实际宿主机路径，对应 `MODEL_HUB_SHARED_MODELS_PATH`，默认 `/data/vos_workspace/model_hub`。`<owner>` 是分节点后端组的拥有者标识，`<deployment-id>` 是应用后端部署 ID。
 
 This table covers managed SSH nodes. `<hub-root>` is the actual host path set by **Shared Models Directory** (`MODEL_HUB_SHARED_MODELS_PATH`) in the VOS installation. Its default is `/data/vos_workspace/model_hub`. `<owner>` identifies the owner of the remote backend group, and `<deployment-id>` is the application backend deployment ID.
@@ -68,7 +72,7 @@ Open **API Documentation → Cross-node model weight transfer** in V-Scheduler f
 | Method and suffix | Request / 请求 | Success `data` / 成功结果 |
 | --- | --- | --- |
 | `GET /model-hub` | Probe the target mount / 探测目标共享挂载 | `state` is `ready` or `unavailable` |
-| `GET /model-hub/models/{model_id}/manifest` | For `local` transport and a worker with catalog support. Empty body / 本地权重方式，须由 worker 支持按模型 ID 生成清单，空请求体。 | Shared manifest with `model_id`, `source=shared` and `files[]` ready to submit. / 可直接提交的共享清单。 |
+| `GET /model-hub/models/{model_id}/manifest` | For `local` or `nfs` and a worker with catalog support. Empty body / 适用于目标 Model Hub 和 NFS，共享清单由 worker 生成，空请求体。 | Shared manifest with `model_id`, `source=shared` and `files[]` ready to submit. / 可直接提交的共享清单。 |
 | `POST /transfers` | JSON manifest / JSON 清单 | Transfer receipt / 传输回执 |
 | `GET /transfers/{transfer_id}` | Read the current offset after an interruption / 断线后读取当前偏移 | Transfer receipt |
 | `PUT /transfers/{transfer_id}/files/{file_id}?offset=<bytes>` | `Content-Type: application/octet-stream`, 1 byte to 1 MiB / 二进制原始数据 | `received_bytes` |

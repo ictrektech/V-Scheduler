@@ -121,7 +121,7 @@ pub(super) async fn local_manifest(
     Path((id, model_id)): Path<(String, String)>,
 ) -> Api<Json<Value>> {
     if !wire::model_identifier(&model_id) { return Err(invalid()); }
-    if probe_model_hub(&app, &headers, &id).await? != Some("local") {
+    if !matches!(probe_model_hub(&app, &headers, &id).await?, Some("local" | "nfs")) {
         return Err(Error(StatusCode::CONFLICT, "BACKEND_SHARED_MODEL_HUB_UNAVAILABLE"));
     }
     backend_deployments::exchange(&app, &headers, &id, wire::Operation::LocalWeightManifest { model_id }, &[]).await

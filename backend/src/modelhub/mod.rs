@@ -209,14 +209,27 @@ async fn models(
     if !["all", "ready", "pulling", "failed", "deleting"].contains(&status) {
         return Err(bad("invalid status"));
     }
+    let mut registry = h.store.entries("models")?;
+    let registry = registry.as_object_mut().unwrap();
+    let share = node_weights::shared_store();
+    if let Some(share) = &share {
+        for (id, model) in node_weights::shared_models(share) {
+            registry.entry(id).or_insert(model);
+        }
+    }
     let mut values = vec![];
-    for (id, model) in h.store.entries("models")?.as_object().unwrap() {
+    for (id, model) in registry {
         if status != "all" && model["status"] != status {
             continue;
         }
         let mut model = model.clone();
         model["model_id"] = json!(id);
-        if let Ok(path) = h.store.access(&model) {
+        let store = if model["shared_read_only"] == true {
+            share.as_ref().unwrap_or(&h.store)
+        } else {
+            &h.store
+        };
+        if let Ok(path) = store.access(&model) {
             model["access_path"] = json!(if std::path::Path::new(
                 model["path"].as_str().unwrap_or("")
             )
@@ -316,8 +329,18 @@ async fn files(
     State(h): State<Arc<Hub>>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Api<Json<Value>> {
-    let m = h.store.model(parameter(&q, "model_id")?)?;
-    let items = h.store.local_files(&m)?;
+    let id = parameter(&q, "model_id")?;
+    let share = node_weights::shared_store();
+    let (store, m) = match h.store.model(id) {
+        Ok(model) => (&h.store, model),
+        Err(error) => {
+            let store = share.as_ref().ok_or(error)?;
+            let (_, model) = node_weights::shared_models(store).find(|(key, _)| key == id)
+                .ok_or_else(|| bad("model not found"))?;
+            (store, model)
+        }
+    };
+    let items = store.local_files(&m)?;
     Ok(Json(
         json!({"model_id":m["model_id"],"source":m["source"],"total_size":items.iter().map(|v|v["size"].as_u64().unwrap_or(0)).sum::<u64>(),"files":items}),
     ))

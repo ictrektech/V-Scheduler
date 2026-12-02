@@ -114,11 +114,11 @@
       "get": {
         "operationId": "getApplicationBackendLocalWeightManifest",
         "summary": "Read the target model weight manifest / 读取目标节点权重清单",
-        "description": "Describe the files of a known model in the target worker’s read-only Model Hub export. Requires the deployment owner or VOS administrator, running SSH deployment and local transport. Submit the returned data as a shared transfer manifest and complete verification before registration. Directory paths are relative to /modelhub-shared and SHA-256 hashes are lowercase hex. No file content is returned.",
+        "description": "Describe the files of a known model on the worker’s read-only Model Hub mount. Requires the deployment owner or VOS administrator, a running SSH deployment, and local or nfs transport. Submit the returned data as a shared transfer manifest and complete verification before registration. Directory paths are relative to /modelhub-shared and SHA-256 hashes are lowercase hex. No file content is returned.",
         "x-description": {
-          "en": "Describe the files of a known model in the target worker’s read-only Model Hub export. Requires the deployment owner or VOS administrator, running SSH deployment and local transport. Submit the returned data as a shared transfer manifest and complete verification before registration. Directory paths are relative to /modelhub-shared and SHA-256 hashes are lowercase hex. No file content is returned.",
-          "zh-CN": "查询目标 worker 本地 Model Hub 只读导出目录中已知模型的文件清单。仅部署所属应用或 VOS 管理员可访问运行中的 SSH 部署，要求权重方式为 local。使用返回的 data 创建共享传输并完成校验后登记。路径相对于 /modelhub-shared，SHA-256 为小写十六进制。响应不含文件内容。",
-          "zh-TW": "查詢目標 worker 本機 Model Hub 唯讀匯出目錄中已知模型的檔案清單。僅部署所屬應用程式或 VOS 管理員可存取執行中的 SSH 部署，要求權重方式為 local。使用回傳的 data 建立共享傳輸並完成驗證後登記。路徑相對於 /modelhub-shared，SHA-256 為小寫十六進位。回應不含檔案內容。"
+          "en": "Describe the files of a known model on the worker’s read-only Model Hub mount. Requires the deployment owner or VOS administrator, a running SSH deployment, and local or nfs transport. Submit the returned data as a shared transfer manifest and complete verification before registration. Directory paths are relative to /modelhub-shared and SHA-256 hashes are lowercase hex. No file content is returned.",
+          "zh-CN": "查询目标 worker 只读 Model Hub 挂载中已知模型的文件清单。仅部署所属应用或 VOS 管理员可访问运行中的 SSH 部署，权重方式须为 local 或 nfs。使用返回的 data 创建共享传输并完成校验后登记。路径相对于 /modelhub-shared，SHA-256 为小写十六进制。响应不含文件内容。",
+          "zh-TW": "查詢目標 worker 唯讀 Model Hub 掛載中已知模型的檔案清單。僅部署所屬應用程式或 VOS 管理員可存取執行中的 SSH 部署，權重方式須為 local 或 nfs。使用回傳的 data 建立共享傳輸並完成驗證後登記。路徑相對於 /modelhub-shared，SHA-256 為小寫十六進位。回應不含檔案內容。"
         },
         "security": [
           {
@@ -12599,14 +12599,14 @@
     "/ollama-nodes/{id}/models": {
       "get": {
         "summary": "List node weights",
-        "description": "List node weights",
+        "description": "List node weights, including ready models visible on the primary NFS mount. Local entries take precedence. Shared entries have weight_transport=nfs and shared_read_only=true.",
         "x-summary": {
           "zh-CN": "列出节点权重",
           "en": "List node weights"
         },
         "x-description": {
-          "zh-CN": "列出节点权重",
-          "en": "List node weights"
+          "zh-CN": "列出节点权重，包括主节点 NFS 上可读取的就绪模型。同 ID 的节点本地记录优先。共享条目包含 weight_transport=nfs 和 shared_read_only=true。",
+          "en": "List node weights, including ready models visible on the primary NFS mount. Local entries take precedence. Shared entries have weight_transport=nfs and shared_read_only=true."
         },
         "security": [
           {

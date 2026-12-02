@@ -28,6 +28,10 @@ If the target cannot reach Hugging Face, enable `HF_MIRROR_ENABLED` and set `HF_
 
 [独立节点的权重卷、NFS 挂载点和应用复用路径 / Standalone node volumes, NFS mount points and application reuse](model-weight-transfer.md#宿主机挂载--host-mounts)
 
+主节点 NFS 挂载可用时，「节点权重」和 `GET /ollama-nodes/{id}/models` 会列出共享中可访问的就绪模型。本节点已有记录优先，同 ID 只显示一项。直接共享的记录带 `weight_transport: "nfs"` 和 `shared_read_only: true`，HF 和 ModelScope 可用 `/models/files` 读取文件清单。启动共享的 Ollama 模型时，节点后端自动校验并建立本地索引，权重仍从 NFS 读取。共享源文件应在主节点管理。
+
+With the primary NFS mount available, **Node weights** and `GET /ollama-nodes/{id}/models` include accessible, ready models on the share. An existing local record takes precedence for the same ID. Directly shared entries carry `weight_transport: "nfs"` and `shared_read_only: true`. Use `/models/files` to inspect HF and ModelScope files. Starting a shared Ollama model verifies its weights and creates the local index automatically. Weight reads still go to NFS. Manage shared source files on the primary.
+
 主节点运行 controller、独立节点后端及一个 Ollama 容器。分节点一键部署节点后端和 Ollama 两个容器。Ollama 容器内保留对话、向量和重排三个进程。主节点承担 PGV、调度、准入和 Key。Model Hub 在两种部署中使用同一启动入口，分节点上的 Ollama 默认空闲启动。已部署的旧四容器组可继续使用。需要切换时，在无运行任务时删除该部署并保留权重，再按同一节点重新部署。接入同 Profile 的现有服务组后可从主节点管理其模型，撤销接入时保留该组。
 
 The primary runs three containers: controller, independent node backend and Ollama. A remote deployment starts the node backend and Ollama containers. The Ollama container starts separate chat, embedding and rerank processes with no models preloaded. PGV, scheduling, admission and API keys stay on the primary. Both roles use the same Model Hub startup. Existing four-container groups remain usable. To switch layouts, remove the idle deployment while retaining its weights, then deploy it again on that node. An attached group keeps its services when detached.

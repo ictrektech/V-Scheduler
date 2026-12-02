@@ -34,6 +34,8 @@ HF 和 ModelScope 的 `current` 指向 `snapshots/<revision>`。新任务可读�
 
 HF and ModelScope publish `current` as a link to `snapshots/<revision>`. Resolve that link for new work and pin the verified snapshot for repeatable runs. Ollama uses its native manifests and blobs. After target downloads or SSH copies are published, use the same paths in the target Model Hub. The application-specific copy fallback uses `/data/weight-transfers/<transfer_id>/<file_id>/<basename>` in the deployment’s private volume.
 
+主节点 NFS 可用时，分节点自动列出可访问的就绪共享模型。应用后端可直接读取 `/modelhub-shared`，并可通过部署通道请 worker 从共享生成清单。With the primary NFS mount available, remote nodes automatically list accessible, ready shared models. Application backends can read `/modelhub-shared` directly or request a worker-generated manifest through the deployment channel.
+
 1. 在「节点管理 → SSH 算力节点」选「复用目标节点 Model Hub（无需 NFS）」。在目标机启动 Model Hub，按目录准备权重，再启动或停启应用后端。
 2. 应用服务身份调用 `GET /managed-nodes` 读取配置，调用 `GET /backend-deployments/{id}/model-hub` 核对实际挂载。以 `weight_transport=local` 进入目标机只读权重流程，以 `nfs` 进入主节点只读共享流程。
 3. 用 `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest` 获取支持该接口的 worker 的本地文件清单。提交清单、完成校验，再登记模型。目标分节点的下载和 SSH 复制共用 `POST /ollama-nodes/{id}/transfers`，失败后调用原任务的 `/retry`。

@@ -96,6 +96,55 @@ pub(super) fn allowed_share(path: &FilePath) -> bool {
     enabled() && path.starts_with(FilePath::new(SHARE).join("export"))
 }
 
+pub(super) fn shared_store() -> Option<Store> {
+    enabled().then(|| Store { root: SHARE.into() })
+}
+
+// The primary publishes its model registry atomically. Read it without taking
+// a write lock on the read-only mount or copying entries into the local registry.
+pub(super) fn shared_models(store: &Store) -> impl Iterator<Item = (String, Value)> + '_ {
+    let registry = storage::read(&store.root.join("registry/models.json"))
+        .ok().flatten().and_then(|value| value.as_object().cloned()).unwrap_or_default();
+    registry.into_iter().filter_map(|(key, mut model)| {
+        let source = model["source"].as_str()?;
+        if model["status"] != "ready" {
+            return None;
+        }
+        let id = canonical(source, &key).ok()?;
+        let root = store.model_root(source, &id).ok()?;
+        let ollama = source == "ollama";
+        model["path"] = json!(root);
+        if ollama {
+            if !root.join(ollama_manifest(&id).ok()?).is_file() {
+                return None;
+            }
+        } else if !store.access(&model).ok()?.is_dir() {
+            return None;
+        }
+        model["model_id"] = json!(id);
+        model["weight_transport"] = json!("nfs");
+        model["shared_read_only"] = json!(true);
+        Some((id, model))
+    })
+}
+
+pub(super) async fn prepare_shared_ollama(hub: &Hub, store: Store, model: &str) -> Result<()> {
+    let id = canonical("ollama", model)?;
+    let local_manifest = hub.store.model_root("ollama", &id)?.join(ollama_manifest(&id)?);
+    if local_manifest.is_file() || !shared_models(&store).any(|(key, _)| key == id) {
+        return Ok(());
+    }
+    let _model = hub.lock_model_change(&id).await?;
+    if !local_manifest.is_file() {
+        ensure_ready(hub, &id).await?;
+        let plan = tokio::task::spawn_blocking(move || {
+            plan(store.root, &ModelRef { source: "ollama".into(), model_id: id })
+        }).await??;
+        install(hub, &plan.manifest, &plan.files, true)?;
+    }
+    Ok(())
+}
+
 fn worker() -> Api<()> {
     if enabled() {
         Ok(())
@@ -511,6 +560,59 @@ pub(super) async fn shared(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn primary_catalog_resolves_weights_on_target_share() {
+        let root = std::env::temp_dir().join(format!("shared-catalog-{}", uuid::Uuid::new_v4()));
+        let shared = Store::new(root.clone()).unwrap();
+        let id = "ms://publisher/model";
+        let repo = shared.model_root("ms", id).unwrap();
+        let snapshot = repo.join("snapshots/ready");
+        fs::create_dir_all(&snapshot).unwrap();
+        fs::write(snapshot.join("weights.bin"), b"shared").unwrap();
+        publish(&repo, "ready").unwrap();
+        shared.put_model(json!({"model_id":id,"source":"ms","status":"ready","path":"/data/export/ms/publisher/model"})).unwrap();
+        shared.put_model(json!({"model_id":"hf://publisher/absent","source":"hf","status":"ready","path":"/etc"})).unwrap();
+        let rows = shared_models(&shared).collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, id);
+        assert_eq!(rows[0].1["shared_read_only"], true);
+        assert_eq!(shared.local_files(&rows[0].1).unwrap()[0]["path"], "weights.bin");
+        assert_eq!(shared.model(id).unwrap()["path"], "/data/export/ms/publisher/model");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn first_ollama_start_links_primary_weights() {
+        let root = std::env::temp_dir().join(format!("shared-ollama-{}", uuid::Uuid::new_v4()));
+        let shared = Store::new(root.join("primary")).unwrap();
+        let id = "ollama://fixture";
+        let canonical_id = "ollama://fixture:latest";
+        let weights = shared.model_root("ollama", id).unwrap();
+        let digest = format!("{:x}", Sha256::digest(b"abc"));
+        let blob = format!("blobs/sha256-{digest}");
+        fs::create_dir_all(weights.join("blobs")).unwrap();
+        fs::write(weights.join(&blob), b"abc").unwrap();
+        let manifest = ollama_manifest(canonical_id).unwrap();
+        fs::create_dir_all(weights.join(&manifest).parent().unwrap()).unwrap();
+        let entry = json!({"digest":format!("sha256:{digest}"),"size":3});
+        atomic_json(&weights.join(&manifest), &json!({"config":entry,"layers":[entry]})).unwrap();
+        shared.put_model(json!({"model_id":id,"source":"ollama","status":"ready"})).unwrap();
+        let hub = Hub {
+            store: Store::new(root.join("target")).unwrap(),
+            client: reqwest::Client::new(),
+            active: Default::default(),
+            model_locks: Default::default(),
+        };
+        let target = hub.store.model_root("ollama", id).unwrap();
+        assert!(!target.join(&manifest).exists());
+        prepare_shared_ollama(&hub, shared.clone(), "fixture").await.unwrap();
+        prepare_shared_ollama(&hub, shared, "fixture").await.unwrap();
+        assert!(target.join(manifest).is_file());
+        assert_eq!(fs::read_link(target.join(&blob)).unwrap(), weights.join(blob).canonicalize().unwrap());
+        assert_eq!(hub.store.model(canonical_id).unwrap()["weight_transport"], "nfs");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn sha_verified_ssh_snapshot_lands_in_target_store() {
         let scratch = std::env::temp_dir().join(format!("ollama-weights-{}", uuid::Uuid::new_v4()));
