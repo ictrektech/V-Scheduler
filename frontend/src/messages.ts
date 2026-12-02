@@ -24,7 +24,6 @@ export const messages:Record<string,[string,string]>={
  "在目标节点运行独立后端，使用专用端口和权重卷。已部署的同一后端可直接继续使用。":["The standalone backend uses dedicated ports and a weight volume on the target. An existing deployment of the same backend is reused.", "在目標節點執行獨立後端，使用專用連接埠和權重卷。已部署的同一後端可直接繼續使用。"],
  "旧版接入 · 目标主服务":["Legacy attachment · target controller", "舊版接入 · 目標主服務"],
  "就绪":["Ready", "就緒"],
- "不可用":["Unavailable", "無法使用"],
  "撤销接入":["Detach", "撤銷接入"],
  "主节点 NFS 待应用。撤销旧接入后部署独立后端。":["Primary NFS pending. Detach the legacy connection and deploy a standalone backend.", "主節點 NFS 待套用。撤銷舊接入後部署獨立後端。"],
  "管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id}?mode=managed 即可部署并接入独立后端，提交后轮询 GET。mode=existing 是兼容旧版接入的 API 参数。":["Use a VOS administrator Bearer token. PUT /ollama-nodes/{id}?mode=managed deploys and connects the standalone backend. Poll GET after submission. The mode=existing parameter provides legacy attachment compatibility.", "管理 API 使用 VOS 管理員 Bearer 權杖。呼叫 PUT /ollama-nodes/{id}?mode=managed 即可部署並接入獨立後端，送出後輪詢 GET。mode=existing 是相容舊版接入的 API 參數。"],
