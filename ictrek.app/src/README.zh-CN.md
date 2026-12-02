@@ -2,6 +2,8 @@
 
 在「节点管理 → 分节点后端」点击「部署分节点后端」，一步部署并接入独立的节点后端和 Ollama 容器。点节点标签可以展开或收起全宽详情，查看镜像准备、归档传输及权重任务进度。选择目标节点直接下载、Model Hub 只读 NFS 或 SSH 复制准备权重。按角色启动模型，在「模型与上游」配置节点模型的访问 Key。撤销新部署默认保留私有权重。完整契约见「API 文档 → 调度管理 API → 分节点 Ollama」。
 
+启用主节点 NFS 后，「分节点后端 → 节点权重」自动列出共享目录中的就绪模型。SSH 应用后端可直接读取只读挂载 `/modelhub-shared`。共享的 Ollama 模型在启动时校验并链接权重。支持部署通道的 worker 可通过 `GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest` 生成共享清单。
+
 从旧版升级时，在原有存储上显式选择标准硬件 Profile。`amd` 和 `arm` 分别迁移到 `amd-cuda` 和 `arm-cuda`。原 `amd-without-cuda` 和 `arm-without-cuda` 分别迁移到 `amd-cpu` 和 `arm-cpu`。`l4t` 迁移到 `jetson-orin`。`thor-spark` 按设备选择 `jetson-thor` 或 `dgx-spark`。设备只有旧的 `thor-spark` 标识时选择 `jetson-thor`。API 升级须传入新 Profile，回退时选旧包对应的 Profile。应用部署和推理 API 保持一致。
 
 打开「API 文档 → 应用接入 → 为接入应用指定执行节点」，在内置文档中查看目标节点部署、权重校验、模型登记以及指定节点执行的流程与请求示例。Scheduler API 契约保持一致。
