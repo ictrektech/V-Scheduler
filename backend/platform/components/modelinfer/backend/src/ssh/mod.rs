@@ -321,6 +321,41 @@ impl RealSshExec {
         mut input: impl Read + Send + 'static,
         timeout: Duration,
     ) -> Result<SshOutput, ModelinferError> {
+        if target.is_local() {
+            let mut child = local_command(cmd)?
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| local_exec_error(e.to_string()))?;
+            let mut stdin = child.stdin.take().expect("piped stdin");
+            let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+            let reader = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+                loop {
+                    let mut bytes = vec![0_u8; 128 * 1024];
+                    let count = input.read(&mut bytes)?;
+                    if count == 0 { return Ok(()); }
+                    bytes.truncate(count);
+                    if tx.blocking_send(bytes).is_err() { return Ok(()); }
+                }
+            });
+            let write = async move {
+                while let Some(bytes) = rx.recv().await {
+                    stdin.write_all(&bytes).await?;
+                }
+                reader.await.map_err(std::io::Error::other)??;
+                stdin.shutdown().await
+            };
+            let (output, _) = tokio::time::timeout(timeout, async move {
+                tokio::try_join!(child.wait_with_output(), write)
+            }).await.map_err(|_| local_exec_error("Docker input timed out"))?
+                .map_err(|e| local_exec_error(e.to_string()))?;
+            return Ok(SshOutput {
+                exit_code: output.status.code().unwrap_or(-1),
+                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            });
+        }
         let elevate = self.elevate(target);
         let target = target.clone();
         let cmd = cmd.to_owned();

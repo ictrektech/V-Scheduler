@@ -389,7 +389,9 @@ Base: `http://v-scheduler:38120/api/v1`. [Complete OpenAPI](../api/openapi-v1.js
 | POST | `/backend-deployments/{id}/stop` | Stop an application backend / 停止应用后端 |
 | GET | `/compute-profiles` | List built-in and custom compute Profiles / 读取内置及自定义 Profile |
 | POST | `/compute-profiles` | Register a custom compute Profile / 登记自定义 Profile |
-| GET | `/inference/images` | List or filter registered inference images / 读取或筛选已登记的推理镜像 |
+| GET | `/inference/images/catalog` | Read the latest tags from Feishu, independently by column / 按列实时读取飞书最新镜像 |
+| POST | `/inference/images/nodes/{id}` | Check, pull, repair, or remove an image on a managed node / 查询、拉取、修复或删除节点镜像 |
+| GET | `/inference/images` | Read the legacy registered image list / 读取旧版登记的镜像 |
 | POST | `/inference/images` | Register an image reference and supported Profiles / 登记推理镜像和适用 Profile |
 | GET | `/inference/migration/preview` | Inspect the legacy ModelInfer database before migration / 预检旧 ModelInfer 数据库 |
 | POST | `/inference/migration/import` | Import the verified ModelInfer snapshot / 导入已校验的 ModelInfer 快照 |

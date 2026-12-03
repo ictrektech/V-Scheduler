@@ -4,6 +4,8 @@ mod application_backend;
 mod backend_channel;
 #[path = "scheduler-node-manager/image_delivery.rs"]
 mod image_delivery;
+#[path = "scheduler-node-manager/inference_images.rs"]
+mod inference_images;
 #[path = "scheduler-node-manager/ollama_nodes.rs"]
 mod ollama_nodes;
 
@@ -50,6 +52,7 @@ struct Manager {
     connection_errors: tokio::sync::Mutex<HashMap<String, &'static str>>,
     image_jobs: tokio::sync::Mutex<HashMap<String, ImageJob>>,
     image_slots: tokio::sync::Semaphore,
+    inference_images: inference_images::Jobs,
     ollama_lifecycle: tokio::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     ollama_progress: std::sync::Mutex<HashMap<String, ollama_nodes::DeploymentProgress>>,
     ollama_destinations: tokio::sync::Mutex<HashMap<(String,String),HashMap<String,std::net::SocketAddrV4>>>,
@@ -80,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         connection_errors: tokio::sync::Mutex::new(HashMap::new()),
         image_jobs: tokio::sync::Mutex::new(HashMap::new()),
         image_slots: tokio::sync::Semaphore::new(2),
+        inference_images: Default::default(),
         ollama_lifecycle: Default::default(),
         ollama_progress: Default::default(),
         ollama_destinations: Default::default(),
@@ -94,6 +98,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/nodes/{id}/rescan", post(rescan))
         .route("/nodes/{id}/resources", get(resources))
         .route("/nodes/{id}/runtime", post(runtime))
+        .route("/nodes/{id}/inference-images", post(inference_images::handle))
         .route("/nodes/{id}/application-backend", post(application_backend))
         .route("/nodes/{id}/application-backend/channel", post(application_backend_channel))
         .route("/ollama-bundle-progress", get(ollama_nodes::progress))

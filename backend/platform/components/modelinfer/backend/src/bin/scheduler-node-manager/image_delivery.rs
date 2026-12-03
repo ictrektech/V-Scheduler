@@ -1,8 +1,11 @@
 use std::{
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -12,6 +15,7 @@ use modelinfer::{
     ssh::{RealSshExec, SshExec, SshTarget},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 const PULL_TIMEOUT: Duration = Duration::from_secs(150);
 const RELAY_TIMEOUT: Duration = Duration::from_secs(1800);
@@ -103,6 +107,39 @@ pub async fn prepare(
     hardware_arch: &str,
     report: impl Fn(DeliveryProgress),
 ) -> Result<(), ModelinferError> {
+    prepare_image(ssh, target, image, repository, hardware_arch, None, report).await
+}
+
+pub async fn prepare_resumable(
+    ssh: &RealSshExec,
+    target: &SshTarget,
+    image: &str,
+    repository: &str,
+    hardware_arch: &str,
+    node_id: &str,
+    report: impl Fn(DeliveryProgress),
+) -> Result<(), ModelinferError> {
+    prepare_image(
+        ssh,
+        target,
+        image,
+        repository,
+        hardware_arch,
+        Some(node_id),
+        report,
+    )
+    .await
+}
+
+async fn prepare_image(
+    ssh: &RealSshExec,
+    target: &SshTarget,
+    image: &str,
+    repository: &str,
+    hardware_arch: &str,
+    resume_node: Option<&str>,
+    report: impl Fn(DeliveryProgress),
+) -> Result<(), ModelinferError> {
     let arch = if let Some(arch) = target_arch(hardware_arch) {
         arch
     } else {
@@ -160,10 +197,6 @@ pub async fn prepare(
         .prefix("backend-relay-")
         .tempdir_in(&hub)
         .map_err(|_| failure())?;
-    let archive = staging.path().join("image.tar");
-    report(DeliveryProgress::Staging(archive.clone()));
-    let mut copy = tokio::process::Command::new("skopeo");
-    copy.args(["--override-os", "linux", "--override-arch", arch, "copy"]);
     let relay_auth = credentials
         .map(|credentials| {
             let mut authfile = tempfile::NamedTempFile::new_in(staging.path())?;
@@ -172,25 +205,22 @@ pub async fn prepare(
         })
         .transpose()
         .map_err(|_| failure())?;
-    if let Some(authfile) = &relay_auth {
-        copy.arg("--src-authfile").arg(authfile.path());
+    let auth_path = relay_auth.as_ref().map(|auth| auth.path());
+    let archive = staging.path().join("image.tar");
+    if let Some(node_id) = resume_node {
+        return relay_resumable(
+            ssh, target, image, repository, arch, node_id, &inspect, auth_path, &report,
+        )
+        .await;
     }
-    copy.arg(format!("docker://{image}"))
-        .arg(format!("docker-archive:{}:{image}", archive.display()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let downloaded = tokio::time::timeout(RELAY_TIMEOUT, copy.status())
-        .await
-        .is_ok_and(|result| result.is_ok_and(|status| status.success()));
-    if !downloaded {
-        return Err(failure());
-    }
+    copy_relay(image, image, arch, auth_path, &archive, &report).await?;
     let file = std::fs::File::open(&archive).map_err(|_| failure())?;
     let total = file.metadata().map_err(|_| failure())?.len();
     let bytes = Arc::new(AtomicU64::new(0));
-    report(DeliveryProgress::Sending { bytes: bytes.clone(), total });
+    report(DeliveryProgress::Sending {
+        bytes: bytes.clone(),
+        total,
+    });
     let input = CountingReader { file, bytes };
     let load = format!("docker image load >/dev/null && {inspect}");
     if ssh
@@ -201,6 +231,182 @@ pub async fn prepare(
         Ok(())
     } else {
         Err(failure())
+    }
+}
+
+async fn copy_relay(
+    source: &str,
+    image: &str,
+    arch: &str,
+    authfile: Option<&Path>,
+    archive: &Path,
+    report: &impl Fn(DeliveryProgress),
+) -> Result<(), ModelinferError> {
+    report(DeliveryProgress::Staging(archive.to_owned()));
+    let mut copy = tokio::process::Command::new("skopeo");
+    copy.args(["--override-os", "linux", "--override-arch", arch, "copy"]);
+    if let Some(authfile) = authfile {
+        copy.arg("--src-authfile").arg(authfile);
+    }
+    copy.arg(format!("docker://{source}"))
+        .arg(format!("docker-archive:{}:{image}", archive.display()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(RELAY_TIMEOUT, copy.status()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        _ => Err(failure()),
+    }
+}
+
+async fn relay_resumable(
+    ssh: &RealSshExec,
+    target: &SshTarget,
+    image: &str,
+    repository: &str,
+    arch: &str,
+    node_id: &str,
+    inspect: &str,
+    authfile: Option<&Path>,
+    report: &impl Fn(DeliveryProgress),
+) -> Result<(), ModelinferError> {
+    let mut resolve = tokio::process::Command::new("skopeo");
+    resolve.args([
+        "--override-os",
+        "linux",
+        "--override-arch",
+        arch,
+        "inspect",
+        "--no-tags",
+        "--format",
+        "{{.Digest}}",
+    ]);
+    if let Some(authfile) = authfile {
+        resolve.arg("--authfile").arg(authfile);
+    }
+    resolve.arg(format!("docker://{image}")).kill_on_drop(true);
+    let response = tokio::time::timeout(Duration::from_secs(40), resolve.output())
+        .await
+        .map_err(|_| failure())?
+        .map_err(|_| failure())?;
+    let digest = std::str::from_utf8(&response.stdout)
+        .map_err(|_| failure())?
+        .trim();
+    if !response.status.success() || !digest.strip_prefix("sha256:").is_some_and(valid_sha256) {
+        return Err(failure());
+    }
+
+    let cache = image_hub_directory().join("inference-image-relay");
+    std::fs::create_dir_all(&cache).map_err(|_| failure())?;
+    clear_old_relay_files(&cache);
+    let key = hex::encode(Sha256::digest(
+        format!("{node_id}|{image}|{arch}|{digest}").as_bytes(),
+    ));
+    let archive = cache.join(format!("{key}.tar"));
+    if !archive.is_file() {
+        let staging = tempfile::Builder::new()
+            .prefix("pending-")
+            .tempdir_in(&cache)
+            .map_err(|_| failure())?;
+        let partial = staging.path().join("image.tar");
+        copy_relay(
+            &format!("{repository}@{digest}"),
+            image,
+            arch,
+            authfile,
+            &partial,
+            report,
+        )
+        .await?;
+        std::fs::rename(partial, &archive).map_err(|_| failure())?;
+    }
+    let checksum = tokio::process::Command::new("sha256sum")
+        .arg(&archive)
+        .output()
+        .await
+        .map_err(|_| failure())?;
+    if !checksum.status.success() {
+        return Err(failure());
+    }
+    let checksum = std::str::from_utf8(&checksum.stdout)
+        .map_err(|_| failure())?
+        .split_whitespace()
+        .next()
+        .filter(|value| valid_sha256(value))
+        .ok_or_else(failure)?;
+    let mut file = std::fs::File::open(&archive).map_err(|_| failure())?;
+    let total = file.metadata().map_err(|_| failure())?.len();
+    let directory =
+        r#"umask 077; dir="$HOME/.cache/v-scheduler/inference-images"; mkdir -p "$dir" || exit 1"#;
+    let prepare =
+        format!(r#"{directory}; file="$dir/{checksum}.tar"; test ! -L "$file" || exit 1"#);
+    let get_offset =
+        format!(r#"{prepare}; if test -f "$file"; then wc -c <"$file"; else echo 0; fi"#);
+    let answer = ssh.run(target, &get_offset).await?;
+    let offset: u64 = answer
+        .stdout
+        .trim()
+        .parse()
+        .ok()
+        .filter(|size| *size <= total && answer.success())
+        .ok_or_else(failure)?;
+    file.seek(SeekFrom::Start(offset)).map_err(|_| failure())?;
+    let bytes = Arc::new(AtomicU64::new(offset));
+    report(DeliveryProgress::Sending {
+        bytes: bytes.clone(),
+        total,
+    });
+    let input = CountingReader { file, bytes };
+    let load = format!(
+        r#"{prepare}
+         test ! -L "$file.lock" || exit 1
+         exec 9>"$file.lock"; flock -n 9 || exit 1
+         touch "$file" || exit 1
+         test "$(wc -c <"$file")" -eq {offset} || exit 1
+         cat >>"$file" || exit 1
+         test "$(wc -c <"$file")" -eq {total} || exit 1
+         if ! printf '%s  %s\n' '{checksum}' "$file" | sha256sum --check --status; then rm -f "$file"; exit 1; fi
+         docker image load -i "$file" >/dev/null && {inspect} && rm -f "$file""#
+    );
+    if !ssh
+        .run_with_docker_input(target, &load, input, RELAY_TIMEOUT)
+        .await?
+        .success()
+    {
+        return Err(failure());
+    }
+    let _ = std::fs::remove_file(archive);
+    Ok(())
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn clear_old_relay_files(cache: &Path) {
+    let Ok(files) = std::fs::read_dir(cache) else {
+        return;
+    };
+    for entry in files.flatten() {
+        if entry
+            .path()
+            .file_stem()
+            .and_then(|id| id.to_str())
+            .is_some_and(valid_sha256)
+            && entry.path().extension().is_some_and(|ext| ext == "tar")
+            && entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|age| age.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(86400))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 

@@ -513,6 +513,8 @@ pub async fn serve(
         .route("/backend-deployments/{id}/transfers/{transfer_id}/complete", post(backend_transfers::complete))
         .route("/compute-profiles", get(compute_catalog::list_profiles).post(compute_catalog::register_profile))
         .route("/inference/images", get(compute_catalog::list_images).post(compute_catalog::register_image))
+        .route("/inference/images/catalog", get(compute_catalog::live_images))
+        .route("/inference/images/nodes/{id}", post(compute_catalog::node_images))
         .route("/inference/migration/preview", get(modelinfer_migration::preview))
         .route("/inference/migration/import", post(modelinfer_migration::import))
         .route("/inference/runtime/health", get(modelinfer_runtime::health))

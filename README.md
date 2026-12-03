@@ -190,7 +190,7 @@ ModelInfer 和 Image Hub 的 Rust 后端、管理页面及构建定义位于 [�
 
 管理员可在「节点管理 → 迁移 ModelInfer 部署」预览并导入已有部署。VOS 确认旧 ModelInfer 未安装或已卸载后自动启动内置运行时。 更新后的 ModelInfer 支持本机免密节点、部署级脚本覆盖和节点电源操作，见[推理部署操作与 API](docs/inference-migration.md#modelinfer-本机节点部署文件和电源--local-nodes-deployment-files-and-power)。如需保留旧部署，请先停用旧应用并导入，再从左侧导航打开「推理部署」。列表和详情在同一工作区操作。SSH 算力节点在「节点管理」登记。存储集群由独立的 VOS 集群管理应用维护。对应端点可在「API 文档 → 调度管理 API」查看。现有推理运行时及迁移接口契约保持一致。文件备份、运行时启用和集群配置见 [迁移与集群节点指南](docs/inference-migration.md)。
 
-「推理部署 → 推理镜像」公开已登记的镜像地址与适用 Profile，所有已登录的 VOS 用户都能查看。管理员可以勾选八个内置 Profile，也可登记新名称。新名称立即可在 SSH 算力节点的编辑表单中手动选择。通过 `/inference/images` 和 `/compute-profiles` API 可读取和登记。清单预置已观察到在 Thor、Orin 上运行的镜像地址，展示可编辑的适用 Profile 及已运行记录。安装写入目录信息，镜像分发沿用推理运行时的镜像准备流程。
+「推理部署 → 推理镜像」每次打开或刷新都会读取飞书发布表的 `infer_images`。表格由人工维护：第一行从 B 列开始填写仓库名，A 列自上而下填写由新到旧的 `YYYYMMDD`。各列独立取第一个非空标签并拼为 `repository:tag`。同名仓库列可分别跟踪不同模型。管理员选定节点可查看准备进度、继续拉取、重新拉取或删除。安装已有卡片的镜像配置继续使用其固定引用。详见[推理镜像操作和 API](docs/inference-migration.md#推理镜像目录)。
 
 「资源与任务 → 执行资源」也可查看仅观察节点的实际 CPU、内存和 GPU 使用情况。参见[节点资源采样](docs/inference-migration.md#查看节点实际资源--view-live-node-resources)。
 

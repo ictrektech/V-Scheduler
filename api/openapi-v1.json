@@ -1913,6 +1913,580 @@
         }
       }
     },
+    "/inference/images/catalog": {
+      "get": {
+        "summary": "Live inference image catalog / 在线推理镜像目录",
+        "x-summary": {
+          "zh-CN": "在线推理镜像目录",
+          "en": "Live inference image catalog"
+        },
+        "description": "Signed-in VOS users. Read infer_images live. Each spreadsheet column independently selects the first non-empty tag on a dated row and retains repeated repository names in column order. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
+        "x-description": {
+          "zh-CN": "登录 VOS 后实时读取 infer_images。每列独立选取日期行中的第一个非空标签，保留同名列及原顺序。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK / 成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "column": {
+                                "type": "string",
+                                "pattern": "^[A-Z]+$"
+                              },
+                              "repository": {
+                                "type": "string"
+                              },
+                              "tag": {
+                                "type": "string"
+                              },
+                              "image_ref": {
+                                "type": "string",
+                                "maxLength": 512
+                              },
+                              "date": {
+                                "type": "string",
+                                "pattern": "^[0-9]{8}$"
+                              }
+                            },
+                            "required": [
+                              "column",
+                              "repository",
+                              "tag",
+                              "image_ref",
+                              "date"
+                            ]
+                          }
+                        },
+                        "can_manage": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "can_manage"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                },
+                "example": {
+                  "code": "OK",
+                  "data": {
+                    "items": [
+                      {
+                        "column": "B",
+                        "repository": "registry.example.com/inference/vllm",
+                        "tag": "v1",
+                        "image_ref": "registry.example.com/inference/vllm:v1",
+                        "date": "20261203"
+                      }
+                    ],
+                    "can_manage": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or expired authentication / 缺少凭证或凭证过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS account required / 需要 VOS 账号",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "INFERENCE_IMAGE_CATALOG_UNAVAILABLE: Feishu access, transport, or response failed / 飞书访问、网络或响应失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INFERENCE_IMAGE_CATALOG_NOT_CONFIGURED: controller configuration missing or invalid / 控制器缺少有效配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/inference/images/nodes/{id}": {
+      "post": {
+        "summary": "Manage inference images on a node / 管理指定节点的推理镜像",
+        "x-summary": {
+          "zh-CN": "管理指定节点的推理镜像",
+          "en": "Manage inference images on a node"
+        },
+        "description": "VOS administrator. status checks up to 64 explicit image references. pull, repair and remove enqueue one current catalog reference. Poll status for the same node and image. ready means inspectable with the target platform; damaged means Docker could not inspect the image or its platform is incompatible. working reports the current stage and optional byte counters. failed includes a terminal error code; retry pull to resume, or repair to remove the tag before pulling again. Removal and repair refuse references used by a container. Docker-compatible shared layers are retained, and relay archives are verified before import.",
+        "x-description": {
+          "zh-CN": "仅 VOS 管理员。status 检查最多 64 个明确镜像引用。pull、repair 与 remove 接受一个当前目录引用并排队。使用相同节点和镜像轮询 status。ready 表示节点 Docker 可检查镜像且平台匹配，damaged 表示 Docker 无法检查镜像或平台不匹配。working 返回阶段及可用的字节进度。failed 返回操作错误，可继续拉取；repair 先删除标签再拉取。有容器引用时拒绝删除和修复。Docker 可复用镜像层，中继归档导入前验证。"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID from GET /managed-nodes / 由节点清单返回的 ID",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "status",
+                      "pull",
+                      "repair",
+                      "remove"
+                    ]
+                  },
+                  "images": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "minItems": 1,
+                    "maxItems": 64
+                  }
+                },
+                "required": [
+                  "action",
+                  "images"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "action": "pull",
+                "images": [
+                  "registry.example.com/inference/vllm:v1"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK / 成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "image_ref": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "ready",
+                                  "missing",
+                                  "damaged",
+                                  "working",
+                                  "failed"
+                                ]
+                              },
+                              "stage": {
+                                "type": "string",
+                                "enum": [
+                                  "queued",
+                                  "pulling",
+                                  "staging",
+                                  "sending",
+                                  "removing",
+                                  "failed"
+                                ]
+                              },
+                              "bytes": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 0
+                              },
+                              "total": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 0
+                              },
+                              "error": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "enum": [
+                                  "NODE_IMAGE_OPERATION_FAILED",
+                                  "NODE_IMAGE_IN_USE",
+                                  "NODE_IMAGE_PULL_FAILED",
+                                  "NODE_IMAGE_REMOVE_FAILED",
+                                  null
+                                ]
+                              }
+                            },
+                            "required": [
+                              "image_ref",
+                              "state"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                },
+                "example": {
+                  "code": "OK",
+                  "data": {
+                    "items": [
+                      {
+                        "image_ref": "registry.example.com/inference/vllm:v1",
+                        "state": "working",
+                        "stage": "queued",
+                        "bytes": null,
+                        "total": null,
+                        "error": null
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or expired authentication / 缺少凭证或凭证过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VOS administrator required / 需要 VOS 管理员身份",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NODE_NOT_FOUND or INFERENCE_IMAGE_NOT_IN_CATALOG / 节点或当前目录引用不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INFERENCE_NODE_IMAGES_BUSY: operation already running or queue full / 操作进行中或队列已满",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_REQUEST or malformed JSON / 字段或 JSON 无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "INFERENCE_NODE_IMAGES_UNAVAILABLE, INFERENCE_NODE_IMAGES_FAILED or INFERENCE_IMAGE_CATALOG_UNAVAILABLE / 节点状态、镜像操作或目录读取失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "NODE_MANAGER_UNAVAILABLE or INFERENCE_IMAGE_CATALOG_NOT_CONFIGURED / 节点服务不可用或目录缺少配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/inference/images": {
       "get": {
         "operationId": "list_inference_images",

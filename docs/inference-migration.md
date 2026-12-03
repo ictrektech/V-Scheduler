@@ -20,46 +20,25 @@ VOS 集群管理按需部署子项目。跨主机操作要求目标节点也运�
 
 VOS 确认旧 ModelInfer 未安装或已卸载后，V-Scheduler 自动启动内置推理运行时。要保留旧版部署，请先停用旧应用并从「节点管理 → 迁移 ModelInfer 部署」完成导入。保留的停用安装也可由管理员显式开启接管。目标节点应已具备模型卡要求的镜像，缺少时仍可由原 Image Hub 分发。
 
-### 推理镜像登记
+### 推理镜像目录
 
-管理员在「推理部署 → 推理镜像」点击「登记镜像」，填写完整仓库、路径与显式标签或 `sha256` 摘要。勾选适用 Profile 后保存。新增硬件类型时，先填入自定义名称并点「登记 Profile」，再保存镜像。用「节点管理 → SSH 算力节点 → 编辑」把该名称手动分配给对应节点。普通 VOS 用户可从侧栏「推理镜像」查看登记清单。
+打开「推理部署 → 推理镜像」读取人工维护的飞书 `infer_images`。A 列日期按 `YYYYMMDD` 从新到旧，第一行从 B 列开始填完整仓库名。每列取最靠上的非空标签拼为 `repository:tag`。同名仓库列各自读取；内置 `ollama_server` 由应用发行流程管理。选择节点可看该机的镜像状态，绿色「已准备」表示 Docker 可检查镜像且平台相符。它不代表模型已运行。
 
-内置 Profile 为 `jetson-thor`、`dgx-spark`、`jetson-orin`、`arm-cpu`、`amd-cpu`、`amd-cuda`、`arm-cuda` 和 `sophon-bm1688`。自定义名称以小写英文字母开头，只含小写英文字母、数字与分隔用的单个连字符，最长 64 个字符。保留名称 `auto`、`thor`、`thor-spark`、`l4t`。自动扫描仍识别内置 Profile。已有镜像可用「编辑 Profile」重新登记。
+VOS 管理员可选择目标节点和「拉取镜像」。进度会自动更新。中断后点「继续拉取」，Docker 会复用可用镜像层，经 SSH 中继的归档会从目标文件长度继续，并在导入前校验 SHA-256。归档失败的续传数据可保留至次日，已经完成的 Docker 层由节点镜像存储管理。若镜像需修复，点「重新拉取」，确认后删除该标签并重新准备。也可单独删除所选节点的标签。存在引用该镜像的容器时，这两个动作会失败。ModelInfer 本机节点需已开启 VOS 的本机访问配置。
 
-模型卡的具体运行时镜像可在「推理部署 → 模型广场」打开卡片的清单查看。新建运行配置选择卡片及版本后，「权重与镜像覆盖」显示默认镜像，可粘贴登记清单中的地址覆盖。通过目标 Profile 筛选镜像时，`dgx-spark` 兼容 `jetson-thor`。镜像登记保存地址与管理员确认的兼容信息。实际部署继续按模型卡配置校验节点、权重与镜像。
+运维通过应用私有配置目录放置仅控制器可读的 `feishu-inference-images.json`（容器内 `/config/feishu-inference-images.json`，权限 `0600`），字段为 `app_id` 与 `app_secret`，仅使用具备表格读取权限的应用凭证。页面每次打开或点刷新时读取飞书。目录不可用时检查文件权限、飞书分享范围与控制器网络，并重新打开页面。
 
-`GET /compute-profiles` 和 `GET /inference/images` 接受登录 VOS 用户或调度提交者的 Bearer 凭据。管理员可以 `POST /compute-profiles` 提交 `{"name":"arm-new-board"}`，再 `POST /inference/images` 提交 `{"image_ref":"registry.example.com/team/vllm:0.1","profiles":["arm-new-board"]}`。地址最长 512 字节。单次最多提交 64 个已登记 Profile，重复项去重。首次安装或升级会预置已观察到在 Thor、Orin 上运行的镜像记录，只写入地址及 Profile。管理员可修改适用 Profile，已运行记录独立显示。GET 返回 `items` 和 `can_manage`，镜像项含 `image_ref`、`profiles`、`tested_profiles`、`created_at` 和 `updated_at`。POST 返回已保存记录。同一地址重复提交会更新 Profile，保留创建时间。用 `GET /inference/images?profile=arm-new-board` 读取匹配清单。详细的状态码、字段与响应位于「API 文档 → 调度管理 API」。
+使用 VOS Bearer Token 调用控制器 `GET /inference/images/catalog` 获取 `items` 和 `can_manage`。每项返回 `column`、`repository`、`tag`、`image_ref` 和 `date`。管理员先从 `GET /managed-nodes` 取节点 ID，再调用 `POST /inference/images/nodes/{id}`，JSON 字段 `action` 取 `status`（最多 64 个引用）、`pull`、`repair` 或 `remove`（后三种只接收一个最新目录引用），`images` 为引用数组。轮询 `status` 到终态。旧版目录与 Profile 登记 API 仍可供既有客户端访问。详见应用内「API 文档 → 调度管理 API」中的请求示例和状态。
 
-## English
+### Inference image catalog
 
-Administrators open **Inference deployments** from the V-Scheduler sidebar and switch between **Deployments**, **Model cards**, **Model catalog**, **Node monitoring**, and **Inference settings**. Deployment details open in the same workspace. Open the standalone **VOS Cluster Manager** app for the storage cluster overview and member list. Inference deployments use the existing runtime and migration APIs. An SSH node and a VOS cluster member are linked by exact IP. Cluster membership identifies the source. Task admission uses separate permissions, executors and budgets. A temporary inventory error retains the last loaded rows and disables actions. Authentication or access errors clear the list.
+Open **Inference deployments → Inference images** to read the manually maintained Feishu `infer_images` tab. Column A contains newest-first `YYYYMMDD` dates. Row 1 contains full repositories starting in column B. The first non-empty tag in each column forms `repository:tag`. Matching repository names may have separate columns for different models. The app release supplies the bundled `ollama_server`. Select a node to see its status. A green **Ready** means Docker can inspect the image and its platform matches the target.
 
-For migration, record the current deployments and container state, then back up the ModelInfer database and `/var/lib/modelinfer/plaza`. Stage the same card directory structure in `inference/plaza` under V-Scheduler app storage. Weights continue to use the configured shared model repository.
+A VOS administrator can select a node and **Pull image**. The page polls while work is active. **Resume pull** reuses available Docker layers. An SSH relay resumes at the stored target archive offset and verifies the archive SHA-256 before importing it. Failed archive transfers can retain staging into the next day. **Pull again** removes the tag and prepares it again. **Remove image** deletes only the selected node's tag. Both actions reject images referenced by a container. To manage the ModelInfer local node, enable the existing ModelInfer host-access settings in VOS.
 
-1. Open **Node Management → Migrate ModelInfer deployments** to inspect deployment states. Use `GET /inference/migration/preview` to check source tables and row counts.
-2. Wait for start and stop operations to finish. Disable the legacy ModelInfer management app in VOS and verify running inference containers and requests.
-3. Select **Import legacy deployments** or call `POST /inference/migration/import`. The service checks that the legacy app is stopped, verifies model package digests, and commits the import in one transaction. Resolve destination conflicts and retry. The source database is retained.
-4. V-Scheduler starts the runtime after checking the import receipt and the legacy app state. Check `GET /inference/runtime/health`, then verify deployment records, runtime status and a real inference request.
-5. Before making deployment changes through the new runtime, the old management app can be enabled to recover control. V-Scheduler stops its embedded process when the legacy app resumes. Review deployment state before recovery if configuration or lifecycle changes have occurred.
+Provision the read-only Feishu app credentials as `app_id` and `app_secret` in the controller’s private `/config/feishu-inference-images.json` file with permissions `0600`. The catalog rereads Feishu on entry and refresh. If unavailable, check the file, spreadsheet sharing and controller connectivity before retrying.
 
-Use `/api/com.ictrek.v-scheduler/scheduler/api/v1` and an administrator Bearer credential for management APIs. The native ModelInfer APIs are under `/inference/runtime/`, and Cluster Manager APIs are under `/cluster/runtime/`. For example, `GET /inference/runtime/deployments` lists deployments and `GET /cluster/runtime/cluster/status` reads cluster status. Check both the HTTP status and numeric application code for native APIs.
-
-Preview and import take no request parameters. Preview returns `source_present`, `tables`, and `deployments_by_state`. Values in `tables` are nonnegative row counts, with `null` for an absent table. The import receipt includes `already_imported` and `tables`, which lists the imported tables. After the runtime takes ownership, further import attempts return `MODELINFER_IMPORT_RUNTIME_ENABLED`. If the connection drops after submission, check runtime health and the deployment list before retrying.
-
-Cluster Manager projects are deployed on demand. Remote operations require V-Scheduler Cluster Manager on the target and a trusted HTTPS origin with a separate administrator credential. In `cluster/peers.json` under app storage, use the node IP as the key and supply `origin` and `token` for each peer. Place a private trust anchor at `cluster/peer-ca.pem` if needed. Restrict file access and restart the controller after changes.
-
-V-Scheduler starts its inference runtime automatically after VOS confirms that the legacy ModelInfer app is absent or uninstalled. To retain legacy deployments, stop the old app and import them from **Node Management → Migrate ModelInfer deployments** before uninstalling. An administrator can also explicitly take over a stopped installation. Target nodes should already have the images required by the model card. The existing Image Hub can distribute missing images.
-
-
-### Inference image registration
-
-Open **Inference deployments → Inference images** and select **Register image**. Enter the full registry and repository with an explicit tag or sha256 digest. Select the supported profiles and save. For new hardware, enter a custom name and select **Register profile** before saving the image. Assign the custom name manually under **Node management → SSH compute nodes → Edit**. Other signed-in VOS users can read the catalog from **Inference images** in the sidebar.
-
-Built-in profiles are `jetson-thor`, `dgx-spark`, `jetson-orin`, `arm-cpu`, `amd-cpu`, `amd-cuda`, `arm-cuda`, and `sophon-bm1688`. Custom names start with a lowercase ASCII letter and use lowercase letters, digits, and single hyphens as separators, up to 64 characters. `auto`, `thor`, `thor-spark`, and `l4t` are reserved. Hardware scans continue to detect built-in profiles. Use **Edit profiles** to update an existing reference.
-
-For a model card’s default images, open its manifest in **Inference deployments → Model catalog**. When creating a run configuration, select the card and version first. The weight and image overrides section shows the defaults and accepts an image reference from the catalog. Filtering for `dgx-spark` includes `jetson-thor` images. The catalog records the reference and administrator-declared compatibility. Deployments use the model card workflow to check node, weight, and image availability.
-
-`GET /compute-profiles` and `GET /inference/images` accept Bearer credentials from signed-in VOS accounts or scheduler submitters. An administrator can send `{"name":"arm-new-board"}` to `POST /compute-profiles`, then send `{"image_ref":"registry.example.com/team/vllm:0.1","profiles":["arm-new-board"]}` to `POST /inference/images`. References are limited to 512 bytes and a request can supply up to 64 registered profile names. Duplicate selections are removed. Installation or upgrade seeds references observed running on Thor and Orin and stores catalog metadata. The observed profiles remain visible when supported profiles are edited. GET responses contain `items` and `can_manage`. Image items contain `image_ref`, `profiles`, `tested_profiles`, `created_at`, and `updated_at`. POST returns the saved record. Registering the same reference again updates its profiles and preserves the creation time. Use `GET /inference/images?profile=arm-new-board` to filter. See **API Documentation → Scheduler Management API** for field and error definitions.
+Use a VOS Bearer token with controller `GET /inference/images/catalog` to read `items` and `can_manage`. Entries include `column`, `repository`, `tag`, `image_ref` and `date`. Administrators use the node ID from `GET /managed-nodes` with `POST /inference/images/nodes/{id}`. Send `action` as `status` (up to 64 references), `pull`, `repair` or `remove` (one current reference for each of the latter three). Send references in the `images` array. Poll `status` for operation receipts. Legacy image and Profile registration APIs remain available to existing clients. See **API Documentation → Scheduler management API** for the payload and state reference.
 
 ### 查看节点实际资源 / View live node resources
 

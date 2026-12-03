@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 
-type Profile = { name: string; builtin: boolean }
-type CatalogImage = { image_ref: string; profiles: string[]; tested_profiles: string[]; created_at: string; updated_at: string }
+type CatalogImage = { column: string; image_ref: string; repository: string; tag: string; date: string }
+type Node = { id: string; name: string; profile?: string }
+type Action = 'pull' | 'repair' | 'remove'
+type Status = {
+ image_ref: string
+ state: 'ready' | 'missing' | 'damaged' | 'working' | 'failed'
+ stage?: 'queued' | 'pulling' | 'staging' | 'sending' | 'removing'
+ bytes?: number | null
+ total?: number | null
+ error?: string
+}
 
 const props = defineProps<{
  request: (path: string, body?: unknown) => Promise<any>
@@ -11,190 +20,215 @@ const props = defineProps<{
 }>()
 
 const images = ref<CatalogImage[]>([])
-const profiles = ref<Profile[]>([])
+const nodes = ref<Node[]>([])
+const nodeId = ref('')
 const canManage = ref(false)
-const loaded = ref(false)
-let timer:ReturnType<typeof setInterval>|undefined
-const busy = ref(false)
-const editing = ref(false)
-const error = ref('')
+const loading = ref(false)
+const checking = ref(false)
+const statuses = ref<Record<string, Status>>({})
+const catalogError = ref('')
+const nodeError = ref('')
 const notice = ref('')
-const reference = ref('')
-const selected = ref<string[]>([])
-const profileName = ref('')
-const filter = ref('')
-const filtered = computed(() => images.value.filter(image =>
- !filter.value || image.profiles.includes(filter.value)
- || filter.value === 'dgx-spark' && image.profiles.includes('jetson-thor'),
-))
+const pending = ref('')
+let timer: ReturnType<typeof setInterval> | undefined
+let selection = 0
 
 function describe(reason: unknown) {
- const code = (reason as { code?: string })?.code
- if (code === 'COMPUTE_PROFILE_NOT_REGISTERED') return props.t('请先登记所选 Profile。')
- if (code === 'INVALID_REQUEST') return props.t('请检查镜像地址和 Profile 名称。')
- return props.t('操作未完成，请刷新后重试。')
+ const code = (reason as {code?: string})?.code
+ return props.t(({
+  INFERENCE_IMAGE_CATALOG_NOT_CONFIGURED: '推理镜像目录尚未配置。',
+  INFERENCE_IMAGE_CATALOG_UNAVAILABLE: '暂时无法读取飞书推理镜像目录。',
+  INFERENCE_IMAGE_NOT_IN_CATALOG: '镜像版本已变更，请刷新目录。',
+  INFERENCE_NODE_IMAGES_BUSY: '所选节点正在处理镜像，请稍后再试。',
+  INFERENCE_NODE_IMAGES_UNAVAILABLE: '暂时无法读取所选节点的镜像状态。',
+ } as Record<string, string>)[code ?? ''] ?? '操作未完成，请刷新后重试。')
 }
 
 async function load() {
- const [catalog, types] = await Promise.all([
-  props.request('inference/images'),
-  props.request('compute-profiles'),
- ])
- images.value = catalog.items
- loaded.value = true
- profiles.value = types.items
- canManage.value = catalog.can_manage && types.can_manage
-}
-
-async function perform(action: () => Promise<void>) {
- if (busy.value) return
- busy.value = true
- error.value = ''
- notice.value = ''
+ if (loading.value) return
+ loading.value = true
+ catalogError.value = ''
  try {
-  await action()
- } catch (reason) {
-  const status = (reason as {status?:number})?.status
-  if (status === 401 || status === 403) {
-   images.value = []
-   profiles.value = []
-   canManage.value = false
-   editing.value = false
+  const catalog: {items: CatalogImage[]; can_manage: boolean} = await props.request('inference/images/catalog')
+  selection++
+  statuses.value = {}
+  images.value = catalog.items
+  canManage.value = catalog.can_manage
+  if (canManage.value) {
+   try {
+    nodes.value = (await props.request('managed-nodes')).items
+    if (!nodes.value.some(node => node.id === nodeId.value)) nodeId.value = nodes.value[0]?.id ?? ''
+   } catch (error) {
+    nodeError.value = describe(error)
+   }
+  } else {
+   nodes.value = []
+   nodeId.value = ''
   }
-  error.value = describe(reason)
+ } catch (error) {
+  catalogError.value = describe(error)
+  if ([401, 403].includes((error as {status?: number})?.status ?? 0)) {
+   canManage.value = false
+   images.value = []
+   nodes.value = []
+   nodeId.value = ''
+  }
  } finally {
-  busy.value = false
+  loading.value = false
+  if (canManage.value && nodeId.value) void refreshStatus()
  }
 }
 
-function open(image?: CatalogImage) {
- reference.value = image?.image_ref ?? ''
- selected.value = image?.profiles.slice() ?? []
- profileName.value = ''
- error.value = ''
+async function refreshStatus() {
+ const node = nodeId.value
+ if (!canManage.value || !node || checking.value || pending.value) return
+ const epoch = selection
+ checking.value = true
+ try {
+  const references = [...new Set(images.value.map(image => image.image_ref))]
+  const result: Status[] = []
+  for (let index = 0; index < references.length; index += 64) {
+   const response: {items: Status[]} = await props.request('inference/images/nodes/' + node, {
+    action: 'status', images: references.slice(index, index + 64),
+   })
+   result.push(...response.items)
+  }
+  if (epoch === selection) {
+   statuses.value = Object.fromEntries(result.map(item => [item.image_ref, item]))
+   nodeError.value = ''
+  }
+ } catch (error) {
+  if (epoch === selection) {
+   statuses.value = {}
+   nodeError.value = describe(error)
+  }
+ } finally {
+  checking.value = false
+  if (epoch !== selection) void refreshStatus()
+ }
+}
+
+async function operate(image: CatalogImage, action: Action) {
+ if (!nodeId.value || pending.value) return
+ const node = nodeId.value
+ const epoch = selection
+ const label = nodes.value.find(item => item.id === node)?.name ?? node
+ const question = action === 'repair' ? '重新拉取所选节点的镜像？' : '删除所选节点的镜像？'
+ if (action !== 'pull' && !window.confirm(`${props.t(question)}\n${label} · ${image.image_ref}`)) return
+ pending.value = image.image_ref
+ nodeError.value = ''
  notice.value = ''
- editing.value = true
+ try {
+  const response: {items: Status[]} = await props.request('inference/images/nodes/' + node, {action, images: [image.image_ref]})
+  if (epoch === selection && response.items[0]) statuses.value[image.image_ref] = response.items[0]
+ } catch (error) {
+  if (epoch === selection) nodeError.value = describe(error)
+ } finally {
+  pending.value = ''
+  void refreshStatus()
+ }
 }
 
-function addProfile() {
- const name = profileName.value.trim()
- if (!name) return
- void perform(async () => {
-  const entry: Profile = await props.request('compute-profiles', { name })
-  profiles.value = [...profiles.value.filter(profile => profile.name !== entry.name), entry]
-  if (!selected.value.includes(entry.name)) selected.value.push(entry.name)
-  profileName.value = ''
-  notice.value = props.t('Profile 已登记')
- })
+function statusText(item?: Status) {
+ if (!item) return props.t(checking.value ? '正在检查镜像' : '未知')
+ if (item.state === 'working') return props.t(({
+  queued: '已排队', pulling: '正在拉取镜像', staging: '正在准备镜像归档',
+  sending: '正在传输镜像', removing: '正在删除镜像',
+ } as Record<string, string>)[item.stage ?? ''] ?? '正在处理')
+ if (item.state === 'failed') return props.t(({
+  NODE_IMAGE_IN_USE: '镜像正在被容器使用',
+  NODE_IMAGE_PULL_FAILED: '拉取失败',
+  NODE_IMAGE_REMOVE_FAILED: '删除失败',
+ } as Record<string, string>)[item.error ?? ''] ?? '操作失败')
+ return props.t(({ready: '已准备', missing: '未准备', damaged: '镜像需修复'})[item.state])
 }
 
-function save() {
- void perform(async () => {
-  await props.request('inference/images', { image_ref: reference.value.trim(), profiles: selected.value })
-  await load()
-  editing.value = false
-  notice.value = props.t('镜像已登记')
- })
+function percent(item?: Status) {
+ return item?.total && item.bytes != null ? Math.floor(100 * item.bytes / item.total) : undefined
 }
 
-function copy(image: CatalogImage) {
- void perform(async () => {
+async function copy(image: CatalogImage) {
+ try {
   await navigator.clipboard.writeText(image.image_ref)
   notice.value = props.t('已复制')
- })
+ } catch (error) {
+  nodeError.value = describe(error)
+ }
 }
 
-onMounted(() => {void perform(load);timer=setInterval(()=>{if(!loaded.value&&!busy.value)void perform(load)},5000)})
-onUnmounted(()=>clearInterval(timer))
+watch(nodeId, () => {
+ selection++
+ statuses.value = {}
+ nodeError.value = ''
+ void refreshStatus()
+})
+
+onMounted(() => {
+ void load()
+ timer = setInterval(() => {
+  if (Object.values(statuses.value).some(item => item.state === 'working')) void refreshStatus()
+ }, 2500)
+})
+onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
- <section class="image-catalog">
-  <div v-if="error" class="error" role="alert">{{error}}</div>
+ <section class="section panel image-catalog">
+  <div class="catalog-toolbar">
+   <label v-if="canManage">{{t('目标节点')}}
+    <select v-model="nodeId" :disabled="!nodes.length">
+     <option value="" disabled>{{t('请选择节点')}}</option>
+     <option v-for="node in nodes" :key="node.id" :value="node.id">{{node.name}}{{node.profile ? ' · ' + node.profile : ''}}</option>
+    </select>
+   </label>
+   <button class="quiet" type="button" :disabled="loading" @click="load">{{t('刷新')}}</button>
+  </div>
+  <p v-if="catalogError" class="error" role="alert">{{catalogError}}</p>
+  <p v-if="nodeError" class="error" role="alert">{{nodeError}}</p>
   <p v-if="notice" role="status">{{notice}}</p>
-  <section v-if="editing && canManage" class="section panel">
-   <form class="catalog-form" @submit.prevent="save">
-    <label class="catalog-field">{{t('镜像地址')}}
-     <input v-model="reference" required maxlength="512" spellcheck="false"
-      placeholder="registry.example.com/team/vllm:0.1"/>
-    </label>
-    <fieldset>
-     <legend>{{t('支持的 Profile')}}</legend>
-     <div class="profile-options">
-      <label v-for="profile in profiles" :key="profile.name">
-       <input v-model="selected" type="checkbox" :value="profile.name"/>{{profile.name}}
-      </label>
-     </div>
-    </fieldset>
-    <div class="profile-register">
-     <label class="catalog-field">{{t('新增 Profile')}}
-      <input v-model="profileName" maxlength="64" spellcheck="false" placeholder="arm-new-board"
-       @keydown.enter.prevent="addProfile"/>
-     </label>
-     <button type="button" class="quiet" :disabled="busy||!profileName.trim()" @click="addProfile">{{t('登记 Profile')}}</button>
-    </div>
-    <div class="catalog-actions">
-     <button type="button" class="quiet" :disabled="busy" @click="editing=false">{{t('取消')}}</button>
-     <button type="submit" :disabled="busy||!reference.trim()||!selected.length">{{t('登记镜像')}}</button>
-    </div>
-   </form>
-  </section>
-  <section class="section panel">
-   <div class="catalog-toolbar">
-    <label>{{t('目标 Profile')}}
-     <select v-model="filter">
-      <option value="">{{t('全部 Profile')}}</option>
-      <option v-for="profile in profiles" :key="profile.name" :value="profile.name">{{profile.name}}</option>
-     </select>
-    </label>
-    <div class="catalog-actions">
-     <button type="button" class="quiet" :disabled="busy" @click="perform(load)">{{t('刷新')}}</button>
-     <button v-if="canManage" type="button" :disabled="busy" @click="open()">{{t('登记镜像')}}</button>
-    </div>
-   </div>
-   <div v-if="filtered.length" class="table-wrap">
-    <table>
-     <thead><tr><th>{{t('镜像地址')}}</th><th>{{t('支持的 Profile')}}</th><th>{{t('已运行过的 Profile')}}</th><th>{{t('最近更新')}}</th><th>{{t('操作')}}</th></tr></thead>
-     <tbody>
-      <tr v-for="image in filtered" :key="image.image_ref">
-       <td><code>{{image.image_ref}}</code></td>
-       <td><span class="catalog-profile" v-for="profile in image.profiles" :key="profile">{{profile}}</span></td>
-       <td>
-        <template v-if="image.tested_profiles?.length">
-         <span class="catalog-profile tested" v-for="profile in image.tested_profiles" :key="profile">{{profile}}</span>
-        </template>
-        <span v-else>—</span>
-       </td>
-       <td>{{new Date(image.updated_at).toLocaleString(locale)}}</td>
-       <td><div class="catalog-actions">
-        <button type="button" class="quiet" :disabled="busy" @click="copy(image)">{{t('复制地址')}}</button>
-        <button v-if="canManage" type="button" class="quiet" :disabled="busy" @click="open(image)">{{t('编辑 Profile')}}</button>
-       </div></td>
-      </tr>
-     </tbody>
-    </table>
-   </div>
-   <p v-else role="status">{{t(busy?'正在处理':'暂无已登记的镜像')}}</p>
-  </section>
+  <p v-if="canManage && !nodes.length && !loading && !nodeError">{{t('请先在节点管理中登记目标节点。')}}</p>
+  <div v-if="images.length" class="table-wrap">
+   <table>
+    <thead><tr><th>{{t('镜像地址')}}</th><th>{{t('最近更新')}}</th><th v-if="canManage">{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
+    <tbody>
+     <tr v-for="image in images" :key="image.column">
+      <td><code>{{image.image_ref}}</code></td>
+      <td><time :datetime="`${image.date.slice(0,4)}-${image.date.slice(4,6)}-${image.date.slice(6)}`">{{image.date}}</time></td>
+      <td v-if="canManage" aria-live="polite">
+       <span class="catalog-state" :class="statuses[image.image_ref]?.state">{{statusText(statuses[image.image_ref])}}</span>
+       <div v-if="percent(statuses[image.image_ref]) !== undefined">
+        <progress max="100" :value="percent(statuses[image.image_ref])"/>
+        {{percent(statuses[image.image_ref])}}%
+       </div>
+       <div v-else-if="statuses[image.image_ref]?.state === 'working'">
+        <progress/>
+        <small v-if="statuses[image.image_ref].bytes">{{(statuses[image.image_ref].bytes! / 1048576).toFixed(0)}} MiB</small>
+       </div>
+      </td>
+      <td><div class="catalog-actions">
+       <button type="button" class="quiet" @click="copy(image)">{{t('复制地址')}}</button>
+       <template v-if="canManage && nodeId && statuses[image.image_ref] && statuses[image.image_ref].state!=='working'">
+        <button v-if="statuses[image.image_ref].state!=='ready'" type="button" class="quiet" :disabled="!!pending || !!catalogError" @click="operate(image,'pull')">
+         {{t(statuses[image.image_ref].state==='missing' ? '拉取镜像' : '继续拉取')}}
+        </button>
+        <button v-if="statuses[image.image_ref].state!=='missing'" type="button" class="quiet" :disabled="!!pending || !!catalogError" @click="operate(image,'repair')">{{t('重新拉取')}}</button>
+        <button v-if="statuses[image.image_ref].state!=='missing'" type="button" class="quiet" :disabled="!!pending || !!catalogError" @click="operate(image,'remove')">{{t('删除镜像')}}</button>
+       </template>
+      </div></td>
+     </tr>
+    </tbody>
+   </table>
+  </div>
+  <p v-else-if="!catalogError" role="status">{{t(loading ? '正在读取推理镜像目录' : '暂无已登记的镜像')}}</p>
  </section>
 </template>
 
 <style scoped>
-.catalog-toolbar,.catalog-actions,.profile-register,.profile-options {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.catalog-toolbar,.catalog-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .catalog-toolbar {justify-content:space-between;margin-bottom:16px}
-.catalog-toolbar select {margin-inline-start:8px}
-.catalog-form,.catalog-field {display:grid;gap:8px}
-.catalog-form {gap:16px}
-.catalog-form fieldset {border:1px solid #d9e3ee;border-radius:8px;padding:12px}
-.catalog-form legend,.catalog-field {font-weight:550}
-.catalog-form input:not([type=checkbox]),.catalog-toolbar select {
- padding:8px 10px;border:1px solid #d9e3ee;border-radius:7px;background:#fff;color:inherit
-}
-.catalog-form .catalog-field {min-width:min(250px,100%)}
-.catalog-form .profile-register {align-items:end}
-.catalog-form > .catalog-actions {justify-content:flex-end}
-.profile-options label {display:flex;align-items:center;gap:4px;padding:4px 6px;white-space:nowrap}
-.catalog-profile {display:inline-block;margin:2px 6px 2px 0;padding:3px 7px;border-radius:5px;background:#e5f4f3;color:#08717a}
-.catalog-profile.tested {background:#eef2f7;color:#455c75}
+.catalog-toolbar select {margin-inline-start:8px;padding:8px 10px;border:1px solid #d9e3ee;border-radius:7px;background:#fff;color:inherit}
+.catalog-state {display:inline-block;border-radius:5px;padding:3px 7px;background:#eef2f7;color:#455c75}
+.catalog-state.ready {background:#dff3e7;color:#17613f}
+.catalog-state.damaged,.catalog-state.failed {background:#fce8e6;color:#9b2929}
 td code {overflow-wrap:anywhere}
 </style>

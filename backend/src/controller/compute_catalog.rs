@@ -227,3 +227,66 @@ mod tests {
         }
     }
 }
+
+mod live;
+
+pub(super) async fn live_images(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
+    let can_manage = access(&app, &headers).await?;
+    Ok(ok(json!({"items":live::entries().await?, "can_manage":can_manage})))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum NodeImageAction {
+    Status,
+    Pull,
+    Repair,
+    Remove,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NodeImages {
+    action: NodeImageAction,
+    images: Vec<String>,
+}
+
+pub(super) async fn node_images(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(node): Path<String>,
+    Json(request): Json<NodeImages>,
+) -> Api<Json<Value>> {
+    require(&auth(&app, &headers).await?, "admin")?;
+    if !crate::managed_nodes::enabled() {
+        return Err(Error(StatusCode::SERVICE_UNAVAILABLE, "NODE_MANAGER_UNAVAILABLE"));
+    }
+    let status = matches!(request.action, NodeImageAction::Status);
+    if !(1..=64).contains(&node.len()) || !node.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || request.images.is_empty() || request.images.len() > if status { 64 } else { 1 }
+        || request.images.iter().any(|image| !valid_image_ref(image))
+    {
+        return Err(invalid());
+    }
+    if !status && !live::entries().await?.iter().any(|entry| entry.image_ref == request.images[0]) {
+        return Err(Error(StatusCode::NOT_FOUND, "INFERENCE_IMAGE_NOT_IN_CATALOG"));
+    }
+    let response = reqwest::Client::builder().no_proxy().build()
+        .map_err(|_| Error(StatusCode::SERVICE_UNAVAILABLE, "NODE_MANAGER_UNAVAILABLE"))?
+        .post(format!("{}/nodes/{node}/inference-images", crate::managed_nodes::origin()))
+        .timeout(std::time::Duration::from_secs(35))
+        .json(&request).send().await
+        .map_err(|_| Error(StatusCode::SERVICE_UNAVAILABLE, "NODE_MANAGER_UNAVAILABLE"))?;
+    let status = response.status();
+    let body: Value = response.json().await
+        .map_err(|_| Error(StatusCode::BAD_GATEWAY, "INFERENCE_NODE_IMAGES_FAILED"))?;
+    if !status.is_success() || body["code"].as_i64().is_some_and(|code| code != 0) {
+        return Err(match body["msg"].as_str() {
+            Some("inference_node_images_busy") => Error(StatusCode::CONFLICT, "INFERENCE_NODE_IMAGES_BUSY"),
+            Some("inference_node_images_unavailable") => Error(StatusCode::BAD_GATEWAY, "INFERENCE_NODE_IMAGES_UNAVAILABLE"),
+            _ if body["code"] == 20702 => Error(StatusCode::NOT_FOUND, "NODE_NOT_FOUND"),
+            _ => Error(StatusCode::BAD_GATEWAY, "INFERENCE_NODE_IMAGES_FAILED"),
+        });
+    }
+    Ok(ok(body))
+}
