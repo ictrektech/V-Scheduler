@@ -1,9 +1,9 @@
 # V-Scheduler · 资源调度
 
 
-「推理部署 → 节点监控 / 创建部署 / 推理镜像」显示「主节点（本机）」及其可用状态。开启宿主机执行权限的 VOS 实例启动后自动发现并登记本机。权限关闭时，界面显示主节点及不可操作原因。资源与任务标识内置本机 Agent。分节点后端面向远程节点。 [推理部署和节点 API](docs/inference-migration.md)
+「推理部署 → 节点监控 / 创建部署 / 推理镜像」显示「主节点（本机）」及其可用状态。开启宿主机执行权限的 VOS 实例启动后自动发现并登记本机。未登记时，节点监控也显示主节点行并计入节点总数；权限关闭时，行内显示不可操作原因。资源与任务标识内置本机 Agent。分节点后端面向远程节点。 [推理部署和节点 API](docs/inference-migration.md)
 
-**Inference deployments → Node monitoring / New deployment / Inference images** shows **Primary node (this host)** and its availability. VOS instances with host execution enabled detect and register the primary automatically at startup. When host execution is disabled, the UI identifies the primary and explains why operations are unavailable. Resources and tasks identifies the embedded local Agent. Remote backend deployment targets remote nodes.
+**Inference deployments → Node monitoring / New deployment / Inference images** shows **Primary node (this host)** and its availability. VOS instances with host execution enabled detect and register the primary automatically at startup. Node monitoring displays the primary as a counted table row even before registration. When host execution is disabled, the row explains why local operations are unavailable. Resources and tasks identifies the embedded local Agent. Remote backend deployment targets remote nodes.
 
 在「节点管理 → 分节点后端」一步部署并接入目标节点的三个独立 Ollama 角色，从目标下载、只读共享或 SSH 复制准备权重。三种方式共用任务列表，失败后在原任务上点击「续传权重」。节点模型通过主网关调用。
 

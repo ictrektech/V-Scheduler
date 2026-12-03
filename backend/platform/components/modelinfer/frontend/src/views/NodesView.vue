@@ -49,7 +49,8 @@ const { confirmPower } = useNodePower();
 const loading = ref(false);
 /** 当前页节点（服务端分页） */
 const rows = ref<NodeItem[]>([]);
-const primary = ref<{ id?: string | null; access?: boolean } | null>(null);
+const PRIMARY_MONITOR_ROW = '@primary';
+const primaryAccess = ref<boolean>();
 /** 未筛选全量统计（页头统计条） */
 const stats = ref<NodeStats>({ total: 0, online: 0, offline: 0, fscache: 0, busy: 0 });
 /** 服务端分页元数据（`total` 为筛选后条数） */
@@ -115,6 +116,7 @@ const statusFilterOptions = computed(() => [
   { label: t('nodes.filter.allStatus'), value: 'all' },
   { label: t('nodes.filter.online'), value: 'online' },
   { label: t('nodes.filter.offline'), value: 'offline' },
+  { label: t('nodes.primaryUnavailable'), value: 'unavailable' },
 ]);
 
 /** 排序下拉选项 */
@@ -187,6 +189,7 @@ async function load() {
   loading.value = true;
   try {
     const data = await listNodes({
+      include_primary: true,
       page_num: page.page_num,
       page_size: page.page_size,
       keyword: filters.keyword.trim(),
@@ -195,7 +198,7 @@ async function load() {
     });
     if (!seqGuard.isCurrent(seq)) return; // 已有更新的请求，丢弃过期响应
     rows.value = data.data;
-    primary.value = { id: data.primary_node_id, access: data.primary_host_access };
+    primaryAccess.value = data.primary_host_access;
     stats.value = data.stats;
     page.total = data.total;
     // 末页条目被删除等导致页码越界时回退
@@ -464,13 +467,6 @@ onMounted(load);
       </a-button>
     </template>
 
-    <a-alert
-      v-if="primary && (primary.access === false || !rows.some(node => node.id === primary?.id))"
-      type="info"
-      :message="t('nodes.primaryNode')"
-      :description="t(primary.access === false ? 'nodes.primaryAccessDisabled' : primary.id ? 'nodes.primaryOutsideResults' : 'nodes.primaryPending')"
-      style="margin-bottom: 12px"
-    />
     <div class="mi-toolbar">
       <a-input
         v-model:value="filters.keyword"
@@ -502,12 +498,22 @@ onMounted(load);
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'name'">
-          <a class="mi-link" @click="openDetail(record)">{{ record.hostname || record.name }}</a>
+          <strong v-if="record.id === PRIMARY_MONITOR_ROW">{{ t('nodes.primaryNode') }}</strong>
+          <template v-else>
+            <a class="mi-link" @click="openDetail(record)">{{ record.hostname || record.name }}</a>
+            <div v-if="record.access_mode === 'local'" class="mi-hint">{{ t('nodes.primaryNode') }}</div>
+          </template>
+        </template>
+
+        <template v-else-if="record.id === PRIMARY_MONITOR_ROW">
+          <span v-if="column.key === 'status'" class="mi-hint">
+            {{ t(primaryAccess === false ? 'nodes.primaryAccessDisabled' : 'nodes.primaryPending') }}
+          </span>
+          <span v-else class="mi-hint">{{ t('common.none') }}</span>
         </template>
 
         <template v-else-if="column.key === 'host'">
           <CopyText :text="record.host" />
-          <div v-if="record.access_mode === 'local'" class="mi-hint">{{ t('nodes.primaryNode') }}</div>
           <div v-if="record.profile" class="mi-hint">{{ record.profile }}</div>
         </template>
 
@@ -546,6 +552,9 @@ onMounted(load);
 
         <template v-else-if="column.key === 'status'">
           <StatusTag kind="node" :status="record.status" />
+          <div v-if="record.access_mode === 'local' && primaryAccess === false" class="mi-hint">
+            {{ t('nodes.primaryAccessDisabled') }}
+          </div>
         </template>
 
         <template v-else-if="column.key === 'monitor'">
@@ -564,7 +573,9 @@ onMounted(load);
         </template>
 
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
+          <a-button v-if="record.access_mode === 'local' && primaryAccess === false"
+            size="small" type="link" @click="openDetail(record)">{{ t('common.detail') }}</a-button>
+          <a-space v-else :size="4">
             <a-button size="small" type="link" @click="openDetail(record)">{{ t('common.detail') }}</a-button>
             <a-button size="small" type="link" @click="onRescan(record)">{{ t('nodes.rescan') }}</a-button>
             <a-button size="small" type="link" @click="onPower(record, 'reboot')">

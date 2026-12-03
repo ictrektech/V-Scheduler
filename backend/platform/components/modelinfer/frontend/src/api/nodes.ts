@@ -171,6 +171,7 @@ export interface NodeListData extends PageMeta {
 
 /** 节点列表查询参数 */
 export interface NodesQuery extends PageQuery {
+  include_primary?: boolean;
   keyword?: string;
   status?: string;
   sort?: string;

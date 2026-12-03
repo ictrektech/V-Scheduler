@@ -59,6 +59,10 @@ The authenticated Scheduler `GET /managed-nodes` and administrator `GET /inferen
 
 已登录用户从 Scheduler `GET /managed-nodes` 查询主节点，管理员也可调用 `GET /inference/runtime/nodes`。响应中的 `primary_host_access` 为布尔值，`primary_node_id` 是登记后的 ModelInfer 节点 ID，未登记时为 null。管理员可在现有推理部署及镜像 API 使用该 ID。管理员调用 `GET /nodes` 时，内置本机 Agent 行返回 `primary: true`。Agent ID 和 ModelInfer ID 分别用于各自的 API。
 
+节点监控使用 `GET /inference/runtime/nodes?include_primary=true`。主节点参加搜索、状态筛选、计数和分页，匹配时排在首行。未登记时返回只读展示行，`id` 为 `@primary`、`access_mode` 为 `local`、`status` 为 `unavailable`，且 `primary_node_id` 为 null。调用方可用 `status=unavailable` 筛选此行。省略 `include_primary` 或传 false 时返回原有登记节点列表。
+
+Node monitoring uses `GET /inference/runtime/nodes?include_primary=true`. The primary is counted, searchable, filterable and paginated. It appears first when it matches the current filters. Before registration, the display-only row has `id: @primary`, `access_mode: local` and `status: unavailable`, with `primary_node_id: null`. Use `status=unavailable` to filter for this row. Omit `include_primary` or pass false to get the existing registered-node list.
+
 自动发现需要在 VOS 应用配置中启用 `SCHEDULER_MODELINFER_HOST_ACCESS` 并将 `SCHEDULER_MODELINFER_PID_MODE` 设为 `host`。默认使用隔离的 PID 命名空间。启用后容器以特权模式访问当前宿主机，适用于由设备管理员维护的主机。自动扫描填写硬件信息。本机就绪后可用于推理运行配置。分节点继续使用 SSH。
 
 在「推理部署 → 部署列表」打开运行配置的文件覆盖。选择模型卡中的脚本，编辑并保存，下一次启动部署会使用修改后的文件。删掉覆盖可在下次启动恢复卡片默认文件。模型卡原件由模型广场管理。节点列表和详情支持关机及重启，繁忙节点默认拒绝，确认采用强制模式会跳过任务和占用检查。接口成功表示命令已下发。

@@ -3182,7 +3182,7 @@
           "en": "GET ModelInfer endpoint",
           "zh-CN": "GET ModelInfer 运行时接口"
         },
-        "description": "Administrator-only forwarding to an embedded ModelInfer API. For example, use deployments as the resource path to list deployments. The native response uses a numeric code. / 管理员访问 ModelInfer 原生 API。例如 deployments 用于读取运行配置，原生响应使用数字业务码。",
+        "description": "Administrator-only forwarding to an embedded ModelInfer API. For example, use deployments as the resource path to list deployments. The native response uses a numeric code. For nodes, add include_primary=true to include and count the primary host in the monitoring list. When unregistered, the display-only row has id @primary, access_mode local and status unavailable. Use the real primary_node_id for node operations. / 管理员访问 ModelInfer 原生 API。例如 deployments 用于读取运行配置，原生响应使用数字业务码。读取 nodes 时可传 include_primary=true，将主节点纳入监控列表和统计。未登记时显示行的 id 为 @primary、access_mode 为 local、status 为 unavailable。节点操作使用正式登记的 primary_node_id。",
         "x-role": "admin",
         "security": [
           {

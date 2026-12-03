@@ -44,6 +44,8 @@ pub struct NodesQuery {
     /// 排序：`name` / `recent`
     #[serde(default)]
     sort: Option<String>,
+    #[serde(default)]
+    include_primary: bool,
 }
 
 /// `GET /api/nodes`
@@ -58,21 +60,40 @@ pub async fn list(
     nodes::apply_occupancy(&mut all, &occupied);
     let monitors = monitor_store::summaries(&state.db).await.unwrap_or_default();
     nodes::apply_monitor(&mut all, &monitors);
-    let stats = nodes::node_stats(&all);
-    let primary_node_id = all.iter().find(|node| node.access_mode == "local").map(|node| node.id.clone());
     let primary_host_access = crate::ssh::local_host_access_enabled()
         || std::env::var_os("SCHEDULER_MODELINFER_HOST_ACCESS").is_none();
-    let filtered = nodes::filter_nodes(
-        all,
+    Ok(Json(ResultBody::ok(node_page(all, q, primary_host_access), state.version)))
+}
+
+fn node_page(mut nodes: Vec<NodeView>, q: NodesQuery, primary_host_access: bool) -> ListVo {
+    let primary_node_id = nodes.iter().find(|node| node.access_mode == "local").map(|node| node.id.clone());
+    if q.include_primary && primary_node_id.is_none() {
+        nodes.push(NodeView {
+            id: nodes::PRIMARY_MONITOR_ROW.into(),
+            name: "Primary node (this host)".into(),
+            access_mode: "local".into(),
+            status: "unavailable".into(),
+            ..Default::default()
+        });
+    }
+    let stats = nodes::node_stats(&nodes);
+    let mut filtered = nodes::filter_nodes(
+        nodes,
         &NodeFilter {
-            keyword: q.keyword.clone().unwrap_or_default(),
-            status: q.status.clone().unwrap_or_else(|| "all".into()),
+            keyword: q.keyword.unwrap_or_default(),
+            status: q.status.unwrap_or_else(|| "all".into()),
             sort: NodeSort::parse(q.sort.as_deref().unwrap_or("name")),
         },
     );
+    if q.include_primary {
+        let primary_id = primary_node_id.as_deref().unwrap_or(nodes::PRIMARY_MONITOR_ROW);
+        if let Some(index) = filtered.iter().position(|node| node.id == primary_id) {
+            filtered[..=index].rotate_right(1);
+        }
+    }
     let params = PageQuery { page_num: q.page_num, page_size: q.page_size }.resolve(DEFAULT_PAGE_SIZE);
     let (data, page) = paginate(filtered, params);
-    Ok(Json(ResultBody::ok(ListVo { data, page, stats, primary_host_access, primary_node_id }, state.version)))
+    ListVo { data, page, stats, primary_host_access, primary_node_id }
 }
 
 /// `POST /api/nodes`
@@ -191,4 +212,64 @@ pub async fn rescan(
 ) -> Result<Json<ResultBody<NodeView>>, ModelinferError> {
     let node = nodes::rescan_node(&state.db, state.ssh.as_ref(), &id).await?;
     Ok(Json(ResultBody::ok(node, state.version)))
+}
+
+#[cfg(test)]
+mod primary_monitor_tests {
+    use super::*;
+
+    fn remote() -> NodeView {
+        NodeView {
+            id: "remote".into(),
+            name: "Remote".into(),
+            status: "online".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn monitor_counts_and_paginates_the_unregistered_primary() {
+        for (page_num, expected) in [(1, nodes::PRIMARY_MONITOR_ROW), (2, "remote")] {
+            let result = node_page(vec![remote()], NodesQuery {
+                page_num: Some(page_num),
+                page_size: Some(1),
+                include_primary: true,
+                ..Default::default()
+            }, false);
+            assert_eq!(result.page.total, 2);
+            assert_eq!(result.stats.total, 2);
+            assert_eq!(result.stats.online, 1);
+            assert_eq!(result.data[0].id, expected);
+            assert_eq!(result.primary_node_id, None);
+        }
+        let result = node_page(vec![remote()], NodesQuery {
+            keyword: Some("主节点".into()),
+            status: Some("unavailable".into()),
+            include_primary: true,
+            ..Default::default()
+        }, false);
+        assert_eq!(result.page.total, 1);
+        assert_eq!(result.data[0].id, nodes::PRIMARY_MONITOR_ROW);
+    }
+
+    #[test]
+    fn monitor_reuses_the_registered_primary_and_default_list_keeps_registered_nodes_only() {
+        let registered = NodeView {
+            id: "registered-primary".into(),
+            name: "Z Primary".into(),
+            access_mode: "local".into(),
+            status: "online".into(),
+            ..Default::default()
+        };
+        let result = node_page(vec![remote(), registered], NodesQuery {
+            include_primary: true,
+            ..Default::default()
+        }, true);
+        assert_eq!(result.stats.total, 2);
+        assert_eq!(result.data[0].id, "registered-primary");
+        assert_eq!(result.primary_node_id.as_deref(), Some("registered-primary"));
+        let result = node_page(vec![remote()], NodesQuery::default(), false);
+        assert_eq!(result.page.total, 1);
+        assert_eq!(result.data[0].id, "remote");
+    }
 }

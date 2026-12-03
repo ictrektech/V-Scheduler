@@ -6,7 +6,7 @@ export default {
   addNode: 'Add Node',
   primaryNode: 'Primary node (this host)',
   primaryAccessDisabled: 'Host execution is disabled',
-  primaryOutsideResults: 'The primary node is registered and outside the current results',
+  primaryUnavailable: 'Unavailable',
   primaryPending: 'The local inference node is not ready',
   addLocalNode: 'Add Current Node',
   searchPlaceholder: 'Search name / host / hostname / GPU',

@@ -122,7 +122,7 @@ pub struct NodePowerResult {
 }
 
 /// 节点视图（凭据脱敏）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NodeView {
     pub profile: Option<String>,
     pub compatible_profiles: Vec<String>,
@@ -577,8 +577,11 @@ impl Default for NodeFilter {
 }
 
 /// 节点的可搜索文本（与前端治理前字段集合一致）
+pub(super) const PRIMARY_MONITOR_ROW: &str = "@primary";
+
 pub fn node_search_text(n: &NodeView) -> String {
-    [n.name.as_str(), n.host.as_str(), n.hostname.as_str(), n.gpu_model.as_str()]
+    let role = if n.access_mode == "local" { "主节点（本机） primary node (this host)" } else { "" };
+    [n.name.as_str(), n.host.as_str(), n.hostname.as_str(), n.gpu_model.as_str(), role]
         .join(" ")
         .to_lowercase()
 }

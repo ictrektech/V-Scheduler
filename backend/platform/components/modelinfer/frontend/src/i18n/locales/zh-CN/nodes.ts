@@ -5,7 +5,7 @@ export default {
   addNode: '添加节点',
   primaryNode: '主节点（本机）',
   primaryAccessDisabled: '宿主机执行权限未开启',
-  primaryOutsideResults: '主节点已登记，未出现在当前筛选结果或页码中',
+  primaryUnavailable: '不可用',
   primaryPending: '本机推理节点尚未就绪',
   addLocalNode: '添加当前节点',
   searchPlaceholder: '搜索名称 / 主机 / 主机名 / GPU',
