@@ -162,6 +162,8 @@ export interface NodeStats {
 }
 
 export interface NodeListData extends PageMeta {
+  primary_host_access?: boolean;
+  primary_node_id?: string | null;
   data: NodeItem[];
   /** 未筛选统计 */
   stats: NodeStats;

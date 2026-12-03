@@ -542,9 +542,15 @@ impl SshExec for RealSshExec {
 /// 本机执行：进入宿主机 mount/uts/ipc/net/pid 命名空间，以宿主 root 运行命令。
 const NSENTER_ARGS: [&str; 8] = ["-t", "1", "-m", "-u", "-i", "-n", "-p", "--"];
 
+/// The VOS package requires both settings before accessing the host namespace.
+pub fn local_host_access_enabled() -> bool {
+    std::env::var("SCHEDULER_MODELINFER_HOST_ACCESS").as_deref() == Ok("true")
+        && std::env::var("SCHEDULER_MODELINFER_PID_MODE").as_deref() == Ok("host")
+}
+
 fn local_command(cmd: &str) -> Result<tokio::process::Command, ModelinferError> {
-    if let Ok(enabled) = std::env::var("SCHEDULER_MODELINFER_HOST_ACCESS") {
-        if enabled != "true" || std::env::var("SCHEDULER_MODELINFER_PID_MODE").as_deref() != Ok("host") {
+    if std::env::var("SCHEDULER_MODELINFER_HOST_ACCESS").is_ok() {
+        if !local_host_access_enabled() {
             return Err(local_exec_error("在 VOS 应用配置中开启 ModelInfer 本机免密访问，并将 PID 模式设为 host"));
         }
     }

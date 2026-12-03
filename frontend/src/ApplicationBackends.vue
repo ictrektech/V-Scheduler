@@ -5,7 +5,7 @@ import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {nodeIdentity} from './node-identity'
 
 type Target = {kind:'ssh'|'cluster',id:string,profile:string}
-type Node = {id:string,name:string,hostname?:string,address?:string,host?:string,profile?:string,compatible_profiles?:string[],ssh_node_id?:string,app_model_hub_nfs?:boolean}
+type Node = {access_mode?:string,id:string,name:string,hostname?:string,address?:string,host?:string,profile?:string,compatible_profiles?:string[],ssh_node_id?:string,app_model_hub_nfs?:boolean}
 type DeploymentOptions = {app_id:string,targets:Target[],repositories:string[],automatic?:boolean,images?:Record<string,string>}
 type Deployment = {id:string,app_id:string,target_kind:Target['kind'],target_id:string,profile:string,host:string,host_port:number,container_port:number,cpu_millicores?:number,memory_mib?:number,config?:Record<string,unknown>,image:string,state:string,endpoint?:string,last_error?:string,can_delete_weights?:boolean,delete_weights?:boolean|null}
 type Candidate = {node:Node,kind:Target['kind'],profiles:string[]}
@@ -83,7 +83,7 @@ async function load() {
  const [nodes,profiles,deployable]=await Promise.all([
   props.request('managed-nodes'),props.request('compute-profiles'),props.request('backend-deployment-access'),loadDeployments(),
  ])
- const ssh:Node[]=nodes.items
+ const ssh:Node[]=nodes.items.filter((node:Node)=>node.access_mode!=='local'&&node.id!==nodes.primary_node_id)
  const registeredProfiles:string[]=profiles.items.map((item:{name:string})=>item.name)
  inventory.value=[
   ...ssh.map(node=>({node,kind:'ssh' as const,profiles:node.compatible_profiles||[]})),

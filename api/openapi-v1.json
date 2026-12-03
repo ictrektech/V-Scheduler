@@ -3836,6 +3836,14 @@
                             "can_manage": {
                               "type": "boolean"
                             },
+                            "primary_host_access": {
+                              "type": "boolean",
+                              "description": "Whether the current host has ModelInfer host execution enabled. / 是否开启主节点的 ModelInfer 宿主机执行权限。"
+                            },
+                            "primary_node_id": {
+                              "type": ["string", "null"],
+                              "description": "Registered ModelInfer local node ID, or null until available. Remote deployment targets must exclude it. / 主节点的 ModelInfer 节点 ID，未登记时为 null。分节点部署应排除该 ID。"
+                            },
                             "cluster_nodes": {
                               "type": "array",
                               "description": "Unfiltered inventory includes cluster member identity when Cluster Manager responds. / 未过滤的节点清单会在集群管理可用时显示成员身份。",
@@ -16740,6 +16748,10 @@
             "type": "object",
             "description": "Present when a node originates from ModelInfer inventory. The controller samples up to 32 nodes per inventory refresh when embedded inference and SSH node management are running.",
             "properties": {
+            "primary": {
+              "type": "boolean",
+              "description": "Present and true on the controller's embedded local Agent. / 控制器的内置本机 Agent 节点会返回 true。"
+            },
               "fresh": {
                 "type": "boolean",
                 "description": "Inventory succeeded and is less than 90 seconds old."

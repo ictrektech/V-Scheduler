@@ -28,7 +28,7 @@ import {
 } from '@/api/deployments';
 import { listPlazaModels, displayText, type LocalModelGroup, type LocalModelVersion } from '@/api/plaza';
 import { fetchModelHubInfo, matchModelVariants, type ModelHubVariant } from '@/api/modelHub';
-import { listNodes, type NodeItem } from '@/api/nodes';
+import { getNode, listNodes, type NodeItem } from '@/api/nodes';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '@/api/paging';
 import { formatBytes, formatTime } from '@/utils/format';
 import { modelFamilyIcon } from '@/utils/modelFamily';
@@ -109,6 +109,8 @@ const editingId = ref<string | null>(null);
 /** 本地模型卡片（按 card_id 聚合，含全部版本） */
 const cards = ref<LocalModelGroup[]>([]);
 const nodes = ref<NodeItem[]>([]);
+const primaryHostAccess = ref<boolean | undefined>();
+const primaryNodeId = ref<string | null>();
 const variants = ref<ModelHubVariant[]>([]);
 const variantsLoading = ref(false);
 /** model-hub 已下载变体（权重覆盖下拉） */
@@ -325,15 +327,23 @@ function resetOverrideForm() {
 
 const nodeOptions = computed(() => {
   void locale.value;
-  return nodes.value.map((n) => {
+  const options = nodes.value.map((n) => {
     const selected = form.node_ids.includes(n.id);
     const reached = capsMaxNodes.value > 0 && form.node_ids.length >= capsMaxNodes.value;
     return {
-      label: t('runs.nodeHostLabel', { name: n.hostname || n.name, host: n.host }),
+      label: n.access_mode === 'local' ? t('nodes.primaryNode') : t('runs.nodeHostLabel', { name: n.hostname || n.name, host: n.host }),
       value: n.id,
-      disabled: !selected && reached,
+      disabled: (!selected && reached) || (n.access_mode === 'local' && primaryHostAccess.value === false),
     };
   });
+  if (!nodes.value.some(n => n.id === primaryNodeId.value || n.access_mode === 'local')) {
+    options.unshift({
+      label: t('nodes.primaryNode') + ' · ' + t(primaryHostAccess.value === false ? 'nodes.primaryAccessDisabled' : 'nodes.primaryPending'),
+      value: '@primary',
+      disabled: true,
+    });
+  }
+  return options;
 });
 const headOptions = computed(() => {
   void locale.value;
@@ -540,7 +550,12 @@ async function loadRefs() {
     hubModels.value = hub?.models || [];
     // 仅保留存在可用版本的卡片
     cards.value = c.data.filter((g) => g.versions.some((v) => v.state === 'available'));
-    nodes.value = n.data;
+    const primary = n.primary_node_id && !n.data.some(node => node.id === n.primary_node_id)
+      ? await getNode(n.primary_node_id).catch(() => null)
+      : null;
+    nodes.value = primary ? [primary, ...n.data] : n.data;
+    primaryHostAccess.value = n.primary_host_access;
+    primaryNodeId.value = n.primary_node_id;
   } catch (e) {
     reportApiError(e);
   } finally {

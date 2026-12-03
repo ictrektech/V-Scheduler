@@ -5,6 +5,7 @@ import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {nodeIdentity} from './node-identity'
 
 type Node = {
+  access_mode?: string
   id: string
   name: string
   host?: string
@@ -96,7 +97,7 @@ async function refresh() {
     const response = await props.request(base)
     if (revision !== refreshRevision) return
     if (!Array.isArray(response?.items)) throw new Error('Invalid node inventory')
-    nodes.value = response.items
+    nodes.value = response.items.filter((node: Node) => node.access_mode !== 'local' && node.id !== response.primary_node_id)
     if (Array.isArray(response.cluster_nodes)) clusterNodes.value = response.cluster_nodes
     canManage.value = response.can_manage
     loaded.value = true

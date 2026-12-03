@@ -24,6 +24,8 @@ pub struct ListVo {
     page: PageMeta,
     /// 未筛选统计（页头统计条）
     stats: NodeStats,
+    primary_host_access: bool,
+    primary_node_id: Option<String>,
 }
 
 /// `GET /api/nodes` 查询参数（分页 + 筛选 + 排序）
@@ -57,6 +59,9 @@ pub async fn list(
     let monitors = monitor_store::summaries(&state.db).await.unwrap_or_default();
     nodes::apply_monitor(&mut all, &monitors);
     let stats = nodes::node_stats(&all);
+    let primary_node_id = all.iter().find(|node| node.access_mode == "local").map(|node| node.id.clone());
+    let primary_host_access = crate::ssh::local_host_access_enabled()
+        || std::env::var_os("SCHEDULER_MODELINFER_HOST_ACCESS").is_none();
     let filtered = nodes::filter_nodes(
         all,
         &NodeFilter {
@@ -67,7 +72,7 @@ pub async fn list(
     );
     let params = PageQuery { page_num: q.page_num, page_size: q.page_size }.resolve(DEFAULT_PAGE_SIZE);
     let (data, page) = paginate(filtered, params);
-    Ok(Json(ResultBody::ok(ListVo { data, page, stats }, state.version)))
+    Ok(Json(ResultBody::ok(ListVo { data, page, stats, primary_host_access, primary_node_id }, state.version)))
 }
 
 /// `POST /api/nodes`

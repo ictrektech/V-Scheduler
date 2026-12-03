@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 type CatalogImage = { column: string; image_ref: string; repository: string; tag: string; date: string }
-type Node = { id: string; name: string; profile?: string }
+type Node = { id: string; name: string; profile?: string; access_mode?: string }
 type Action = 'pull' | 'repair' | 'remove'
 type Status = {
  image_ref: string
@@ -22,6 +22,10 @@ const props = defineProps<{
 const images = ref<CatalogImage[]>([])
 const nodes = ref<Node[]>([])
 const nodeId = ref('')
+const primaryId = ref<string | null>(null)
+const primaryAccess = ref(false)
+const primaryView = '@primary'
+const primaryUnavailable = () => nodeId.value === primaryView || (nodeId.value === primaryId.value && !primaryAccess.value)
 const canManage = ref(false)
 const loading = ref(false)
 const checking = ref(false)
@@ -56,8 +60,11 @@ async function load() {
   canManage.value = catalog.can_manage
   if (canManage.value) {
    try {
-    nodes.value = (await props.request('managed-nodes')).items
-    if (!nodes.value.some(node => node.id === nodeId.value)) nodeId.value = nodes.value[0]?.id ?? ''
+    const inventory = await props.request('managed-nodes')
+    nodes.value = inventory.items
+    primaryId.value = inventory.primary_node_id ?? nodes.value.find(node => node.access_mode === 'local')?.id ?? null
+    primaryAccess.value = inventory.primary_host_access ?? !!primaryId.value
+    if (!nodes.value.some(node => node.id === nodeId.value)) nodeId.value = primaryId.value ?? primaryView
    } catch (error) {
     nodeError.value = describe(error)
    }
@@ -81,7 +88,7 @@ async function load() {
 
 async function refreshStatus() {
  const node = nodeId.value
- if (!canManage.value || !node || checking.value || pending.value) return
+ if (!canManage.value || !node || primaryUnavailable() || checking.value || pending.value) return
  const epoch = selection
  checking.value = true
  try {
@@ -109,7 +116,7 @@ async function refreshStatus() {
 }
 
 async function operate(image: CatalogImage, action: Action) {
- if (!nodeId.value || pending.value) return
+ if (!nodeId.value || primaryUnavailable() || pending.value) return
  const node = nodeId.value
  const epoch = selection
  const label = nodes.value.find(item => item.id === node)?.name ?? node
@@ -130,6 +137,7 @@ async function operate(image: CatalogImage, action: Action) {
 }
 
 function statusText(item?: Status) {
+ if (!item && primaryUnavailable()) return props.t('暂不可操作')
  if (!item) return props.t(checking.value ? '正在检查镜像' : '未知')
  if (item.state === 'working') return props.t(({
   queued: '已排队', pulling: '正在拉取镜像', staging: '正在准备镜像归档',
@@ -176,9 +184,9 @@ onUnmounted(() => clearInterval(timer))
  <section class="section panel image-catalog">
   <div class="catalog-toolbar">
    <label v-if="canManage">{{t('目标节点')}}
-    <select v-model="nodeId" :disabled="!nodes.length">
-     <option value="" disabled>{{t('请选择节点')}}</option>
-     <option v-for="node in nodes" :key="node.id" :value="node.id">{{node.name}}{{node.profile ? ' · ' + node.profile : ''}}</option>
+    <select v-model="nodeId">
+     <option :value="primaryId ?? primaryView">{{t('主节点（本机）')}}</option>
+     <option v-for="node in nodes.filter(node => node.access_mode !== 'local' && node.id !== primaryId)" :key="node.id" :value="node.id">{{node.name}}{{node.profile ? ' · ' + node.profile : ''}}</option>
     </select>
    </label>
    <button class="quiet" type="button" :disabled="loading" @click="load">{{t('刷新')}}</button>
@@ -186,7 +194,7 @@ onUnmounted(() => clearInterval(timer))
   <p v-if="catalogError" class="error" role="alert">{{catalogError}}</p>
   <p v-if="nodeError" class="error" role="alert">{{nodeError}}</p>
   <p v-if="notice" role="status">{{notice}}</p>
-  <p v-if="canManage && !nodes.length && !loading && !nodeError">{{t('请先在节点管理中登记目标节点。')}}</p>
+  <p v-if="canManage && !loading && primaryUnavailable()" role="status">{{t(primaryAccess ? '主节点推理服务尚未就绪。' : '主节点的宿主机执行权限未开启。')}}</p>
   <div v-if="images.length" class="table-wrap">
    <table>
     <thead><tr><th>{{t('镜像地址')}}</th><th>{{t('最近更新')}}</th><th v-if="canManage">{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>

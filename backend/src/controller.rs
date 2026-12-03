@@ -849,6 +849,11 @@ async fn nodes(State(a): State<App>, h: HeaderMap) -> Api<Json<Value>> {
         .map_err(unavailable)?;
     management::decorate(&a, &mut views).await?;
     for view in &mut views {
+        if a.config.local_agent.as_ref().and_then(|agent| agent["node_id"].as_str())
+            .is_some_and(|id| view["id"] == id)
+        {
+            view["primary"] = json!(true);
+        }
         view["health_state"] = json!(node_state(view));
         let reserve: Resources =
             serde_json::from_value(view["safety_reserve"].clone()).unwrap_or_default();

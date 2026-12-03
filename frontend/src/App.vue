@@ -29,7 +29,7 @@ import {createLocaleController,type Locale,type Preference} from './locale'
 import {messages} from './messages'
 import TaskDetails from './TaskDetails.vue'
 import {matchesTask,waitLabel,compareWaitingTasks,type Task} from './task-experience'
-type Node={source_hardware?:{gpu_model?:string,gpus?:any[]},modelinfer_source?:{fresh:boolean,node:{busy?:boolean,hostname?:string,address?:string,profile?:string}},display_name?:string,management_enabled?:boolean,health_state?:string,vos_applications?:{fresh:boolean,data:{app_id:string,installed_app_id:string,state:string}[]},executors?:{id:string}[],managed?:boolean,vos_node?:{display_name?:string,role?:string},vos_metrics?:{fresh:boolean,observed_at:string,data:{device_name?:string,hostname?:string,cpu_used_percent?:number,memory_used_mib?:number,memory_total_mib?:number}},id:string,capacities:{cpu_millicores:number,memory_mib:number,gpu_slots:number},draining:boolean,heartbeat:string|null,report:{observed_at?:string,executor_health?:Record<string,{healthy:boolean,observed_at:string}>,arch?:string,memory_available_mib?:number,memory_total_mib?:number,cpu_used_percent?:number,gpus?:{utilization_percent?:number,total_mib:number,free_mib:number}[]}}
+type Node={primary?:boolean,source_hardware?:{gpu_model?:string,gpus?:any[]},modelinfer_source?:{fresh:boolean,node:{busy?:boolean,hostname?:string,address?:string,profile?:string}},display_name?:string,management_enabled?:boolean,health_state?:string,vos_applications?:{fresh:boolean,data:{app_id:string,installed_app_id:string,state:string}[]},executors?:{id:string}[],managed?:boolean,vos_node?:{display_name?:string,role?:string},vos_metrics?:{fresh:boolean,observed_at:string,data:{device_name?:string,hostname?:string,cpu_used_percent?:number,memory_used_mib?:number,memory_total_mib?:number}},id:string,capacities:{cpu_millicores:number,memory_mib:number,gpu_slots:number},draining:boolean,heartbeat:string|null,report:{observed_at?:string,executor_health?:Record<string,{healthy:boolean,observed_at:string}>,arch?:string,memory_available_mib?:number,memory_total_mib?:number,cpu_used_percent?:number,gpus?:{utilization_percent?:number,total_mib:number,free_mib:number}[]}}
 type Reservation={attempt_id:string,task_id:string,node_id:string,state:string,resources:{gpu_slots:number,memory_mib:number}}
 const locale=ref<Locale>('en'),preference=ref<Preference>('auto')
 const language=createLocaleController({window,document,navigator,storage:localStorage},value=>{locale.value=value})
@@ -218,7 +218,11 @@ async function drain(node:Node){if(demo.value){node.draining=!node.draining;retu
 async function confirmStop(){if(!confirmPermit.value||!stopEvidence.value.trim())return;try{await api(`permits/${confirmPermit.value.attempt_id}/confirm-stopped`,{stopped:true,evidence:stopEvidence.value});confirmPermit.value=null;stopEvidence.value='';await refresh()}catch(e){showError(e)}}
 function select(task:Task){selected.value=task}
 function targetNode(task:Task){return task.node_id||nodes.value.find(n=>n.executors?.some(e=>e.id===task.executor_id))?.id||'unassigned'}
-function nodeName(id:string){return nodeIdentity(nodes.value.find(n=>n.id===id)).name||(demo.value?id:t('未命名设备'))}
+function nodeName(id:string){
+ const node=nodes.value.find(n=>n.id===id)
+ const name=nodeIdentity(node).name
+ return node?.primary ? [name,t('主节点（本机）')].filter(Boolean).join(' · ') : name||(demo.value?id:t('未命名设备'))
+}
 function recentTasks(id:string){return shown.value.filter(task=>targetNode(task)===id&&['failed','succeeded','cancelled'].includes(task.status)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,2)}
 function laneTasks(id:string,waiting:boolean){const now=Date.now();return shown.value.filter(task=>targetNode(task)===id&&(waiting?['queued','retry_wait'].includes(task.status):['assigned','running','cancelling','recovering'].includes(task.status))).sort((a,b)=>waiting?compareWaitingTasks(a,b,now):a.created_at.localeCompare(b.created_at)||a.task_id.localeCompare(b.task_id))}
 const lanes=computed(()=>nodes.value.filter(n=>n.managed!==false).map(n=>({id:n.id,name:nodeName(n.id),draining:n.draining})).concat(tasks.value.some(t=>targetNode(t)==='unassigned')?[{id:'unassigned',name:t('待分配'),draining:false}]:[]))

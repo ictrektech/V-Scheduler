@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { isSessionError } from './diagnostics.js'
 
-type Target = { id: string; name: string; profile?: string; app_model_hub_nfs?: boolean }
+type Target = { access_mode?: string; id: string; name: string; profile?: string; app_model_hub_nfs?: boolean }
 type Group = {
   node_id: string; name: string; profile: string; state: string
   placement: 'managed' | 'existing' | null; nfs_available: boolean
@@ -84,7 +84,7 @@ async function refresh(showErrors=false) {
     const inventory=loaded.value?null:await props.request('managed-nodes')
     const data=await props.request('ollama-nodes')
     if(revision!==requestRevision)return
-    if(inventory)targets.value=(inventory.items||[]).filter((item:Target)=>profiles.includes(item.profile||''))
+    if(inventory)targets.value=(inventory.items||[]).filter((item:Target)=>item.access_mode!=='local'&&profiles.includes(item.profile||''))
     groups.value=data.items||[]
     if(chosen.value!==applyingNode.value&&!groups.value.some(item=>item.node_id===chosen.value))chosen.value=''
     if(!target.value && targets.value.length)target.value=targets.value[0].id

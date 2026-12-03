@@ -49,6 +49,7 @@ const { confirmPower } = useNodePower();
 const loading = ref(false);
 /** 当前页节点（服务端分页） */
 const rows = ref<NodeItem[]>([]);
+const primary = ref<{ id?: string | null; access?: boolean } | null>(null);
 /** 未筛选全量统计（页头统计条） */
 const stats = ref<NodeStats>({ total: 0, online: 0, offline: 0, fscache: 0, busy: 0 });
 /** 服务端分页元数据（`total` 为筛选后条数） */
@@ -194,6 +195,7 @@ async function load() {
     });
     if (!seqGuard.isCurrent(seq)) return; // 已有更新的请求，丢弃过期响应
     rows.value = data.data;
+    primary.value = { id: data.primary_node_id, access: data.primary_host_access };
     stats.value = data.stats;
     page.total = data.total;
     // 末页条目被删除等导致页码越界时回退
@@ -462,6 +464,13 @@ onMounted(load);
       </a-button>
     </template>
 
+    <a-alert
+      v-if="primary && (primary.access === false || !rows.some(node => node.id === primary?.id))"
+      type="info"
+      :message="t('nodes.primaryNode')"
+      :description="t(primary.access === false ? 'nodes.primaryAccessDisabled' : primary.id ? 'nodes.primaryOutsideResults' : 'nodes.primaryPending')"
+      style="margin-bottom: 12px"
+    />
     <div class="mi-toolbar">
       <a-input
         v-model:value="filters.keyword"
@@ -498,7 +507,7 @@ onMounted(load);
 
         <template v-else-if="column.key === 'host'">
           <CopyText :text="record.host" />
-          <div v-if="record.access_mode === 'local'" class="mi-hint">{{ t('nodes.localNode.tag') }}</div>
+          <div v-if="record.access_mode === 'local'" class="mi-hint">{{ t('nodes.primaryNode') }}</div>
           <div v-if="record.profile" class="mi-hint">{{ record.profile }}</div>
         </template>
 

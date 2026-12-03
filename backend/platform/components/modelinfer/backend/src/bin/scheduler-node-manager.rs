@@ -25,7 +25,7 @@ use modelinfer::{
     error::{ModelinferError, codes},
     nfs::{self, ResolveInput},
     nodes::{self, NodeCreate, NodeUpdate, NodeView},
-    platform::{RealPlatformClient, context_token_path, platform_base_from_env},
+    platform::{PlatformClient, RealPlatformClient, context_token_path, platform_base_from_env},
     ssh::{RealSshExec, SshExec, SshTarget},
 };
 use sea_orm::{DatabaseConnection, TryIntoModel};
@@ -90,6 +90,9 @@ async fn main() -> anyhow::Result<()> {
         ollama_connections: Arc::new(tokio::sync::Semaphore::new(48)),
     });
     tokio::spawn(recheck_connections(manager.clone()));
+    if modelinfer::ssh::local_host_access_enabled() {
+        tokio::spawn(discover_primary(manager.clone()));
+    }
     let app = Router::new()
         .route("/nodes", get(list).post(create))
         .route("/nodes/{id}", axum::routing::put(update).delete(delete))
@@ -108,6 +111,43 @@ async fn main() -> anyhow::Result<()> {
     let socket = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)).await?;
     axum::serve(socket, app).await?;
     Ok(())
+}
+
+async fn discover_primary(app: Arc<Manager>) {
+    let env = std::env::vars().collect::<HashMap<_, _>>();
+    let platform = RealPlatformClient::new(
+        platform_base_from_env(&env), context_token_path(&env), "com.ictrek.v-scheduler",
+    );
+    let preferred = tokio::time::timeout(Duration::from_secs(5), platform.device_info()).await
+        .ok().and_then(std::result::Result::ok).map(|device| device.ip_addr).unwrap_or_default();
+    for attempt in 0..4 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_secs(15)).await;
+        }
+        let Ok(existing) = nodes::list_nodes(&app.db).await else { continue };
+        if existing.iter().any(|node| node.access_mode == "local") {
+            return;
+        }
+        let Ok(Ok(info)) = tokio::time::timeout(
+            Duration::from_secs(30),
+            nodes::probe_local(&app.ssh, &preferred),
+        ).await else { continue };
+        // Keep existing SSH records and their deployment IDs intact.
+        if existing.iter().any(|node| node.host == info.host) {
+            return;
+        }
+        let Ok(request) = serde_json::from_value::<NodeCreate>(json!({
+            "name": info.scan.hostname,
+            "host": info.host,
+            "access_mode": "local",
+        })) else { return };
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(40), nodes::create_node(&app.db, &app.ssh, request)).await,
+            Ok(Ok(_))
+        ) {
+            return;
+        }
+    }
 }
 
 fn connection_code(error: &ModelinferError) -> &'static str {

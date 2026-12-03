@@ -4,6 +4,10 @@ export default {
   subtitle:
     'Maintain the compute node ledger (SSH password/key or local nsenter, environment/GPU scan, NCCL NIC settings); the node detail page shows the full configuration',
   addNode: 'Add Node',
+  primaryNode: 'Primary node (this host)',
+  primaryAccessDisabled: 'Host execution is disabled',
+  primaryOutsideResults: 'The primary node is registered and outside the current results',
+  primaryPending: 'The local inference node is not ready',
   addLocalNode: 'Add Current Node',
   searchPlaceholder: 'Search name / host / hostname / GPU',
   rescan: 'Rescan',

@@ -158,6 +158,14 @@ pub(super) async fn forward(
     } else {
         value.clone()
     };
+    if reading {
+        data["primary_host_access"] = json!(
+            std::env::var("SCHEDULER_MODELINFER_HOST_ACCESS").as_deref() == Ok("true")
+            && std::env::var("SCHEDULER_MODELINFER_PID_MODE").as_deref() == Ok("host")
+        );
+        data["primary_node_id"] = json!(value.as_array().and_then(|rows| rows.iter()
+            .find(|row| row["access_mode"] == "local")).and_then(|row| row["id"].as_str()));
+    }
     if reading && filters.profile.is_none() && crate::cluster_runtime::enabled() {
         if let Some(members) = crate::cluster_runtime::members(client).await {
             let mut inventory = Vec::with_capacity(members.len());

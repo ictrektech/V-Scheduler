@@ -50,11 +50,20 @@ Administrators can open **Resources and tasks → Execution resources** for the 
 
 ## ModelInfer 本机节点、部署文件和电源 / Local nodes, deployment files and power
 
-管理员在「推理部署 → 节点监控」选择「添加当前节点」。需要在 VOS 应用配置中启用 `SCHEDULER_MODELINFER_HOST_ACCESS` 并将 `SCHEDULER_MODELINFER_PID_MODE` 设为 `host`。默认使用隔离的 PID 命名空间。启用后容器以特权模式访问当前宿主机，适用于由设备管理员维护的主机。扫描填入硬件信息，节点名称由管理员填写。分节点继续使用 SSH。添加通过 ModelInfer 管理的本机节点后，可用于推理运行配置。
+
+「节点监控」「创建部署」和「推理镜像」均显示主节点。VOS 已授予宿主机执行权限时，Scheduler 启动后扫描并登记本机，已有本机登记继续使用。权限关闭或扫描尚未成功时，页面显示当前状态，此时无法执行本机 Docker 操作。
+
+Node monitoring, new deployments, and inference images all display the primary node. When VOS grants host execution, Scheduler discovers and registers the host at startup and reuses an existing local record. Until host execution and discovery are available, the interface explains why local Docker operations are unavailable.
+
+The authenticated Scheduler `GET /managed-nodes` and administrator `GET /inference/runtime/nodes` expose `primary_host_access` (boolean) and `primary_node_id` (the saved ModelInfer node ID, or null before registration). An administrator can use that ID in the existing deployment and inference-image APIs. The administrator `GET /nodes` includes `primary: true` on the embedded local Agent. The Agent ID and ModelInfer ID are used by their respective APIs.
+
+已登录用户从 Scheduler `GET /managed-nodes` 查询主节点，管理员也可调用 `GET /inference/runtime/nodes`。响应中的 `primary_host_access` 为布尔值，`primary_node_id` 是登记后的 ModelInfer 节点 ID，未登记时为 null。管理员可在现有推理部署及镜像 API 使用该 ID。管理员调用 `GET /nodes` 时，内置本机 Agent 行返回 `primary: true`。Agent ID 和 ModelInfer ID 分别用于各自的 API。
+
+自动发现需要在 VOS 应用配置中启用 `SCHEDULER_MODELINFER_HOST_ACCESS` 并将 `SCHEDULER_MODELINFER_PID_MODE` 设为 `host`。默认使用隔离的 PID 命名空间。启用后容器以特权模式访问当前宿主机，适用于由设备管理员维护的主机。自动扫描填写硬件信息。本机就绪后可用于推理运行配置。分节点继续使用 SSH。
 
 在「推理部署 → 部署列表」打开运行配置的文件覆盖。选择模型卡中的脚本，编辑并保存，下一次启动部署会使用修改后的文件。删掉覆盖可在下次启动恢复卡片默认文件。模型卡原件由模型广场管理。节点列表和详情支持关机及重启，繁忙节点默认拒绝，确认采用强制模式会跳过任务和占用检查。接口成功表示命令已下发。
 
-Administrators can choose **Add current node** under **Inference deployments → Node monitoring**. In the VOS app configuration, enable `SCHEDULER_MODELINFER_HOST_ACCESS` and set `SCHEDULER_MODELINFER_PID_MODE` to `host`. The default keeps the PID namespace isolated. The two settings allow privileged access to the current host and are intended for device administrators. The scan fills in the hardware details. Enter a node name before saving. Remote nodes use SSH. The local node is available to ModelInfer deployments.
+Automatic discovery requires enabling `SCHEDULER_MODELINFER_HOST_ACCESS` and set `SCHEDULER_MODELINFER_PID_MODE` to `host`. The default keeps the PID namespace isolated. The two settings allow privileged access to the current host and are intended for device administrators. Discovery fills in the hardware details. The local node is available to ModelInfer deployments once it is ready. Remote nodes use SSH.
 
 Open a deployment's file overrides from **Inference deployments → Deployments**. Select a script from the model card and save an override to use it on the next deployment start. Removing the override restores the card's default on the next start. The node list and details provide shutdown and reboot. Requests are blocked when the node has active work. Explicit force skips both Scheduler and ModelInfer occupancy checks. A successful response confirms command dispatch.
 
