@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Existing GitHub release version to publish to VOS App Store (e.g. 0.0.1)'
+        description: 'Version for an existing VOS trigger tag or GitHub release (e.g. 0.0.165)'
         required: true
         type: string
+      build_package:
+        description: 'Build the package from the existing VOS trigger tag before publishing'
+        type: boolean
+        default: false
   push:
     tags:
       - "vos-v-scheduler-v*"
@@ -14,14 +18,21 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: vos-release-${{ inputs.version && format('vos-v-scheduler-v{0}', inputs.version) || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.build_package
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.version && format('vos-v-scheduler-v{0}', inputs.version) || github.ref_name }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Fetch all release tags
         run: git fetch --force --tags origin
@@ -64,7 +75,8 @@ jobs:
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#vos-v-scheduler-v}"
+          VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(cat ictrek.app/VERSION)" = "$VERSION"
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
@@ -122,8 +134,8 @@ jobs:
           TAG_PREFIX: vos-v-scheduler-v
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#vos-v-scheduler-v}"
-          CURRENT="${GITHUB_REF_NAME}"
+          VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
+          CURRENT="$RELEASE_TAG"
           PUBLIC_TAG="v${VERSION}"
           export PUBLIC_TAG
           PREVIOUS="$(gh release list --limit 100 --json tagName,publishedAt --jq '[.[] | select(.tagName != env.PUBLIC_TAG) | select((.tagName | startswith("v")) or (.tagName | startswith(env.TAG_PREFIX)))] | sort_by(.publishedAt) | reverse | .[0].tagName // ""')"
@@ -143,10 +155,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="${GITHUB_REF_NAME#vos-v-scheduler-v}"
+          VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
           PUBLIC_TAG="v${VERSION}"
           if ! git ls-remote --exit-code --tags origin "refs/tags/${PUBLIC_TAG}" >/dev/null 2>&1; then
-            git tag "$PUBLIC_TAG" "$GITHUB_SHA"
+            git tag "$PUBLIC_TAG" HEAD
             git push origin "$PUBLIC_TAG"
           fi
           gh release create "$PUBLIC_TAG" "ictrek.app/dist/v_scheduler_${VERSION}_pull.tar" \
@@ -157,7 +169,7 @@ jobs:
 
   appstore:
     needs: release
-    if: ${{ always() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ always() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && !inputs.build_package)) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download published GitHub package
