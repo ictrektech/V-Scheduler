@@ -89,9 +89,9 @@ GET /api/v1/model-lifecycle 需要 VOS 管理员。download 为 null 或包含 p
 
 「模型与上游」初次打开时所有来源卡片默认折叠。点击标题展开；刷新列表保留手动展开，搜索临时展开匹配的卡片，清除搜索后恢复原状。API 不受影响。
 
-「Ollama」卡片集中显示主节点和分节点的 QA、Embedding、Rerank 上游。「V-Lens OCR」卡片集中显示 V-Lens 自带 OCR、已登记的分节点 OCR 和由 V-Scheduler 托管的 OCR。展开卡片后，按节点或角色查看模型、调用方式及路由设置。已有模型 ID 与 API 调用方式继续有效。
+「模型与上游」按计算后端合并同一类的托管上游。「Ollama」包含主节点和分节点的 QA、Embedding、Rerank，「V-Lens OCR」包含应用自带、分节点和托管的 OCR。展开卡片，在模型行的「执行节点」查看节点管理中配置的名称。没有可验证的关联时显示「未确认」。每个模型沿用原有 ID、调用方式及路由设置。
 
-In Models & Upstreams, expand **Ollama** to see QA, embedding and rerank routes on the primary and branch nodes. Expand **V-Lens OCR** to see bundled, legacy branch and Scheduler-managed OCR routes. Each entry retains its model ID, API endpoint and routing controls.
+In Models & Upstreams, managed sources of the same backend share a card. Expand **Ollama** for QA, embedding and rerank across nodes or **V-Lens OCR** for bundled, branch and Scheduler-managed OCR. The model row's **Execution node** column shows the configured name from Node Management when the association is known. Model IDs, API endpoints and routing controls are unchanged.
 
 Anthropic 兼容上游可[自动探测并保存鉴权方式](docs/application-integration.md#anthropic-upstream-auth)，也可指定 Bearer 或 `x-api-key`。客户端使用自己的 V-Scheduler Key 或 VOS token，网关按上游设置单独发出上游凭据。
 

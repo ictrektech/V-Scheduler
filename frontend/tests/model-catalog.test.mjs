@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {groupCatalog} from '../src/gateway/model-catalog.js';
+import {catalogNodeName, catalogNodes, groupCatalog} from '../src/gateway/model-catalog.js';
 const upstreams=[{id:'a',source:'api',name:'Remote',base_url:'https://example.invalid/v1'},{id:'b',source:'v-voice',name:'Voice',base_url:'http://v-voice:7070/v1'},{id:'empty',source:'api',name:'Needs configuration'}];
 const models=[{id:'chat',qualified:'remote/chat',upstream_id:'a',capabilities:['vision']},{id:'voice',upstream_id:'b',capabilities:['tts']},{id:'orphan',upstream_id:'not-listed',upstream_url:'http://standalone:8080/v1'}];
 test('grouping preserves empty upstreams, model identity and orphan model addresses',()=>{
@@ -56,4 +56,31 @@ test('the Ollama and V-Lens cards group sources without merging their routing id
     assert.equal(groupCatalog(sources, items, mode, 'V-Lens OCR')[0].count, 3);
     assert.equal(groupCatalog(sources, items, mode, '232')[0].count, 3);
   }
+});
+
+test('managed backends share a group and show configured node names on model rows', () => {
+  const context = catalogNodes({primary_node_id: 'main', items: [
+    {id: 'main', name: 'Configured primary'}, {id: 'branch-1', name: 'Configured Jetson'},
+  ], cluster_nodes: [{id: 'cluster-member', ssh_node_id: 'branch-1', name: 'Cluster fallback'}]}, [
+    {endpoint: 'http://example.invalid:42050', state: 'running', app_id: 'com.ictrek.v-voice', target_id: 'branch-1'},
+  ], [], [
+    {id: 'deploy-1', engine: 'vllm', node_ids: ['main', 'branch-1']},
+    {id: 'deploy-2', engine: 'vllm', node_ids: ['branch-1']},
+  ]);
+  const sources = [
+    {id: 'app-v-voice', name: 'Voice primary', source: 'v-voice'},
+    {id: 'voice-branch', name: 'Voice worker', source: 'api', base_url: 'http://example.invalid:42050/v1'},
+    {id: 'modelinfer-deploy-1', source: 'modelinfer'}, {id: 'modelinfer-deploy-2', source: 'modelinfer'},
+  ];
+  const items = sources.map(({id}) => ({id: 'model', upstream_id: id}));
+  const groups = groupCatalog(sources, items, 'upstream', '', undefined, context);
+  assert.deepEqual(groups.map(group => [group.name, group.count]), [['V-Voice', 2], ['vLLM', 2]]);
+  assert.equal(catalogNodeName(items[0], sources[0], context), 'Configured primary');
+  assert.equal(catalogNodeName(items[1], sources[1], context), 'Configured Jetson');
+  assert.equal(catalogNodeName(items[0], sources[0], context, {node_id: 'cluster-member', node_name: 'Old name'}), 'Configured Jetson');
+  assert.equal(catalogNodeName(items[2], sources[2], context), 'Configured primary · Configured Jetson');
+  assert.equal(catalogNodeName({id: 'glm-ocr--branch-1'}, {name: 'v-lens-managed-ocr'}, context), 'Configured Jetson');
+  assert.equal(catalogNodeName({}, {id: 'ollama-node-branch-1-rerank', source: 'ollama-node'}, context), 'Configured Jetson');
+  assert.equal(catalogNodeName({}, {kind: 'cloud', source: 'api', base_url: 'https://example.invalid'}, context), '');
+  assert.equal(groupCatalog(sources, items, 'upstream', 'configured jetson', undefined, context).length, 2);
 });

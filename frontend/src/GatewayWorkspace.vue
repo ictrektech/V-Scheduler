@@ -7,7 +7,7 @@ import { getVOSBearerToken, clearCachedVOSBearerToken } from './vos-auth'
 import {request as weightRequest} from './modelhub/client'
 import logo from '../../assets/icon.png'
 import {apiBases} from './http-client.js'
-const props=defineProps<{tab:string;locale:string;visible:boolean;administrator:boolean}>()
+const props=defineProps<{tab:string;locale:string;visible:boolean;administrator:boolean;nodes:{id:string;primary?:boolean;display_name?:string;vos_node?:{display_name?:string}}[]}>()
 const emit=defineEmits<{select:[tab:string],service:[id:string]}>()
 const host=ref<HTMLElement>()
 let workspace:ReturnType<typeof mountGateway>|undefined
@@ -27,7 +27,7 @@ onMounted(async()=>{
  const legacyAbout=root.querySelector<HTMLButtonElement>('button[onclick="app.openAbout()"]');if(legacyAbout)legacyAbout.style.display='none'
  const footer=root.querySelector('.side-footer');if(footer)root.querySelector('.top-actions')?.prepend(footer)
  const apiBase=apiBases(location.pathname).gateway
- workspace=mountGateway(root,{apiBase,unavailableServices,openService:(id:string)=>emit('service',id),manageKey:(upstreamId:string,model:string)=>window.dispatchEvent(new CustomEvent('vscheduler:model-key',{detail:upstreamId+'/'+model})),token:getVOSBearerToken,clearToken:clearCachedVOSBearerToken,locale:()=>props.locale,visible:()=>props.visible,administrator:()=>props.administrator,select:(tab:string)=>emit('select',tab)})
+ workspace=mountGateway(root,{apiBase,unavailableServices,configuredNodes:()=>props.nodes,openService:(id:string)=>emit('service',id),manageKey:(upstreamId:string,model:string)=>window.dispatchEvent(new CustomEvent('vscheduler:model-key',{detail:upstreamId+'/'+model})),token:getVOSBearerToken,clearToken:clearCachedVOSBearerToken,locale:()=>props.locale,visible:()=>props.visible,administrator:()=>props.administrator,select:(tab:string)=>emit('select',tab)})
  workspace.select(props.tab)
  await workspace.started
 })

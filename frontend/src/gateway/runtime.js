@@ -1,7 +1,7 @@
 import { bindSpeedTooltips, speedSeries } from './model-speed.js';
 import {renderOperationContract} from '../api-contract.js';
 import {NATIVE_PROVIDERS} from './native-providers.js';
-import { groupCatalog, sourceLabel } from './model-catalog.js';
+import { catalogNodeName, catalogNodes, groupCatalog, sourceLabel } from './model-catalog.js';
 import {apiError,authenticatedFetch,isTemporaryReadFailure,lanBaseURL} from '../http-client.js';
 import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.js';
 import { createGatewayI18n } from './locale.js';
@@ -198,7 +198,10 @@ const app = {
         budgets: admin ? this.state.budgets : [],
       };
       this.showError("");
-      if(this.state.tab==='models')void this.checkUnavailableServices();
+      if(this.state.tab==='models') {
+        void this.checkUnavailableServices();
+        void this.loadCatalogNodes();
+      }
       this.renderAll();
       if (this.state.tab === "apidoc") this.renderApiDoc();
       if (admin) this.loadBudgets();
@@ -214,6 +217,27 @@ const app = {
       }
       this.showError(() => VRouterI18n.t("加载失败：") + esc(VRouterI18n.t(err.sourceMessage || err.message)));
     }
+  },
+
+  async loadCatalogNodes() {
+    const sequence = this.catalogSequence = (this.catalogSequence || 0) + 1;
+    const read = path => this.api('GET', '/scheduler/api/v1/' + path).then(result => result?.data).catch(() => null);
+    const admin = this.state.status?.is_admin;
+    const needsRuntime = this.state.upstreams.some(upstream => upstream.source === 'modelinfer');
+    const [inventory, deployments, runtime] = await Promise.all([
+      read('managed-nodes'),
+      admin ? read('backend-deployments') : null,
+      admin && needsRuntime ? read('inference/runtime/deployments?page_size=100') : null,
+    ]);
+    let instances = runtime?.data || [];
+    if (runtime?.pages > 1) {
+      const pages = await Promise.all(Array.from({length: Math.min(runtime.pages, 10) - 1}, (_, index) =>
+        read(`inference/runtime/deployments?page_size=100&page_num=${index + 2}`)));
+      instances = instances.concat(pages.flatMap(page => page?.data || []));
+    }
+    if (sequence !== this.catalogSequence || this.disposed) return;
+    this.catalogNodeContext = catalogNodes(inventory || {}, deployments?.items, options.configuredNodes?.(), instances);
+    this.renderModels();
   },
 
   async studioGet(path, signal) {
@@ -335,6 +359,7 @@ const app = {
     VRouterI18n.bind($("pageTitle"), "textContent", () => VRouterI18n.t(TAB_TITLES[tab] || tab));
     root.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     root.querySelectorAll(".tab").forEach((el) => (el.hidden = el.id !== "tab-" + tab));
+    if (tab === 'models') void this.loadCatalogNodes();
     if (tab === "playground") this.renderPlaygroundOptions();
     if (tab === "apidoc") this.renderApiDoc();
   },
@@ -561,7 +586,7 @@ const app = {
     $('ufTestModel').focus();
   },
   renderModels() {
-    const groups=groupCatalog(this.state.upstreams,this.state.models,this.catalogGrouping,this.catalogQuery,label=>VRouterI18n.t(label));
+    const groups=groupCatalog(this.state.upstreams,this.state.models,this.catalogGrouping,this.catalogQuery,label=>VRouterI18n.t(label),this.catalogNodeContext);
     VRouterI18n.bind($('catalogCount'),'textContent',()=>`${groups.length} ${VRouterI18n.t('个来源')} · ${groups.reduce((sum,g)=>sum+g.count,0)} ${VRouterI18n.t('个模型')}`);
     VRouterI18n.bind($('modelsTable'),'innerHTML',()=>groups.length ? groups.map(group=>`
       <details class="catalog-group" data-group="${esc(group.key)}" ${this.catalogOpen.has(group.key)||this.catalogQuery.trim() ? 'open' : ''} ontoggle="if(this.isConnected) app.rememberCatalogGroup(${jsArg(group.key)},this.open)">
@@ -591,21 +616,20 @@ const app = {
   },
 
   modelCatalogTable(upstream) {
-    const showExecutionNodes = upstream.id === "app-image-studio" || upstream.id === "app-v-voice";
     const headers = [
-      "模型与能力", "类型", showExecutionNodes ? "上游位置" : "位置",
-      ...(showExecutionNodes ? ["执行节点"] : []),
+      "模型与能力", "类型", "位置", "执行节点",
       "上游", "资源预算", "操作",
     ];
-    return table(headers.map(label => VRouterI18n.t(label)), this.modelCatalogRows(upstream.catalogModels, showExecutionNodes));
+    return table(headers.map(label => VRouterI18n.t(label)), this.modelCatalogRows(upstream));
   },
 
-  modelCatalogRows(models, showExecutionNodes) {
+  modelCatalogRows(upstream) {
     const admin = this.state.status?.is_admin === true;
-    return models.flatMap(m=>{
+    const context = this.catalogNodeContext || catalogNodes();
+    return upstream.catalogModels.flatMap(m=>{
             const budget = this.budgetFor(m);
             const actions = [];
-            const placements = showExecutionNodes ? this.catalogPlacementsFor(m) : [];
+            const placements = this.catalogPlacementsFor(m);
             if (!m.short && m.kind !== "service" && ["api", "registered"].includes(m.upstream_source) && m.upstream_manageable !== false) {
               actions.push(`<button class="btn" onclick="app.openModelDialog(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)})">${VRouterI18n.t("编辑元数据")}</button>`);
             }
@@ -635,7 +659,7 @@ const app = {
               `<span class="mono model-identifier">${esc(m.short ? m.id : (m.name || m.qualified))}</span><div class="model-capability-tags">${(m.capabilities || []).slice(0,4).map(c=>`<span class="capability-tag">${esc(VRouterI18n.t(CAPABILITIES.find(([id])=>id===c)?.[1] || c))}</span>`).join('')}</div><div class="hint">${(m.domains || ['general']).map(id => esc(VRouterI18n.t((this.state.domainCatalog || []).find(d => d.id === id)?.name || id))).join(' · ')}</div>${m.short ? ` <span class="pill kind">${VRouterI18n.t("短名")}</span>` : ""}`,
               ({embedding:"Embedding",chat:VRouterI18n.t("对话"),unknown:VRouterI18n.t("由上游决定"),service:VRouterI18n.t("服务接口")})[m.kind] || esc(m.kind),
               `<span class="pill ${m.upstream_kind}">${kindLabel(m.upstream_kind)}</span>`,
-              ...(showExecutionNodes ? [`<div class="model-execution-node">${esc(placement ? (m.upstream_id === "app-v-voice" ? placement.node_id : this.studioPlacementName(placement)) : (m.execution_placement?.node_id || VRouterI18n.t(m.upstream_id === "app-v-voice" ? "未确认" : "主节点")))}${placement ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>${m.execution_placement ? `<div class="hint">${esc(m.execution_placement.executor_id)}</div>` : ""}`] : []),
+              `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
               `${esc(VRouterI18n.t(m.upstream_name))}${!placement && !m.short && !m.virtual && m.kind !== 'service' ? `<div class="hint">${esc(VRouterI18n.t("最近一次测试"))} · ${esc(this.testResultText(m.upstream_id, m.id))}</div>` : ''}`,
               placement ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
               `<div class="model-row-actions">${!m.short && m.kind !== 'service' && !(placement && m.upstream_id === "app-v-voice") ? `<button type="button" class="btn" onclick="app.tryModel(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("测试")}</button>` : ''}<button type="button" class="btn" onclick="app.openModelCall(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("调用方式")}</button>${!placement && !m.short && m.kind !== "service" ? `<button type="button" class="btn" onclick="app.openModelSpeed(${jsArg(m.id)}, ${jsArg(m.upstream_id || 'auto')}, ${jsArg(m.name || m.qualified)})">${VRouterI18n.t("速度趋势")}</button>` : ''}${!placement && actions.length ? `<details class="catalog-actions" ${this.catalogActionOpen.has(m.qualified)?'open':''} ontoggle="app.rememberCatalogAction(${jsArg(m.qualified)},this.open)"><summary>${VRouterI18n.t('模型设置')}</summary><div>${actions.join('')}</div></details>` : ''}</div>`,
