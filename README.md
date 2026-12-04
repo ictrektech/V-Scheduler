@@ -29,7 +29,7 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 ## VOS 远程访问 / VOS remote access
 
-从 VOS 应用抽屉打开 V-Scheduler。「推理部署 → 推理镜像」安装后即可从飞书 infer_images 读取最新目录。直连 VOS 时使用原有地址。通过带设备前缀的远程网址访问时，界面和浏览器 API 请求自动沿用该前缀。 如果旧版远程入口显示「使用 VOS 登录」，点击后在 VOS 授权窗口确认，再返回应用。
+从 VOS 应用抽屉打开 V-Scheduler。「API 文档」可直接打开。需要身份的远程页面经标准 VOS 授权后，同一浏览器的标签页可复用应用会话。VOS Projects 跨节点发现默认开启，部署仍需符合目标节点和权限条件。「推理部署 → 推理镜像」安装后即可从飞书 infer_images 读取最新目录。直连 VOS 时使用原有地址。通过带设备前缀的远程网址访问时，界面和浏览器 API 请求自动沿用该前缀。 如果旧版远程入口显示「使用 VOS 登录」，点击后在 VOS 授权窗口确认，再返回应用。
 
 Open V-Scheduler from the VOS App Drawer. Its interface and browser API requests use the current device prefix when reached through a remote access URL.
 

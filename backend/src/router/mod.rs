@@ -10,6 +10,7 @@ mod api_keys;
 mod api_key_tests;
 mod anthropic_bridge;
 mod bridge;
+mod browser_session;
 mod discovery;
 mod domains;
 mod jobs;
@@ -433,6 +434,9 @@ async fn dispatch(g: Arc<Gateway>, mut request: Request) -> Api<Response> {
     }
     if path == "/api/v1/auth-probe" {
         return auth::probe(&g).await;
+    }
+    if path == browser_session::PATH {
+        return browser_session::handle(&g, request).await;
     }
     let spec = if path.starts_with("/model-hub/") {
         None

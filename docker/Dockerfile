@@ -132,12 +132,17 @@ COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
 COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-application
-COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-scheduler
-COPY --from=scheduler-image-catalog --chmod=0400 /out/feishu-inference-images.json /opt/v-scheduler/feishu-inference-images.json
-RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui
-COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
-COPY config/app-calibrations.json /opt/v-scheduler/app-calibrations.json
-COPY providers/bridge.mjs /opt/v-scheduler/providers/bridge.mjs
+RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-scheduler,target=/tmp/new-scheduler \
+    --mount=type=bind,from=scheduler-image-catalog,source=/out/feishu-inference-images.json,target=/tmp/new-catalog \
+    --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
+    --mount=type=bind,source=config/app-calibrations.json,target=/tmp/new-calibrations \
+    --mount=type=bind,source=providers/bridge.mjs,target=/tmp/new-bridge \
+    install -m 0755 /tmp/new-scheduler /usr/local/bin/v-scheduler && \
+    install -m 0400 /tmp/new-catalog /opt/v-scheduler/feishu-inference-images.json && \
+    rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui && \
+    cp -a /tmp/new-ui /opt/v-scheduler/ui && \
+    install -m 0644 /tmp/new-calibrations /opt/v-scheduler/app-calibrations.json && \
+    install -m 0644 /tmp/new-bridge /opt/v-scheduler/providers/bridge.mjs
 
 FROM scheduler-core AS scheduler-node-manager-build
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \

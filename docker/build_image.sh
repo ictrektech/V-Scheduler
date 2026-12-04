@@ -381,7 +381,7 @@ if [[ -n "$application_base" ]]; then
   [[ "$(docker image inspect --format '{{.Architecture}}' "$application_base")" == "$arch" ]]     || die 'pull the published base image for the selected architecture'
   base_layers="$(docker image inspect --format '{{len .RootFS.Layers}}' "$application_base")"
   target=scheduler-application
-  added_layers=6
+  added_layers=1
   if [[ "$frontend_only" == true ]]; then
     target=scheduler-frontend
     added_layers=4
@@ -390,10 +390,10 @@ if [[ -n "$application_base" ]]; then
     added_layers=2
   elif [[ "$with_modelinfer" == true ]]; then
     target=scheduler-with-modelinfer
-    added_layers=10
+    added_layers=5
   elif [[ "$with_node_manager" == true ]]; then
     target=scheduler-with-node-manager
-    added_layers=8
+    added_layers=3
   fi
   (( base_layers + added_layers <= 120 )) || die 'incremental build would exceed 120 filesystem layers; rebuild without --application-only'
   build_args+=(--target "$target" --build-arg "SCHEDULER_APPLICATION_BASE=$application_base")

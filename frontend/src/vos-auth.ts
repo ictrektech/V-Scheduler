@@ -150,7 +150,7 @@ export function clearCachedVOSBearerToken(failedToken?: string) {
   if (!failedToken || memoryToken?.access_token === failedToken) memoryToken = null
   if (!failedToken || remoteToken === failedToken) {
     remoteToken = null
-    remoteOAuth?.clearToken()
+    remoteOAuth?.clearToken(failedToken)
   }
   try {
     sessionStorage.removeItem(TOKEN_CACHE_KEY)

@@ -1,11 +1,14 @@
 // Application-scoped OAuth for remote VOS relays whose iframe bridge uses root URLs.
-type VosUser = {sub: string; session_expires_at?: number};
+type VosUser = {sub: string};
 type Session = {access_token: string; expires: number; sub: string};
 type Credentials = {access_token: string; expires_in?: number};
 
 export function remoteVosOAuth(prefix: string, clientId: string, getUser: () => Promise<VosUser | null | undefined>) {
   const key = `vos-app-token:${prefix}:${clientId}`;
+  const endpoint = `${prefix}/api/${clientId}/api/v1/browser-session`;
   let current: Session | null = null;
+  let rejected: string | undefined;
+  let restoring: Promise<string | null> | undefined;
   const readToken = async () => {
     const user = await getUser();
     // A newly mounted work area can start before VOS has injected its bridge.
@@ -14,12 +17,22 @@ export function remoteVosOAuth(prefix: string, clientId: string, getUser: () => 
       try { current = JSON.parse(sessionStorage.getItem(key) ?? 'null'); }
       catch { /* Storage can be unavailable. */ }
     }
-    if (user && current?.sub === user.sub && current.expires > Date.now()) return current.access_token;
-    clearToken();
-    return null;
-  };
-  function clearToken() {
+    if (user && current?.sub === user.sub && current.expires > Date.now() && current.access_token !== rejected) return current.access_token;
+    if (current && user?.sub !== current.sub) clearToken();
     current = null;
+    if (!user?.sub) {
+      clearToken();
+      return null;
+    }
+    if (!restoring) {
+      restoring = requestSession(user.sub, {rejected_access_token: rejected})
+        .catch(() => null).finally(() => { restoring = undefined; });
+    }
+    return restoring;
+  };
+  function clearToken(failedToken?: string) {
+    current = null;
+    rejected = failedToken;
     try { sessionStorage.removeItem(key); } catch { /* Storage can be unavailable. */ }
   }
 
@@ -27,7 +40,7 @@ export function remoteVosOAuth(prefix: string, clientId: string, getUser: () => 
   function authorize() {
     if (pending) return pending;
     // Open during the user gesture. The popup remains same-origin throughout.
-    const popup = window.open('about:blank', '_blank', 'popup,width=540,height=700');
+    const popup = window.open('about:blank', '_blank');
     if (!popup) return Promise.reject(new Error('VOS sign-in popup was blocked'));
     pending = complete(popup).finally(() => { popup.close(); pending = undefined; });
     return pending;
@@ -49,23 +62,25 @@ export function remoteVosOAuth(prefix: string, clientId: string, getUser: () => 
     login.hash = '/oauth2/authorize?' + params;
     popup.location.replace(login.href);
     const code = await waitForCode(popup, callback, state);
-    const response = await fetch(`${prefix}/v1000/oauth2/token`, {
-      method: 'POST', redirect: 'error',
-      body: new URLSearchParams({
-        grant_type: 'authorization_code', client_id: clientId,
-        redirect_uri: callback.href, code_verifier: verifier, code,
-      }),
+    return requestSession(user.sub, {code, code_verifier: verifier});
+  }
+
+  async function requestSession(subject: string, fields: Record<string, string | undefined>) {
+    const response = await fetch(endpoint, {
+      method: 'POST', redirect: 'error', credentials: 'same-origin', cache: 'no-store',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({prefix, subject, ...fields}),
     });
-    if (!response.ok) throw new Error(`VOS token request failed: HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`VOS session request failed: HTTP ${response.status}`);
     const credentials: Credentials = await response.json();
-    if (tokenSubject(credentials.access_token) !== user.sub || (await getUser())?.sub !== user.sub) {
+    if (tokenSubject(credentials.access_token) !== subject || (await getUser())?.sub !== subject) {
       throw new Error('VOS session changed');
     }
     current = {
-      access_token: credentials.access_token, sub: user.sub,
-      expires: Math.min(Date.now() + Math.max(0, Number(credentials.expires_in ?? 300) - 30) * 1000,
-        user.session_expires_at || Infinity),
+      access_token: credentials.access_token, sub: subject,
+      expires: Date.now() + Math.max(0, Number(credentials.expires_in ?? 0)) * 1000,
     };
+    rejected = undefined;
     try { sessionStorage.setItem(key, JSON.stringify(current)); } catch { /* Current page can still sign in. */ }
     return current.access_token;
   }

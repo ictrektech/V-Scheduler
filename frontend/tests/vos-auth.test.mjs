@@ -132,9 +132,15 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
  let requests = 0;
  globalThis.fetch = async (url, request) => {
   requests++;
-  assert.equal(url, prefix + '/v1000/oauth2/token');
-  assert.equal(request.body.get('redirect_uri'), parameters.get('redirect_uri'));
-  assert.equal(createHash('sha256').update(request.body.get('code_verifier')).digest('base64url'), parameters.get('code_challenge'));
+  assert.equal(url, prefix + '/api/' + clientId + '/api/v1/browser-session');
+  assert.equal(request.credentials, 'same-origin');
+  const body = JSON.parse(request.body);
+  assert.equal(body.prefix, prefix);
+  if (body.subject !== 'test-user') return new Response(null,{status:401});
+  if (body.code) {
+   assert.equal(body.code, 'callback-code');
+   assert.equal(createHash('sha256').update(body.code_verifier).digest('base64url'), parameters.get('code_challenge'));
+  }
   return Response.json({access_token: token, expires_in: 120});
  };
  try {
@@ -147,6 +153,9 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
   assert.equal(await newFrame.readToken(), null);
   assert.equal(storage.size, 1);
   assert.equal(await remoteVosOAuth(prefix, clientId, async () => user).readToken(), token);
+  storage.clear();
+  assert.equal(await remoteVosOAuth(prefix, clientId, async () => user).readToken(), token);
+  assert.equal(requests, 2);
   user = {sub: 'other-user'};
   assert.equal(await oauth.readToken(), null);
   assert.equal(storage.size, 0);

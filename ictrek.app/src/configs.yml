@@ -47,7 +47,7 @@ configs:
     description:
       zh-CN: 为通过 VOS Projects 部署的应用后端启用集群成员发现和跨节点操作。
       en: Enable cluster member discovery and remote operations for application backends deployed through VOS Projects.
-    default: false
+    default: true
 
   - name: SCHEDULER_NODE_TEST_IMAGE
     type: string

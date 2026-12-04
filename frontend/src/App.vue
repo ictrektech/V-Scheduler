@@ -276,11 +276,11 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
   <main>
    <header><div><h1>{{t(pageTitle)}}</h1><p v-if="page!=='inference'&&page!=='images'&&page!=='image-hub'">{{t(page==='api'?'接口标准、认证方式与可复制的请求示例。':page==='nodes'?'登记、审批与管理执行节点和服务权限。':page==='resources'?'查看执行资源、预约与排队任务。':'统一管理模型、上游和调用；本地计算经过资源准入。')}}</p></div><div class="header-actions"><label class="locale-control"><Icon name="globe"/><select v-model="preference" :aria-label="t('界面语言')" @change="language.setPreference(preference)"><option value="auto">{{t('跟随 VOS')}}</option><option v-for="(label, value) in localeOptions" :key="value" :value="value">{{label}}</option></select></label><ApiKeysDialog :t="t"/><AboutDialog :t="t"/></div></header>
    <div v-if="vosPage&&page!==vosPage" class="vos-return"><button class="quiet" @click="page=vosPage">{{t('返回入口页面')}}</button></div>
-   <div v-if="hasRemoteVosEntry&&sessionStale" class="panel session-notice" role="status">
+   <div v-if="page!=='api'&&hasRemoteVosEntry&&sessionStale" class="panel session-notice" role="status">
     <span v-if="signInFailed">{{t('登录未完成，请重试。')}}</span>
     <button class="quiet" type="button" :disabled="signingIn" @click="signInRemotely">{{t('使用 VOS 登录')}}</button>
    </div>
-   <div v-else-if="(sessionStale||runtimeStale)&&!(['inference','image-hub'].includes(page)&&connected&&!nodeViewerOnly)" class="panel session-notice" role="status">
+   <div v-else-if="page!=='api'&&(sessionStale||runtimeStale)&&!(['inference','image-hub'].includes(page)&&connected&&!nodeViewerOnly)" class="panel session-notice" role="status">
     <span>{{t(runtimeStale?'正在等待调度服务恢复，页面会自动重新连接。':'正在恢复 VOS 会话，已加载的数据仍可查看。')}}</span>
     <button class="quiet" type="button" @click="resumeWorkspace">{{t('重试连接')}}</button>
    </div>

@@ -685,3 +685,7 @@ V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包
 | POST | `/ollama-nodes/{id}/runtime/{role}/{action}` | Start or stop a model on a node |
 
 [开发与调用 / Development and invocation](remote-ollama.md)
+
+### VOS 远程浏览器会话
+
+应用通过同源 HTTPS POST `/api/com.ictrek.v-scheduler/api/v1/browser-session` 与 VOS 建立或恢复应用会话。请求保留 VOS 设备路径。JSON 包含设备路径 `prefix` 和当前 VOS 用户标识 `subject`。初次授权提交 VOS 回调的 `code` 与 PKCE `code_verifier`，恢复会话使用应用的 HttpOnly Cookie。服务端只向浏览器返回短期 `access_token` 和剩余秒数 `expires_in`，并在同一浏览器标签间复用授权。无有效授权返回 401，跨站或非 HTTPS 请求返回 403，VOS 授权服务暂不可用返回 503。普通 API 调用仍使用 Bearer Token。
