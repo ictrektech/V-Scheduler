@@ -293,8 +293,8 @@ PY
 }
 
 
-usage() { echo 'Usage: docker/build_image.sh --sheet AMD_with_cuda|ARM_with_cuda [--application-only <published-scheduler-image> [--with-node-manager|--with-modelinfer|--frontend-only]] [--dry-run]'; }
-sheet=""; dry_run=false; application_base=""; with_node_manager=false; with_modelinfer=false; frontend_only=false
+usage() { echo 'Usage: docker/build_image.sh --sheet AMD_with_cuda|ARM_with_cuda [--application-only <published-scheduler-image> [--with-node-manager|--with-modelinfer|--frontend-only|--catalog-only]] [--dry-run]'; }
+sheet=""; dry_run=false; application_base=""; with_node_manager=false; with_modelinfer=false; frontend_only=false; catalog_only=false
 while (($#)); do
  case "$1" in
   --sheet) [[ $# -ge 2 ]] || die 'missing sheet'; [[ -z "$sheet" ]] || die 'one sheet per build invocation'; sheet="$2"; shift 2 ;;
@@ -302,13 +302,17 @@ while (($#)); do
   --with-node-manager) with_node_manager=true; shift ;;
   --with-modelinfer) with_modelinfer=true; shift ;;
   --frontend-only) frontend_only=true; shift ;;
+  --catalog-only) catalog_only=true; shift ;;
   --dry-run) dry_run=true; shift ;;
   -h|--help) usage; exit 0 ;;
   *) usage >&2; exit 1 ;;
  esac
 done
-if [[ -z "$application_base" && ( "$with_node_manager" == true || "$with_modelinfer" == true || "$frontend_only" == true ) ]]; then
+if [[ -z "$application_base" && ( "$with_node_manager" == true || "$with_modelinfer" == true || "$frontend_only" == true || "$catalog_only" == true ) ]]; then
   die 'select --application-only for an incremental component build'
+fi
+if [[ "$catalog_only" == true && ( "$with_node_manager" == true || "$with_modelinfer" == true || "$frontend_only" == true ) ]]; then
+  die '--catalog-only cannot be combined with other component selections'
 fi
 if [[ "$frontend_only" == true && ( "$with_node_manager" == true || "$with_modelinfer" == true ) ]]; then
   die '--frontend-only cannot be combined with backend component builds'
@@ -381,6 +385,9 @@ if [[ -n "$application_base" ]]; then
   if [[ "$frontend_only" == true ]]; then
     target=scheduler-frontend
     added_layers=4
+  elif [[ "$catalog_only" == true ]]; then
+    target=scheduler-catalog-only
+    added_layers=2
   elif [[ "$with_modelinfer" == true ]]; then
     target=scheduler-with-modelinfer
     added_layers=10
@@ -402,7 +409,8 @@ docker run --rm --network none "$IMAGE" --help > "$BUILD_DIR/runtime-help.txt"
 docker run --rm --network none --entrypoint /bin/sh "$IMAGE" -ec '
   test -s /opt/v-scheduler/ui/index.html
   test -s /opt/v-scheduler/ui/oauth-callback.html
-  test -s /opt/v-scheduler/inference-image-catalog.json
+  test -s /opt/v-scheduler/feishu-inference-images.json
+  test "$(stat -c %a /opt/v-scheduler/feishu-inference-images.json)" = 400
   test -s /opt/v-scheduler/image-hub-ui/index.html
   test -s /opt/v-scheduler/inference-ui/index.html
   modelinfer --help >/dev/null

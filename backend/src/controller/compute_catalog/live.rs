@@ -1,10 +1,10 @@
 use super::*;
-use std::{os::unix::fs::PermissionsExt, path::Path, sync::OnceLock, time::Duration};
+use std::{os::unix::fs::PermissionsExt, sync::OnceLock, time::Duration};
 
 const FEISHU: &str = "https://open.feishu.cn/open-apis";
 const SPREADSHEET: &str = "Htotsn3oahO1zxt73YMcaB1zn8e";
 const CONFIG: &str = "/config/feishu-inference-images.json";
-const BUNDLED: &str = "/opt/v-scheduler/inference-image-catalog.json";
+const IMAGE_CONFIG: &str = "/opt/v-scheduler/feishu-inference-images.json";
 const UNAVAILABLE: Error = Error(
     StatusCode::BAD_GATEWAY,
     "INFERENCE_IMAGE_CATALOG_UNAVAILABLE",
@@ -12,9 +12,7 @@ const UNAVAILABLE: Error = Error(
 
 #[derive(Deserialize, Serialize)]
 struct Credentials {
-    #[serde(alias = "feishu_app_id")]
     app_id: String,
-    #[serde(alias = "feishu_app_secret")]
     app_secret: String,
 }
 
@@ -71,7 +69,7 @@ fn column_name(mut index: u64) -> String {
     letters.into_iter().rev().collect()
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 pub(super) struct Entry {
     pub image_ref: String,
     column: String,
@@ -81,44 +79,37 @@ pub(super) struct Entry {
 }
 
 pub(super) async fn entries() -> Api<Vec<Entry>> {
-    let live = tokio::time::timeout(Duration::from_secs(28), fetch_entries(Path::new(CONFIG)))
+    tokio::time::timeout(Duration::from_secs(28), fetch_entries())
         .await
-        .unwrap_or(Err(UNAVAILABLE));
-    match live {
-        Ok(entries) => Ok(entries),
-        Err(error) => {
-            let contents = tokio::fs::read(BUNDLED).await.map_err(|_| error)?;
-            serde_json::from_slice(&contents).map_err(|_| error)
-        }
-    }
+        .map_err(|_| UNAVAILABLE)?
 }
 
-pub(crate) async fn export_catalog(config: &Path) -> anyhow::Result<()> {
-    let entries = fetch_entries(config)
-        .await
-        .map_err(|error| anyhow::anyhow!("{}", error.1))?;
-    serde_json::to_writer(std::io::stdout().lock(), &entries)?;
-    Ok(())
-}
-
-async fn fetch_entries(config: &Path) -> Api<Vec<Entry>> {
+async fn read_credentials(path: &str) -> Api<Credentials> {
     let missing = || {
         Error(
             StatusCode::SERVICE_UNAVAILABLE,
             "INFERENCE_IMAGE_CATALOG_NOT_CONFIGURED",
         )
     };
-    let info = tokio::fs::symlink_metadata(config)
+    let info = tokio::fs::symlink_metadata(path)
         .await
         .map_err(|_| missing())?;
     if !info.is_file() || info.permissions().mode() & 0o077 != 0 || info.len() > 4096 {
         return Err(missing());
     }
-    let contents = tokio::fs::read(config).await.map_err(|_| missing())?;
+    let contents = tokio::fs::read(path).await.map_err(|_| missing())?;
     let credentials: Credentials = serde_json::from_slice(&contents).map_err(|_| missing())?;
     if credentials.app_id.is_empty() || credentials.app_secret.is_empty() {
         return Err(missing());
     }
+    Ok(credentials)
+}
+
+async fn fetch_entries() -> Api<Vec<Entry>> {
+    let credentials = match read_credentials(CONFIG).await {
+        Ok(credentials) => credentials,
+        Err(_) => read_credentials(IMAGE_CONFIG).await?,
+    };
     let token = feishu_json(
         client()
             .post(format!("{FEISHU}/auth/v3/tenant_access_token/internal"))

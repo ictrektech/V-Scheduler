@@ -228,7 +228,7 @@ mod tests {
     }
 }
 
-pub(crate) mod live;
+mod live;
 
 pub(super) async fn live_images(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let can_manage = access(&app, &headers).await?;

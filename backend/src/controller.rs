@@ -7,7 +7,7 @@ mod gateway_identity;
 mod management;
 mod managed_nodes;
 mod model_budget;
-pub(crate) mod compute_catalog;
+mod compute_catalog;
 mod backend_deployments;
 mod backend_transfers;
 mod backend_models;
