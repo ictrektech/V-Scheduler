@@ -6,7 +6,11 @@ name:
 description:
   zh-CN: 模型路由、协议适配、用量统计、任务排队与资源调度。
   en: Model routing, protocol adapters, usage, task queues and resource scheduling.
-  zh-TW: 模型路由、協定適配、用量統計、任務佇列與資源調度。
+  zh-TW: 模型路由、協定轉接、用量統計、任務佇列與運算資源排程。
+  ja: モデルのルーティング、プロトコル変換、利用状況の集計、タスクキュー、リソースのスケジューリング。
+  ko: 모델 라우팅, 프로토콜 변환, 사용량 통계, 작업 대기열 및 리소스 스케줄링을 제공합니다.
+  ru: Маршрутизация моделей, адаптация протоколов, статистика использования, очереди задач и распределение ресурсов.
+  fr: Routage des modèles, adaptation des protocoles, statistiques d’utilisation, files de tâches et allocation des ressources.
 version: __APP_VERSION__
 author: ictrek
 category: [system]
