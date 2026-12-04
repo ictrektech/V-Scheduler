@@ -573,3 +573,5 @@ Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no 
 删除单个 Image Studio 远端模型时，使用 `DELETE /backend-deployments/{id}/models/{model_id}`。该操作要求部署所属应用或管理员身份及支持删除的 Worker。存在活跃任务时返回 `BACKEND_TASKS_ACTIVE`。清理失败后可重试同一请求，期间该模型停止新任务准入。成功回执的 `data.deleted_transfers` 为本次移除的目标传输记录数。
 
 「API 文档 → 跨节点模型权重传输」单独列出共享探测、复制续传、权重校验、模型登记和删除等接口，并提供[权重传输规范](docs/model-weight-transfer.md)下载。
+
+For OCR on a Scheduler-managed Ollama node, prepare the weights through the existing node transfer API and call the dedicated non-streaming OCR endpoint. The controller selects the node's Ollama QA runtime and supplies a bounded context on cold start. [Remote node API](docs/remote-ollama.md)

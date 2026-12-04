@@ -792,7 +792,7 @@ fn allowed(role: &str, method: &Method, path: &str) -> bool {
         (
             "qa",
             "POST",
-            "api/show" | "v1/chat/completions" | "v1/completions" | "api/chat" | "api/generate",
+            "api/show" | "v1/chat/completions" | "v1/completions" | "api/chat" | "api/generate" | "buffered-ocr",
         ) => true,
         ("embedding", "POST", "api/show" | "v1/embeddings" | "api/embed") => true,
         ("rerank", "POST", "api/show" | "v1/rerank" | "api/rerank") => true,
@@ -864,8 +864,9 @@ pub async fn proxy(
     let Ok(body) = to_bytes(body, 32 << 20).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    if role == "hub" {
-        let Some(command) = hub_request_command(destination, &parts, &path, !body.is_empty()) else {
+    if role == "hub" || path == "buffered-ocr" {
+        let resource = if path == "buffered-ocr" { "api/chat" } else { &path };
+        let Some(command) = hub_request_command(destination, &parts, resource, !body.is_empty()) else {
             return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
         };
         let Ok(output) = app.ssh.run_with_input(

@@ -5,9 +5,10 @@ use axum::{
     extract::Request,
     http::{Method, header},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     net::Ipv4Addr,
-    sync::{OnceLock, RwLock},
+    sync::{Mutex, OnceLock, RwLock},
     time::Duration,
 };
 
@@ -25,6 +26,30 @@ pub(crate) struct Source {
 
 type Sources = Vec<Source>;
 static CATALOG: OnceLock<RwLock<Sources>> = OnceLock::new();
+static ACTIVE_OCR: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+
+fn ocr_active(id: &str) -> bool {
+    ACTIVE_OCR.lock().unwrap().as_ref().is_some_and(|nodes| nodes.contains_key(id))
+}
+
+struct OcrGuard(String);
+impl OcrGuard {
+    fn begin(id: String) -> Self {
+        *ACTIVE_OCR.lock().unwrap().get_or_insert_with(HashMap::new).entry(id.clone()).or_default() += 1;
+        Self(id)
+    }
+}
+impl Drop for OcrGuard {
+    fn drop(&mut self) {
+        let mut state = ACTIVE_OCR.lock().unwrap();
+        let nodes = state.as_mut().unwrap();
+        let count = nodes.get_mut(&self.0).unwrap();
+        *count -= 1;
+        if *count == 0 {
+            nodes.remove(&self.0);
+        }
+    }
+}
 
 pub(crate) fn sources() -> Sources {
     CATALOG
@@ -321,7 +346,7 @@ async fn operation(row: &Node, action: &str) -> Result<Runtime, String> {
 
 async fn active(row: &Node) -> bool {
     let base = format!("ollama-node-{}-", row.node_id);
-    if crate::router::remote_ollama_inflight(&base) {
+    if ocr_active(&row.node_id) || crate::router::remote_ollama_inflight(&base) {
         return true;
     }
     let tasks = client()
@@ -428,6 +453,63 @@ pub(super) fn run(db: PgPool) {
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     });
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OcrInput {
+    model: String,
+    image: String,
+    prompt: String,
+}
+
+pub(super) async fn ocr(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Api<Json<Value>> {
+    manage(&app, request.headers()).await?;
+    let node = get(&app.db, &id).await?;
+    if node.state != "ready" || node.last_error.is_some() {
+        return Err(unavailable_node());
+    }
+    let _guard = OcrGuard::begin(id.clone());
+    if transfers::active(&app.db, &id).await? {
+        return Err(Error(StatusCode::CONFLICT, "OLLAMA_NODE_TRANSFER_BUSY"));
+    }
+    let bytes = to_bytes(request.into_body(), 14 << 20)
+        .await
+        .map_err(|_| Error(StatusCode::PAYLOAD_TOO_LARGE, "OLLAMA_OCR_IMAGE_TOO_LARGE"))?;
+    let input: OcrInput = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if input.model.is_empty() || input.model.len() > 256 ||
+        !input.model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b)) ||
+        input.prompt.trim().is_empty() || input.prompt.len() > 1024 {
+        return Err(invalid());
+    }
+    let image = STANDARD.decode(&input.image).map_err(|_| invalid())?;
+    if image.len() > 10 << 20 {
+        return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, "OLLAMA_OCR_IMAGE_TOO_LARGE"));
+    }
+    if !image.starts_with(b"\x89PNG\r\n\x1a\n") && !image.starts_with(b"\xff\xd8\xff")
+        && !(image.starts_with(b"RIFF") && image.get(8..12) == Some(b"WEBP".as_slice())) {
+        return Err(invalid());
+    }
+    let failed = || Error(StatusCode::BAD_GATEWAY, "OLLAMA_OCR_INFERENCE_FAILED");
+    let output = client()
+        .post(format!("{}/buffered-ocr", node.origin("qa")))
+        .timeout(Duration::from_secs(180))
+        .json(&json!({
+            "model": input.model, "stream": false,
+            "messages": [{"role": "user", "content": input.prompt, "images": [input.image]}],
+            "options": {"num_ctx": 4096, "num_predict": 2048}
+        }))
+        .send().await.map_err(|_| failed())?;
+    if !output.status().is_success() {
+        return Err(failed());
+    }
+    let output: Value = output.json().await.map_err(|_| failed())?;
+    let text = output["message"]["content"].as_str().ok_or_else(failed)?;
+    Ok(ok(json!({"text": text})))
 }
 
 pub(super) async fn management(

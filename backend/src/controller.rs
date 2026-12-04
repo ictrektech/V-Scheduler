@@ -478,6 +478,7 @@ pub async fn serve(
         .route("/ollama-nodes/{id}/downloads", get(ollama_nodes::management).post(ollama_nodes::management))
         .route("/ollama-nodes/{id}/downloads/{task_id}", get(ollama_nodes::management))
         .route("/ollama-nodes/{id}/runtime", get(ollama_nodes::management))
+        .route("/ollama-nodes/{id}/ocr", post(ollama_nodes::ocr))
         .route("/ollama-nodes/{id}/runtime/{role}/{action}", post(ollama_nodes::management))
         .route("/managed-nodes", get(managed_nodes::forward).post(managed_nodes::forward))
         .route("/managed-nodes/{id}", axum::routing::put(managed_nodes::forward).delete(managed_nodes::forward))

@@ -233,7 +233,10 @@ async fn execute(db: &PgPool, job: &Job) -> anyhow::Result<()> {
     );
     if job.method == "download" {
         let prefix = format!("ollama-node-{}-", node.node_id);
-        anyhow::ensure!(!crate::router::remote_ollama_inflight(&prefix), "node has active work");
+        anyhow::ensure!(
+            !super::ocr_active(&node.node_id) && !crate::router::remote_ollama_inflight(&prefix),
+            "node has active work"
+        );
         return execute_download(db, job, &node).await;
     }
     anyhow::ensure!(!super::active(&node).await, "node has active work");
