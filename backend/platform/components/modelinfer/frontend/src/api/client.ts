@@ -1,9 +1,9 @@
 import axios from 'axios';
 import type { AxiosRequestConfig } from 'axios';
-import { withRuntimeToken } from '@scheduler-auth';
+import { vosAccessPrefix, withRuntimeToken } from '@scheduler-auth';
 
 const controller = import.meta.env.VITE_SCHEDULER_INFERENCE === 'true'
-  ? '/api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/'
+  ? vosAccessPrefix() + '/api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/'
   : null;
 
 export const embeddedRuntime = controller !== null;

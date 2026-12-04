@@ -45,7 +45,7 @@ const setupMessages:Record<string,string>={
  PGV_CREDENTIAL_REQUIRED:'需要交接 PGV 的数据库凭据，请联系安装管理员。',
  VOS_ADMIN_REQUIRED:'需要使用 VOS 管理员账号完成初始化。',
 }
-const vosEmbedded=window.parent!==window||location.pathname.startsWith('/app/com.ictrek.v-scheduler')
+const vosEmbedded=window.parent!==window||/\/app\/com\.ictrek\.v-scheduler(?:\/|$)/.test(location.pathname)
 const pages=['overview','models','upstreams','playground','auto','api','resources','nodes','model-hub','logs','inference','images','image-hub']
 const requestedPage=new URLSearchParams(location.search).get('page')||''
 const entryPage=(value:string)=>value==='cluster'?'nodes':value

@@ -95,3 +95,12 @@ test('a model key owner failure does not trigger token renewal or mutation repla
  assert.equal(response.status,401);
  assert.equal(calls,1);
 });
+
+test('VOS API paths preserve arbitrary access prefixes',()=>{
+ for(const prefix of ['/bd40eb','/another-device','/site/another-device']){
+  const gateway=prefix+'/api/com.ictrek.v-scheduler';
+  const expected={gateway,scheduler:gateway+'/scheduler/api/v1/',models:gateway+'/model-hub'};
+  assert.deepEqual(apiBases(prefix+'/app/com.ictrek.v-scheduler/'),expected);
+  assert.deepEqual(apiBases(gateway+'/scheduler/api/v1/'),expected);
+ }
+});

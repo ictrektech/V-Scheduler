@@ -4,7 +4,7 @@ set -euo pipefail
 APP_NAME="v_scheduler"
 APP_ID="com.ictrek.v-scheduler"
 ROUTER_PAGE_ID="v-scheduler"
-ROUTER_IFRAME_SRC="/app/com.ictrek.v-scheduler/"
+ROUTER_IFRAME_SRC="./app/com.ictrek.v-scheduler/"
 ROUTER_HASH_PATH="#/app/app-drawer/com.ictrek.v-scheduler/v-scheduler"
 FRONTEND_BASE_PATH="/app/com.ictrek.v-scheduler"
 SPREADSHEET_TOKEN="Htotsn3oahO1zxt73YMcaB1zn8e"
@@ -353,7 +353,7 @@ PYPROFILES
     die "routers.yml sidebar iframe-src must be ${ROUTER_IFRAME_SRC}"
   fi
   if printf '%s\n' "$routers_text" | grep -Eq 'iframe-src:[[:space:]]*https?://'; then
-    die "routers.yml iframe-src must use a VOS same-origin /app/<app-id>/ path"
+    die "routers.yml iframe-src must use a VOS same-origin app path"
   fi
   if ! printf '%s\n' "$routers_text" | grep -q 'entry-point:[[:space:]]*true'; then
     die "routers.yml sidebar page must declare entry-point: true"

@@ -27,6 +27,12 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 推理部署页面会自动恢复 VOS 会话。恢复期间保留已加载内容并显示一条状态提示；恢复后刷新当前视图。真正的推理运行时错误仍在当前页面显示。推理接口及认证权限保持原有约定。
 
+## VOS 远程访问 / VOS remote access
+
+从 VOS 应用抽屉打开 V-Scheduler。直连 VOS 时使用原有地址。通过带设备前缀的远程网址访问时，界面和浏览器 API 请求自动沿用该前缀。
+
+Open V-Scheduler from the VOS App Drawer. Its interface and browser API requests use the current device prefix when reached through a remote access URL.
+
 ## 界面语言 / Interface language
 
 V-Scheduler 右上角语言菜单支持简体中文、繁體中文、English、日本語、한국어、Русский 和 Français。默认「跟随 VOS」。选择固定语言后会保存，重新选择「跟随 VOS」即可同步系统语言。语言偏好只影响界面，包括权重管理、推理部署与镜像仓库，API 契约保持原样。API 文档的接口说明提供中英文。

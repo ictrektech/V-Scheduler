@@ -1,9 +1,9 @@
 import axios from 'axios';
 import type { AxiosRequestConfig } from 'axios';
-import { withRuntimeToken } from '@scheduler-auth';
+import { vosAccessPrefix, withRuntimeToken } from '@scheduler-auth';
 
 const runtime = import.meta.env.VITE_SCHEDULER_IMAGE_HUB === 'true'
-  ? '/app/com.ictrek.v-scheduler/api/v1/image-hub/runtime/'
+  ? vosAccessPrefix() + '/app/com.ictrek.v-scheduler/api/v1/image-hub/runtime/'
   : null;
 
 /**

@@ -1,3 +1,4 @@
+export {vosAccessPrefix} from "./vos-path.js";
 import {recordDiagnostic,authDiagnosticCode} from './diagnostics.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 export interface VOSTokenSet {

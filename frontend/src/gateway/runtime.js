@@ -3,6 +3,7 @@ import {renderOperationContract} from '../api-contract.js';
 import {NATIVE_PROVIDERS} from './native-providers.js';
 import { catalogNodeName, catalogNodes, groupCatalog, sourceLabel } from './model-catalog.js';
 import {apiError,authenticatedFetch,isTemporaryReadFailure,lanBaseURL} from '../http-client.js';
+import {vosAccessPrefix} from '../vos-path.js';
 import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.js';
 import { createGatewayI18n } from './locale.js';
 import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, resultLabels, reachabilityLabels, upstreamHost } from './model-test.js';
@@ -20,7 +21,7 @@ i18n.apply();
 //   /app/com.ictrek.v-router/  -> this page
 //   /api/com.ictrek.v-router/  -> gateway backend
 const API = options.apiBase;
-const STUDIO_API = "/api/com.ictrek.image-studio/api/v1";
+const STUDIO_API = vosAccessPrefix(API) + "/api/com.ictrek.image-studio/api/v1";
 const VOICE_API = "/api/v1/voice";
 
 const $ = (id) => root.getElementById(id);

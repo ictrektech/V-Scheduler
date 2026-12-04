@@ -14,7 +14,7 @@ WORKDIR /build/modelinfer
 COPY backend/platform/components/modelinfer/frontend/package.json backend/platform/components/modelinfer/frontend/pnpm-lock.yaml backend/platform/components/modelinfer/frontend/pnpm-workspace.yaml ./
 RUN npm install -g pnpm@11.10.0 && pnpm install --frozen-lockfile
 COPY backend/platform/components/modelinfer/frontend/ ./
-COPY frontend/src/vos-auth.ts frontend/src/diagnostics.js /build/scheduler/
+COPY frontend/src/vos-auth.ts frontend/src/diagnostics.js frontend/src/vos-path.js frontend/src/vos-path.d.ts /build/scheduler/
 COPY --from=ui /build/frontend/node_modules/@noble/hashes /build/scheduler/node_modules/@noble/hashes
 RUN VITE_SCHEDULER_INFERENCE=true pnpm build
 
@@ -23,7 +23,7 @@ WORKDIR /build/image-hub
 COPY backend/platform/components/image-hub/frontend/package.json backend/platform/components/image-hub/frontend/pnpm-lock.yaml backend/platform/components/image-hub/frontend/pnpm-workspace.yaml ./
 RUN npm install -g pnpm@11.10.0 && pnpm install --frozen-lockfile
 COPY backend/platform/components/image-hub/frontend/ ./
-COPY frontend/src/vos-auth.ts frontend/src/diagnostics.js /build/scheduler/
+COPY frontend/src/vos-auth.ts frontend/src/diagnostics.js frontend/src/vos-path.js frontend/src/vos-path.d.ts /build/scheduler/
 COPY --from=ui /build/frontend/node_modules/@noble/hashes /build/scheduler/node_modules/@noble/hashes
 RUN VITE_SCHEDULER_IMAGE_HUB=true pnpm build
 

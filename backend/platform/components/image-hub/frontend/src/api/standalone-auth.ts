@@ -8,3 +8,5 @@ export async function withRuntimeToken<T>(
 ): Promise<T> {
   throw new Error('V-Scheduler authentication is unavailable in standalone mode');
 }
+
+export const vosAccessPrefix = () => '';

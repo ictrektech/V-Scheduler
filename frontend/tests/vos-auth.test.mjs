@@ -18,7 +18,7 @@ async function fixture() {
     async token(){return {access_token:'renewed-oauth-token',expires_in:3600}},
   }}}}};
   window.parent=window;
-  const output=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText.replace(/(['"])@noble\/hashes\/sha2\.js\1/g, JSON.stringify(import.meta.resolve('@noble/hashes/sha2.js'))).replace(/(['"])\.\/diagnostics\.js\1/g,JSON.stringify(new URL('../src/diagnostics.js',import.meta.url).href));
+  const output=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText.replace(/(['"])@noble\/hashes\/sha2\.js\1/g, JSON.stringify(import.meta.resolve('@noble/hashes/sha2.js'))).replace(/(['"])\.\/(diagnostics|vos-path)\.js\1/g,(_match,_quote,module)=>JSON.stringify(new URL('../src/'+module+'.js',import.meta.url).href));
   const auth=await import(`data:text/javascript;base64,${Buffer.from(output).toString('base64')}#${sequence++}`);
   return {auth,values,authorizations:()=>authorizations,storage:event=>handlers.get("storage")?.(event)};
 }

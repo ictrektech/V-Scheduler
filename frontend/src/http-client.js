@@ -1,7 +1,10 @@
 import {recordDiagnostic} from './diagnostics.js';
+import {vosAccessPrefix} from './vos-path.js';
 // Shared transport for the unified UI. Successful service payloads are not reshaped.
 export function apiBases(pathname) {
- const gateway=pathname.startsWith('/app/')||pathname.startsWith('/api/com.ictrek.v-scheduler')?'/api/com.ictrek.v-scheduler':'';
+ const prefix=vosAccessPrefix(pathname);
+ const localPath=pathname.slice(prefix.length);
+ const gateway=localPath.startsWith('/app/')||localPath.startsWith('/api/com.ictrek.v-scheduler')?prefix+'/api/com.ictrek.v-scheduler':'';
  return {gateway,scheduler:gateway+'/scheduler/api/v1/',models:gateway+'/model-hub'};
 }
 export function lanBaseURL(bases = {}, hostname = window.location.hostname) {
