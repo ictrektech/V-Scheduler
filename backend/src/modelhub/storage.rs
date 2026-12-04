@@ -4,6 +4,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     os::fd::AsRawFd,
+    os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
 
@@ -445,6 +446,37 @@ mod tests {
 }
 
 pub fn directory_sha256(root: &Path) -> Result<Option<String>> {
+    hash_directory(root, false)
+}
+
+pub(crate) fn record_directory_sha256(root: &Path) -> Result<Option<String>> {
+    hash_directory(root, true)
+}
+
+pub(crate) const WEIGHT_CHECKSUMS: &str = ".vos-weight-checksums.lock";
+
+pub(crate) fn weight_fingerprint(metadata: &fs::Metadata) -> Value {
+    json!([metadata.dev(), metadata.ino(), metadata.len(), metadata.mtime(), metadata.mtime_nsec(),
+        metadata.ctime(), metadata.ctime_nsec()])
+}
+
+pub(crate) fn verified_snapshot_checksum(path: &Path, metadata: &fs::Metadata) -> Option<String> {
+    let snapshot = path.ancestors().find(|parent| {
+        parent.parent().and_then(Path::file_name).is_some_and(|name| name == "snapshots")
+    })?;
+    let receipt = snapshot.join(WEIGHT_CHECKSUMS);
+    if !receipt.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let values = read(&receipt).ok()??;
+    let record = values.get(path.strip_prefix(snapshot).ok()?.to_str()?)?;
+    if record["fingerprint"] != weight_fingerprint(metadata) {
+        return None;
+    }
+    record["sha256"].as_str().map(str::to_owned)
+}
+
+fn hash_directory(root: &Path, record: bool) -> Result<Option<String>> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut files = vec![];
@@ -455,16 +487,28 @@ pub fn directory_sha256(root: &Path) -> Result<Option<String>> {
         return Ok(None);
     }
     let mut hash = Sha256::new();
+    let mut receipts = serde_json::Map::new();
     let mut buffer = vec![0; 1024 * 1024];
     for value in files {
-        let mut file = File::open(root.join(value["path"].as_str().unwrap()))?;
+        let relative = value["path"].as_str().unwrap();
+        let mut file = File::open(root.join(relative))?;
+        let before = weight_fingerprint(&file.metadata()?);
+        let mut checksum = Sha256::new();
         loop {
             let count = file.read(&mut buffer)?;
             if count == 0 {
                 break;
             }
             hash.update(&buffer[..count]);
+            if record { checksum.update(&buffer[..count]); }
         }
+        if record {
+            ensure!(weight_fingerprint(&file.metadata()?) == before, "weight changed during verification");
+            receipts.insert(relative.into(), json!({"fingerprint": before, "sha256": format!("{:x}", checksum.finalize())}));
+        }
+    }
+    if record {
+        atomic_json(&root.join(WEIGHT_CHECKSUMS), &Value::Object(receipts))?;
     }
     Ok(Some(format!("sha256:{:x}", hash.finalize())))
 }

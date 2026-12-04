@@ -563,7 +563,7 @@ async fn pull_repository(hub: &Hub, task: &mut Value) -> Result<()> {
     task["phase"] = json!("VERIFYING");
     hub.store.put_task(task)?;
     let hash_root = stage.clone();
-    let hash = tokio::task::spawn_blocking(move || directory_sha256(&hash_root)).await??;
+    let hash = tokio::task::spawn_blocking(move || record_directory_sha256(&hash_root)).await??;
     fs::create_dir_all(model_root.join("snapshots"))?;
     fs::rename(&stage, model_root.join("snapshots").join(&revision))?;
     publish(&model_root, &revision)?;
@@ -609,6 +609,8 @@ async fn pull_ollama(hub: &Hub, task: &mut Value) -> Result<()> {
         if result.is_ok() {
             let mut model = hub.store.model(task["model_id"].as_str().unwrap())?;
             model["status"] = json!("ready");
+            model["weight_transport"] = json!("download");
+            model["shared_revision"] = Value::Null;
             let tags = hub
                 .client
                 .get(url.trim_end_matches("/api/pull").to_owned() + "/api/tags")

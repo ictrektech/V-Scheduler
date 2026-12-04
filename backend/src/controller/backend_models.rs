@@ -149,7 +149,7 @@ pub(super) async fn admit(tx: &mut Transaction<'_, Postgres>, executor: &Executo
         return Ok(());
     }
     let ready: Option<(bool, String)> = sqlx::query_as(
-        "SELECT d.state='running' AND d.last_error IS NULL, d.id FROM vrs_backend_deployments d
+        "SELECT d.state='running' AND d.last_error IS NULL AND NOT d.weight_reconfiguring AND b.weights_ready, d.id FROM vrs_backend_deployments d
          JOIN vrs_backend_executor_bindings b ON b.deployment_id=d.id
          WHERE b.executor_id=$1 FOR SHARE OF d",
     ).bind(&executor.id).fetch_optional(&mut **tx).await.map_err(unavailable)?;
@@ -198,7 +198,7 @@ async fn model_deleting(tx: &mut Transaction<'_, Postgres>, deployment: &str, mo
 
 async fn lock_running(tx: &mut Transaction<'_, Postgres>, deployment: &str) -> Api<()> {
     let running: Option<bool> = sqlx::query_scalar(
-        "SELECT state='running' AND last_error IS NULL FROM vrs_backend_deployments WHERE id=$1 FOR UPDATE",
+        "SELECT state='running' AND last_error IS NULL AND NOT weight_reconfiguring FROM vrs_backend_deployments WHERE id=$1 FOR UPDATE",
     ).bind(deployment).fetch_optional(&mut **tx).await.map_err(unavailable)?;
     if running != Some(true) { return Err(Error(StatusCode::CONFLICT, "BACKEND_STATE_CONFLICT")); }
     Ok(())
@@ -274,7 +274,7 @@ pub(super) async fn list(
          JOIN vrs_executor_settings e ON e.id=b.executor_id AND e.state='enabled'
          JOIN vrs_backend_deployments d ON d.id=b.deployment_id
          JOIN vrs_nodes n ON n.id=e.node_id
-         WHERE b.deployment_id=$1 AND d.state='running' AND d.last_error IS NULL
+         WHERE b.deployment_id=$1 AND d.state='running' AND d.last_error IS NULL AND NOT d.weight_reconfiguring AND b.weights_ready
          AND n.management_enabled AND NOT n.draining AND n.heartbeat>now()-interval '12 seconds'
          AND NOT EXISTS(SELECT 1 FROM vrs_backend_model_deletions m
              WHERE m.deployment_id=b.deployment_id AND m.model_id=b.model_id)
@@ -374,7 +374,7 @@ pub(super) async fn register(
         if prior_transfer != request.transfer_id {
             let active: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM vrs_tasks WHERE body->'executor'->>'id'=$1
-                 AND status IN ('queued','assigned','running','cancelling','recovering'))",
+                 AND status IN ('queued','retry_wait','assigned','running','cancelling','recovering'))",
             ).bind(&executor_id).fetch_one(&mut *tx).await.map_err(unavailable)?;
             if active {
                 return Err(Error(StatusCode::CONFLICT, "BACKEND_TASKS_ACTIVE"));
@@ -389,7 +389,7 @@ pub(super) async fn register(
     let enabled: bool = sqlx::query_scalar("SELECT state='enabled' AND definition=$2 FROM vrs_executor_settings WHERE id=$1")
         .bind(&executor_id).bind(&definition).fetch_one(&mut *tx).await.map_err(unavailable)?;
     if !enabled { return Err(Error(StatusCode::FORBIDDEN, "EXECUTOR_NOT_ALLOWED")); }
-    sqlx::query("INSERT INTO vrs_backend_executor_bindings(executor_id,deployment_id,transfer_id,model_id,profile,model_limits,model_parameters) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(executor_id) DO NOTHING")
+    sqlx::query("INSERT INTO vrs_backend_executor_bindings(executor_id,deployment_id,transfer_id,model_id,profile,model_limits,model_parameters) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(executor_id) DO UPDATE SET weights_ready=true")
         .bind(&executor_id).bind(&deployment_id).bind(&request.transfer_id).bind(&request.model_id)
         .bind(&target.profile).bind(&approval["model_limits"]).bind(&approval["model_parameters"]).execute(&mut *tx).await.map_err(unavailable)?;
     management::audit(&mut tx, &authn, "backend_model.bind", &executor_id).await?;

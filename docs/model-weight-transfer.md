@@ -125,11 +125,31 @@ In the Scheduler success envelope, `data` has `transfer_id`, `model_id`, `source
 | 422 `BACKEND_TRANSFER_INVALID` | Check fields, model roles, file bytes and SHA-256 / 检查清单、文件角色、内容和摘要 |
 | 429 / 502 | Back off, then read the receipt before sending more bytes / 退避并读取回执后再续传 |
 
+## 分节点策略 / Node policy
+
+应用读取 `GET /backend-deployments/{id}/model-hub`。响应包含 `state`（`ready` / `unavailable`）、实际 `weight_transport` 和 `configured_transport`。配置值为 `nfs`、`local`、`ssh`，集群复制为 `copy`。只读 NFS 使用主节点核验的固定版本。重配期间，`GET /backend-deployments/{id}/models` 隐藏旧登记，新的任务请求返回 409 `BACKEND_STATE_CONFLICT`。已接收任务可继续使用原权重。
+
+Applications read the configured and observed sources from `GET /backend-deployments/{id}/model-hub`. The fields are `state` (`ready` or `unavailable`), `weight_transport` and `configured_transport`. Configured values are `nfs`, `local`, `ssh`, or `copy` for a cluster deployment. NFS serves the exact revision verified on the primary. While reconfiguring, the model list omits old bindings and new admission returns 409 `BACKEND_STATE_CONFLICT`. Accepted work retains its previous weights.
+
+只有同一应用的服务身份或调度管理员可以使用部署作用域内的目标 Model Hub。目标必须是启用了自管 Model Hub 的 SSH 节点，部署正在运行且能访问只读导出目录。
+
+Use the owning application's Scheduler service bearer or an authorized administrator bearer. A target Model Hub must be configured on a running SSH deployment with a verified read-only export mount.
+
+| Method and suffix under `/backend-deployments/{id}/model-hub` | Request | Response `data` |
+| --- | --- | --- |
+| GET `/models` | no query or body | `{items: [{model_id, version, files}]}` of ready local models. `files` is an array of repository-relative paths or null. |
+| GET `/downloads` | no query or body | `{items: [...]}` of current Model Hub download tasks. `task_id`, `model_id` and `phase` identify the task. `bytes_received`, `bytes_total` and `error_code` may be absent or null. |
+| POST `/downloads` | JSON `{"source":"hf","model_id":"owner/repo","files":["model.safetensors"]}`. Source is `hf` or `ms`. Omit `files` to request the repository, or send 1–256 paths to append selected files. | `{task_id, model_id}`. This starts an asynchronous download. Poll GET for `PENDING`, `DOWNLOADING`, `VERIFYING`, `READY` or `FAILED`. |
+
+不可用的部署或挂载返回 409/503，使用 `BACKEND_TARGET_MODEL_HUB_UNAVAILABLE`。目标拒绝请求时转发 HTTP 状态并返回 `BACKEND_TARGET_MODEL_HUB_REJECTED`。等待当前下载完成后按缺少的文件再次提交。下载就绪后按本页传输回执接口登记执行器。
+
+An unavailable deployment or mount returns 409/503 with `BACKEND_TARGET_MODEL_HUB_UNAVAILABLE`. A target-side rejection retains its HTTP status and returns `BACKEND_TARGET_MODEL_HUB_REJECTED`. Wait for any existing download, then retry with the required files. Use the transfer receipt flow above to register the executor after download.
+
 ## Image Studio 实现 / Image Studio implementation
 
-管理员从 Image Studio 的计算节点页面准备模型，或用 `POST /api/v1/compute/deployments/{deployment_id}/models` 提交 `model_key` 与可选的 `model_variant`。应用读取已准备源文件，探测共享、回退到复制并登记，浏览器无需接触通道密钥。worker 的默认路径为：
+管理员从 Image Studio 的计算节点页面准备模型，或用 `POST /api/v1/compute/deployments/{deployment_id}/models` 提交 `model_key` 与可选的 `model_variant`。应用按节点配置决定自动复用 NFS、在目标下载或按回执续传，并登记。浏览器无需接触通道密钥。worker 的默认路径为：
 
-The administrator uses Image Studio's compute page or `POST /api/v1/compute/deployments/{deployment_id}/models` with `model_key` and optional `model_variant`. The application reads prepared source weights, probes shared storage, falls back to transfer and registers the model. Worker storage defaults to:
+The administrator uses Image Studio's compute page or `POST /api/v1/compute/deployments/{deployment_id}/models` with `model_key` and optional `model_variant`. The application follows the node policy for NFS reuse, target downloads or copying, and registers the model. Worker storage defaults to:
 
 ```text
 $IMAGE_STUDIO_DATA_DIR/weight-transfers/<transfer_id>/

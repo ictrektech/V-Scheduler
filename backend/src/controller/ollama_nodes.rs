@@ -59,6 +59,10 @@ pub(crate) fn sources() -> Sources {
         .clone()
 }
 
+pub(super) fn withdraw(id: &str) {
+    CATALOG.get_or_init(Default::default).write().unwrap().retain(|source| source.node_id != id);
+}
+
 pub(crate) fn routable(id: &str) -> bool {
     CATALOG
         .get_or_init(Default::default)
@@ -78,6 +82,7 @@ struct Node {
     state: String,
     placement: Option<String>,
     nfs: bool,
+    weight_reconfiguring: bool,
     delete_weights: bool,
     last_error: Option<String>,
     updated_at: DateTime<Utc>,
@@ -97,6 +102,7 @@ impl Node {
         json!({
             "node_id":self.node_id, "name":self.name, "profile":self.profile, "state":self.state,
             "placement":self.placement, "nfs_available":self.nfs,
+            "weight_reconfiguring":self.weight_reconfiguring,
             "last_error":self.last_error,"updated_at":self.updated_at,
             "can_delete_weights":self.placement.as_deref()==Some("managed"),
             "roles": ROLES.map(|(role,port)|json!({
@@ -367,6 +373,23 @@ async fn active(row: &Node) -> bool {
 }
 
 async fn step(db: PgPool, row: Node) {
+    if row.state == "ready" && row.weight_reconfiguring {
+        withdraw(&row.node_id);
+        if active(&row).await || transfers::active(&db, &row.node_id).await.unwrap_or(true) {
+            let _ = sqlx::query("UPDATE vrs_ollama_nodes SET updated_at=now() WHERE node_id=$1 AND state='ready'")
+                .bind(&row.node_id).execute(&db).await;
+            return;
+        }
+        if operation(&row, "remove").await.is_ok() {
+            let _ = sqlx::query("UPDATE vrs_ollama_nodes SET state='pending',nfs=false,last_error=NULL,updated_at=now()
+                    WHERE node_id=$1 AND state='ready' AND weight_reconfiguring")
+                .bind(&row.node_id).execute(&db).await;
+        } else {
+            let _ = sqlx::query("UPDATE vrs_ollama_nodes SET updated_at=now() WHERE node_id=$1 AND state='ready'")
+                .bind(&row.node_id).execute(&db).await;
+        }
+        return;
+    }
     let requested = match row.state.as_str() {
         "pending" => "deploy",
         "removing" => "remove",
@@ -403,9 +426,11 @@ async fn step(db: PgPool, row: Node) {
         ),
     };
     let placement = placement.map(Placement::as_str);
-    let receipt=sqlx::query("UPDATE vrs_ollama_nodes SET state=$3,placement=coalesce($4,placement),nfs=$5,last_error=$6,updated_at=now()
-                             WHERE node_id=$1 AND state=$2")
-        .bind(&row.node_id).bind(&row.state).bind(state).bind(placement).bind(nfs).bind(&error).execute(&db).await;
+    let receipt=sqlx::query("UPDATE vrs_ollama_nodes SET state=$3,placement=coalesce($4,placement),nfs=$5,last_error=$6,updated_at=now(),
+                             weight_reconfiguring=CASE WHEN state='pending' AND $3='ready' THEN false ELSE weight_reconfiguring END
+                             WHERE node_id=$1 AND state=$2 AND weight_reconfiguring=$7")
+        .bind(&row.node_id).bind(&row.state).bind(state).bind(placement).bind(nfs).bind(&error).bind(row.weight_reconfiguring)
+        .execute(&db).await;
     if receipt.is_ok_and(|r| r.rows_affected() == 1) {
         let mut sources = CATALOG.get_or_init(Default::default).write().unwrap();
         sources.retain(|s| s.node_id != row.node_id);
@@ -470,7 +495,7 @@ pub(super) async fn ocr(
 ) -> Api<Json<Value>> {
     manage(&app, request.headers()).await?;
     let node = get(&app.db, &id).await?;
-    if node.state != "ready" || node.last_error.is_some() {
+    if node.state != "ready" || node.last_error.is_some() || node.weight_reconfiguring {
         return Err(unavailable_node());
     }
     let _guard = OcrGuard::begin(id.clone());

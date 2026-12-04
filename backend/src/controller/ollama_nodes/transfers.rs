@@ -48,7 +48,7 @@ pub async fn enqueue(
         .await
         .map_err(unavailable)?
         .ok_or_else(missing)?;
-    if node.state != "ready" || node.last_error.is_some() {
+    if node.state != "ready" || node.last_error.is_some() || node.weight_reconfiguring {
         return Err(unavailable_node());
     }
     if input.method != "download" && node.placement.as_deref() != Some("managed") {
@@ -158,11 +158,12 @@ async fn execute_download(db: &PgPool, job: &Job, node: &Node) -> anyhow::Result
     let task_id = match previous {
         Some(task) if task["phase"] == "READY" => {
             let models = json_request(client().get(format!("{base}/models?status=ready"))).await?;
-            if models.as_array().and_then(|items| matching_download(items, &job.source, &job.model_id)).is_some() {
+            let model = models.as_array().and_then(|items| matching_download(items, &job.source, &job.model_id));
+            if model.is_some_and(independent_weights) {
                 record_download_progress(db, &job.id, task).await?;
                 return Ok(());
             }
-            start_download(&base, job).await?
+            start_download(&base, job, model.is_some_and(|model| model["shared_read_only"] != true)).await?
         }
         Some(task) if task["phase"] == "FAILED" => {
             let id = download_task_id(task)?;
@@ -172,11 +173,12 @@ async fn execute_download(db: &PgPool, job: &Job, node: &Node) -> anyhow::Result
         Some(task) => download_task_id(task)?.to_owned(),
         None => {
             let models = json_request(client().get(format!("{base}/models?status=ready"))).await?;
-            if models.as_array().and_then(|items| matching_download(items, &job.source, &job.model_id)).is_some() {
+            let model = models.as_array().and_then(|items| matching_download(items, &job.source, &job.model_id));
+            if model.is_some_and(independent_weights) {
                 record_download_progress(db, &job.id, &json!({"progress":1})).await?;
                 return Ok(());
             }
-            start_download(&base, job).await?
+            start_download(&base, job, model.is_some_and(|model| model["shared_read_only"] != true)).await?
         }
     };
 
@@ -197,9 +199,13 @@ async fn execute_download(db: &PgPool, job: &Job, node: &Node) -> anyhow::Result
     }
 }
 
-async fn start_download(base: &str, job: &Job) -> anyhow::Result<String> {
+fn independent_weights(model: &Value) -> bool {
+    model["shared_read_only"] != true && !matches!(model["weight_transport"].as_str(), Some("nfs" | "ssh"))
+}
+
+async fn start_download(base: &str, job: &Job, force: bool) -> anyhow::Result<String> {
     let receipt = json_request(client().post(format!("{base}/models/pull"))
-        .json(&json!({"source":job.source,"model_id":job.model_id}))).await?;
+        .json(&json!({"source":job.source,"model_id":job.model_id,"force":force}))).await?;
     Ok(download_task_id(&receipt)?.to_owned())
 }
 

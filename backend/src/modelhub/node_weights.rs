@@ -236,14 +236,20 @@ fn ollama_blobs(path: &FilePath) -> Result<Vec<(String, u64)>> {
     }
     Ok(out.into_iter().collect())
 }
-fn entry(base: &FilePath, path: &str, expected: Option<(&str, u64)>) -> Result<(File, PathBuf)> {
+fn entry(base: &FilePath, path: &str, expected: Option<(&str, u64)>,
+         primary_verified: bool) -> Result<(File, PathBuf)> {
     let file = base.join(safe_relative(path)?).canonicalize()?;
     ensure!(
         file.is_file() && file.starts_with(base),
         "weight file outside model root"
     );
     let size = fs::metadata(&file)?.len();
-    let sha256 = hash(&file)?;
+    let sha256 = if let Some((sha, _)) = expected.filter(|_| primary_verified) {
+        let _ = fs::File::open(&file)?;
+        sha.to_owned()
+    } else {
+        hash(&file)?
+    };
     if let Some((sha, len)) = expected {
         ensure!(
             sha256 == sha && size == len,
@@ -264,6 +270,8 @@ fn plan(root: PathBuf, input: &ModelRef) -> Result<Plan> {
     let root = root.canonicalize()?;
     let mut entries = Vec::new();
     if input.source == "ollama" {
+        let primary_verified = root == FilePath::new(SHARE) &&
+            shared_models(&Store { root: root.clone() }).any(|(model, _)| model == id);
         let base = root.join("ollama/models").canonicalize()?;
         ensure!(base.starts_with(&root), "invalid Ollama storage");
         let manifest = ollama_manifest(&id)?;
@@ -271,12 +279,14 @@ fn plan(root: PathBuf, input: &ModelRef) -> Result<Plan> {
             &base,
             manifest.to_str().context("invalid manifest path")?,
             None,
+            false,
         )?;
         for (digest, size) in ollama_blobs(&metadata.1)? {
             entries.push(entry(
                 &base,
                 &format!("blobs/sha256-{digest}"),
                 Some((&digest, size)),
+                primary_verified,
             )?);
         }
         entries.push(metadata);
@@ -292,6 +302,7 @@ fn plan(root: PathBuf, input: &ModelRef) -> Result<Plan> {
                 &base,
                 row["path"].as_str().context("invalid repository file")?,
                 None,
+                false,
             )?);
         }
     }
@@ -432,6 +443,8 @@ fn install_weight(
             let _ = fs::remove_file(&temporary);
             return Err(error.into());
         }
+    } else if shared && destination.is_symlink() && destination.canonicalize().ok().as_deref() == Some(file) {
+        return Ok(());
     } else if destination.exists() {
         ensure!(
             hash(destination)? == digest,
@@ -487,9 +500,13 @@ fn install(hub: &Hub, manifest: &Manifest, files: &[PathBuf], shared: bool) -> R
         }
         publish(&root, &revision)?;
     }
+    let shared_revision = if shared {
+        shared_store().and_then(|store| shared_models(&store)
+            .find_map(|(model, entry)| (model == *id).then(|| entry["version"].clone())))
+    } else { None };
     let record = json!({"model_id":id,"source":manifest.source,"name":id.split_once("://").map_or(id.as_str(),|(_,name)|name),
         "path":root,"status":"ready","size":manifest.files.iter().map(|file|file.size).sum::<u64>(),"files":null,
-        "version":revision,"created_at":now(),"weight_transport":if shared {"nfs"} else {"ssh"}});
+        "version":revision,"shared_revision":shared_revision,"created_at":now(),"weight_transport":if shared {"nfs"} else {"ssh"}});
     hub.store.put_model(record.clone())?;
     Ok(record)
 }

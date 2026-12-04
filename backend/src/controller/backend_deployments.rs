@@ -69,6 +69,7 @@ struct Deployment {
     image: String,
     nvidia: bool,
     state: String,
+    weight_reconfiguring: bool,
     delete_weights: Option<bool>,
     last_error: Option<String>,
     created_at: DateTime<Utc>,
@@ -952,6 +953,24 @@ async fn tick(db: &PgPool) -> anyhow::Result<bool> {
     else {
         return Ok(false);
     };
+    if job.state == "running" && job.weight_reconfiguring {
+        let active: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM vrs_backend_executor_bindings b
+             JOIN vrs_tasks t ON t.body->'executor'->>'id'=b.executor_id
+             WHERE b.deployment_id=$1 AND t.status IN ('queued','retry_wait','assigned','running','cancelling','recovering'))",
+        ).bind(&job.id).fetch_one(&mut *tx).await?;
+        if !active && matches!(job.execute(Operation::Remove).await, Ok(RuntimeState::Absent)) {
+            sqlx::query("UPDATE vrs_backend_executor_bindings SET weights_ready=false WHERE deployment_id=$1")
+                .bind(&job.id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE vrs_backend_deployments SET state='pending',retry_at=now(),last_error=NULL
+                WHERE id=$1").bind(&job.id).execute(&mut *tx).await?;
+        } else {
+            sqlx::query("UPDATE vrs_backend_deployments SET retry_at=now()+interval '5 seconds' WHERE id=$1")
+                .bind(&job.id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        return Ok(true);
+    }
     let operation = match job.state.as_str() {
         "pending" => Operation::Ensure,
         "running" => Operation::Status,
@@ -1005,8 +1024,13 @@ async fn tick(db: &PgPool) -> anyhow::Result<bool> {
             _ => ("failed", Some("BACKEND_START_FAILED")),
         }
     };
+    if job.weight_reconfiguring && job.state == "pending" && state == "running" {
+        sqlx::query("UPDATE vrs_backend_executor_bindings SET weights_ready=false WHERE deployment_id=$1")
+            .bind(&job.id).execute(&mut *tx).await?;
+    }
     sqlx::query(
         "UPDATE vrs_backend_deployments SET state=$1,last_error=$2,updated_at=now(),
+         weight_reconfiguring=CASE WHEN state='pending' AND $1='running' THEN false ELSE weight_reconfiguring END,
          retry_at=now()+CASE WHEN $1='running' THEN interval '30 seconds' ELSE interval '4 seconds' END WHERE id=$3",
     ).bind(state).bind(error).bind(&job.id).execute(&mut *tx).await?;
     tx.commit().await?;

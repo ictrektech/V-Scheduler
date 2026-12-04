@@ -104,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/nodes/{id}/inference-images", post(inference_images::handle))
         .route("/nodes/{id}/application-backend", post(application_backend))
         .route("/nodes/{id}/application-backend/channel", post(application_backend_channel))
+        .route("/nodes/{id}/application-model-hub/{operation}", post(application_model_hub))
         .route("/ollama-bundle-progress", get(ollama_nodes::progress))
         .route("/nodes/{id}/ollama-bundle", post(ollama_nodes::lifecycle))
         .route("/nodes/{id}/ollama-bundle/{owner}/{role}/{*path}", axum::routing::any(ollama_nodes::proxy))
@@ -227,12 +228,17 @@ async fn update(
     Json(req): Json<NodeUpdate>,
 ) -> Result<Value> {
     let needed = req.app_model_hub_local == Some(true);
+    let previous = nodes::get_node(&app.db, &id).await?;
     let draft = nodes::prepare_node_update(&app.db, &app.ssh, &id, req).await?;
     if needed {
         require_model_hub(&app, &draft).await?;
     }
     let saved = nodes::persist_node_update(&app.db, draft).await?;
-    Ok(saved_node(saved, needed))
+    let changed = (previous.app_model_hub_local, previous.app_model_hub_nfs)
+        != (saved.app_model_hub_local, saved.app_model_hub_nfs);
+    let mut reply = saved_node(saved, needed);
+    reply.0["weight_policy_changed"] = json!(changed);
+    Ok(reply)
 }
 
 fn saved_node(saved: NodeView, checked: bool) -> Json<Value> {
@@ -253,6 +259,40 @@ async fn check_updated_model_hub(
 ) -> Result<Value> {
     let draft = nodes::prepare_node_update(&app.db, &app.ssh, &id, req).await?;
     Ok(Json(json!({"target_model_hub_available": model_hub_available(&app, &draft).await?})))
+}
+
+async fn application_model_hub(
+    State(app): App, Path((id, operation)): Path<(String, String)>, Json(body): Json<Value>,
+) -> Result<Value> {
+    let unavailable = || ModelinferError::new(codes::SSH_COMMAND_FAILED, "target Model Hub unavailable");
+    let (path, options, body) = match operation.as_str() {
+        "models" => ("models", "", Vec::new()),
+        "tasks" => ("tasks", "", Vec::new()),
+        "pull" if matches!(body["source"].as_str(), Some("hf" | "ms")) =>
+            ("models/pull", "--header 'Content-Type: application/json' --data-binary @-",
+                serde_json::to_vec(&body).map_err(|_| unavailable())?),
+        _ => return Err(ModelinferError::new(codes::PARAM_INVALID, "invalid Model Hub operation")),
+    };
+    let node = nodes::get_node(&app.db, &id).await?;
+    if !node.app_model_hub_local {
+        return Err(unavailable());
+    }
+    let view = NodeView::from(node.clone());
+    let target = nodes::ssh_target_of(&node);
+    let profile = view.profile.as_deref().ok_or_else(unavailable)?;
+    let (_, container) = ollama_nodes::probe_local_hub(&app, &target, profile).await?.ok_or_else(unavailable)?;
+    let command = format!("docker exec -i '{container}' curl --silent --noproxy '*' --max-time 12 \
+        --max-filesize 6291456 {options} --write-out '\\n%{{http_code}}' http://127.0.0.1:6005/api/v1/{path}");
+    let output = app.ssh.run_with_docker_input(
+        &target, &command, std::io::Cursor::new(body), Duration::from_secs(15),
+    ).await?;
+    let (payload, status) = output.stdout.rsplit_once('\n').ok_or_else(unavailable)?;
+    let status = status.parse::<u16>().ok().filter(|s| (200..=599).contains(s)).ok_or_else(unavailable)?;
+    if !output.success() || payload.len() > 6291456 {
+        return Err(unavailable());
+    }
+    let data: Value = serde_json::from_str(payload).map_err(|_| unavailable())?;
+    Ok(Json(json!({"status": status, "data": data})))
 }
 
 async fn model_hub_available(
@@ -562,7 +602,7 @@ async fn application_backend(
             let channel_env = instance.channel_token.as_deref()
                 .map(|token| format!("--mount 'type=volume,source={name}-data,target=/data' --env 'V_SCHEDULER_BACKEND_CHANNEL_TOKEN={token}' "))
                 .unwrap_or_default();
-            let model_hub = if node.app_model_hub_nfs {
+            let model_hub = if instance.channel_token.is_some() && node.app_model_hub_nfs && !node.app_model_hub_local {
                 mount_model_hub(&target, &instance.id).await
             } else {
                 None
@@ -659,6 +699,10 @@ async fn application_backend_channel(
     let (method, path, content_type) = packet.operation.request(bytes.len()).ok_or_else(unavailable)?;
     let probe = matches!(&packet.operation, backend_channel::Operation::ModelHub);
     let target = nodes::ssh_target_of(&node);
+    let configured_transport = if node.app_model_hub_local { "local" }
+        else if node.app_model_hub_nfs { "nfs" } else { "ssh" };
+    let mount_unavailable = || Json(backend_channel::Reply { status: 200,
+        data: json!({"state": "unavailable", "configured_transport": configured_transport}) });
     let transport = if probe {
         let mount = if node.app_model_hub_local {
             let view = NodeView::from(node.clone());
@@ -679,7 +723,7 @@ async fn application_backend_channel(
             None
         };
         let Some((source_field, expected, transport)) = mount else {
-            return Ok(Json(backend_channel::Reply { status: 200, data: json!({"state": "unavailable"}) }));
+            return Ok(mount_unavailable());
         };
         let container = format!("vs-backend-{}", packet.deployment_id);
         let mut script = format!(
@@ -692,7 +736,7 @@ async fn application_backend_channel(
             &target, "/bin/sh -s", std::io::Cursor::new(script.into_bytes()), Duration::from_secs(10)
         ).await.is_ok_and(|out| out.success());
         if !mounted {
-            return Ok(Json(backend_channel::Reply { status: 200, data: json!({"state": "unavailable"}) }));
+            return Ok(mount_unavailable());
         }
         Some(transport)
     } else {
@@ -731,6 +775,7 @@ async fn application_backend_channel(
         backend_channel::shared_unavailable(status, body.as_bytes())
     };
     if let Some(transport) = transport {
+        data["configured_transport"] = json!(configured_transport);
         if data["state"] == "ready" {
             data["weight_transport"] = json!(transport);
         }

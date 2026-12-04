@@ -579,3 +579,7 @@ Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no 
 「API 文档 → 跨节点模型权重传输」单独列出共享探测、复制续传、权重校验、模型登记和删除等接口，并提供[权重传输规范](docs/model-weight-transfer.md)下载。
 
 For OCR on a Scheduler-managed Ollama node, prepare the weights through the existing node transfer API and call the dedicated non-streaming OCR endpoint. The controller selects the node's Ollama QA runtime and supplies a bounded context on cold start. [Remote node API](docs/remote-ollama.md)
+
+应用使用节点配置和实际挂载决定权重来源。主节点校验和发布后，NFS 分节点直接使用同一只读版本。自管节点通过目标 Model Hub 下载。切换配置时暂停旧登记的新准入，等在途任务结束后重建挂载。应用按就绪回执登记模型。
+
+Application backends follow the configured node policy. Primary NFS uses the read-only verified revision, and node-managed Model Hub downloads run on the selected node. During a policy change, existing jobs finish before mounts are changed and apps register the models that become ready. See [the weight transfer API](docs/model-weight-transfer.md).

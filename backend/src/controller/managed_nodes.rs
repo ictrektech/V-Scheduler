@@ -83,7 +83,7 @@ pub(super) async fn forward(
     });
     let response = client
         .request(
-            parts.method,
+            parts.method.clone(),
             format!("{}/nodes{suffix}", crate::managed_nodes::origin()),
         )
         .header(header::CONTENT_TYPE, "application/json")
@@ -118,6 +118,23 @@ pub(super) async fn forward(
             StatusCode::BAD_GATEWAY,
             "NODE_MANAGER_INVALID_RESPONSE",
         ));
+    }
+    if parts.method == axum::http::Method::PUT && value["id"].is_string() && value["name"].is_string() {
+        sqlx::query("UPDATE vrs_ollama_nodes SET name=$2 WHERE node_id=$1")
+            .bind(value["id"].as_str().ok_or_else(invalid)?).bind(value["name"].as_str().ok_or_else(invalid)?)
+            .execute(&app.db).await.map_err(unavailable)?;
+    }
+    if parts.method == axum::http::Method::PUT && value["weight_policy_changed"] == true {
+        let node_id = value["id"].as_str().ok_or_else(invalid)?;
+        sqlx::query("UPDATE vrs_backend_deployments SET weight_reconfiguring=true,retry_at=now()
+            WHERE target_kind='ssh' AND target_id=$1 AND channel_token IS NOT NULL AND state<>'removed'")
+            .bind(node_id).execute(&app.db).await.map_err(unavailable)?;
+        let update = sqlx::query("UPDATE vrs_ollama_nodes SET weight_reconfiguring=true
+            WHERE node_id=$1 AND placement='managed' AND state IN ('ready','pending')")
+            .bind(node_id).execute(&app.db).await.map_err(unavailable)?;
+        if update.rows_affected() > 0 {
+            ollama_nodes::withdraw(node_id);
+        }
     }
     let mut data = if reading {
         let rows = value.as_array().ok_or(Error(

@@ -23,7 +23,7 @@
     "/backend-deployments/{id}/model-hub": {
       "get": {
         "summary": "Check read-only Model Hub access / 检查只读 Model Hub",
-        "description": "For the deployment owner or VOS administrator. Probe a running deployment with a weight channel and choose an initial method. Verify the requested files and fall back to copying if shared validation fails.",
+        "description": "Read configured and actual weight transport for a running deployment. Use the configured source. Wait for the mount when local or NFS is unavailable.",
         "security": [
           {
             "bearerAuth": []
@@ -58,7 +58,8 @@
                       "type": "object",
                       "required": [
                         "state",
-                        "weight_transport"
+                        "weight_transport",
+                        "configured_transport"
                       ],
                       "properties": {
                         "state": {
@@ -81,6 +82,15 @@
                             "zh-CN": "nfs 表示主节点只读共享可用；local 表示已只读挂载目标节点 Model Hub 权重；ssh 表示通过纳管 SSH 节点复制；copy 表示通过集群部署通道复制。该字段用于选择初始方式，已有模型的来源以传输回执为准。",
                             "zh-TW": "nfs 表示主節點唯讀共享可用；local 表示已唯讀掛載目標節點 Model Hub 權重；ssh 表示透過受管 SSH 節點複製；copy 表示透過叢集部署通道複製。此欄位用於選擇初始方式，現有模型的來源以傳輸回執為準。"
                           }
+                        },
+                        "configured_transport": {
+                          "enum": [
+                            "nfs",
+                            "local",
+                            "ssh",
+                            "copy"
+                          ],
+                          "description": "Current V-Scheduler node policy / 当前节点权重策略"
                         }
                       }
                     }
@@ -104,9 +114,332 @@
         },
         "operationId": "getApplicationBackendModelHub",
         "x-description": {
-          "en": "For the deployment owner or VOS administrator. Probe a running deployment with a weight channel and choose an initial method. Verify the requested files and fall back to copying if shared validation fails.",
-          "zh-CN": "部署所属应用或 VOS 管理员可探测运行中且有权重通道的部署，选择初始传输方式。仍须校验所需文件，共享校验失败时改用复制。",
-          "zh-TW": "部署所屬應用程式或 VOS 管理員可探測執行中且有權重通道的部署，選擇初始傳輸方式。仍須驗證所需檔案，共享驗證失敗時改用複製。"
+          "en": "Read configured and actual weight transport for a running deployment. Use the configured source. Wait for the mount when local or NFS is unavailable.",
+          "zh-CN": "读取运行中部署的配置与实际权重方式。按节点配置使用来源，共享挂载不可用时等待恢复。",
+          "zh-TW": "讀取執行中部署的配置與實際權重方式。依節點配置使用來源，共享掛載不可用時等待恢復。"
+        }
+      }
+    },
+    "/backend-deployments/{id}/model-hub/models": {
+      "get": {
+        "operationId": "listDeploymentTargetModels",
+        "summary": "List ready target Model Hub weights / 列出目标节点已就绪的权重",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model Hub response / 模型仓库响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "model_id",
+                              "version",
+                              "files"
+                            ],
+                            "properties": {
+                              "model_id": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "files": {
+                                "type": [
+                                  "array",
+                                  "null"
+                                ],
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要鉴权"
+          },
+          "403": {
+            "description": "Deployment not owned by the caller / 无权访问该部署"
+          },
+          "404": {
+            "description": "Deployment or repository not found / 部署或仓库不存在"
+          },
+          "409": {
+            "description": "Invalid state, source unavailable or active download / 状态冲突、权重来源不可用或已有任务"
+          },
+          "422": {
+            "description": "Invalid repository or files / 仓库或文件请求无效"
+          },
+          "503": {
+            "description": "Target Model Hub unavailable / 目标模型仓库不可用"
+          }
+        }
+      }
+    },
+    "/backend-deployments/{id}/model-hub/downloads": {
+      "get": {
+        "operationId": "listDeploymentTargetDownloads",
+        "summary": "List target Model Hub downloads / 查询目标节点下载",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model Hub response / 模型仓库响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "task_id",
+                              "model_id",
+                              "phase"
+                            ],
+                            "properties": {
+                              "task_id": {
+                                "type": "string"
+                              },
+                              "model_id": {
+                                "type": "string"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "PENDING",
+                                  "DOWNLOADING",
+                                  "VERIFYING",
+                                  "READY",
+                                  "FAILED"
+                                ]
+                              },
+                              "bytes_received": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 0
+                              },
+                              "bytes_total": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 0
+                              },
+                              "error_code": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要鉴权"
+          },
+          "403": {
+            "description": "Deployment not owned by the caller / 无权访问该部署"
+          },
+          "404": {
+            "description": "Deployment or repository not found / 部署或仓库不存在"
+          },
+          "409": {
+            "description": "Invalid state, source unavailable or active download / 状态冲突、权重来源不可用或已有任务"
+          },
+          "422": {
+            "description": "Invalid repository or files / 仓库或文件请求无效"
+          },
+          "503": {
+            "description": "Target Model Hub unavailable / 目标模型仓库不可用"
+          }
+        }
+      },
+      "post": {
+        "operationId": "pullDeploymentTargetModel",
+        "summary": "Download weights in target Model Hub / 在目标节点下载权重",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model Hub response / 模型仓库响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "task_id",
+                        "model_id"
+                      ],
+                      "properties": {
+                        "task_id": {
+                          "type": "string"
+                        },
+                        "model_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要鉴权"
+          },
+          "403": {
+            "description": "Deployment not owned by the caller / 无权访问该部署"
+          },
+          "404": {
+            "description": "Deployment or repository not found / 部署或仓库不存在"
+          },
+          "409": {
+            "description": "Invalid state, source unavailable or active download / 状态冲突、权重来源不可用或已有任务"
+          },
+          "422": {
+            "description": "Invalid repository or files / 仓库或文件请求无效"
+          },
+          "503": {
+            "description": "Target Model Hub unavailable / 目标模型仓库不可用"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "source",
+                  "model_id"
+                ],
+                "properties": {
+                  "source": {
+                    "enum": [
+                      "hf",
+                      "ms"
+                    ]
+                  },
+                  "model_id": {
+                    "type": "string"
+                  },
+                  "files": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 256,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3841,7 +4174,10 @@
                               "description": "Whether the current host has ModelInfer host execution enabled. / 是否开启主节点的 ModelInfer 宿主机执行权限。"
                             },
                             "primary_node_id": {
-                              "type": ["string", "null"],
+                              "type": [
+                                "string",
+                                "null"
+                              ],
                               "description": "Registered ModelInfer local node ID, or null until available. Remote deployment targets must exclude it. / 主节点的 ModelInfer 节点 ID，未登记时为 null。分节点部署应排除该 ID。"
                             },
                             "cluster_nodes": {
@@ -16859,10 +17195,10 @@
             "type": "object",
             "description": "Present when a node originates from ModelInfer inventory. The controller samples up to 32 nodes per inventory refresh when embedded inference and SSH node management are running.",
             "properties": {
-            "primary": {
-              "type": "boolean",
-              "description": "Present and true on the controller's embedded local Agent. / 控制器的内置本机 Agent 节点会返回 true。"
-            },
+              "primary": {
+                "type": "boolean",
+                "description": "Present and true on the controller's embedded local Agent. / 控制器的内置本机 Agent 节点会返回 true。"
+              },
               "fresh": {
                 "type": "boolean",
                 "description": "Inventory succeeded and is less than 90 seconds old."
@@ -19545,24 +19881,59 @@
           "deployment_progress": {
             "type": "object",
             "description": "Present on GET while deployment is pending. Byte counters describe only the current archive and reset for the next image. / GET 查询部署中记录时返回。字节数仅表示当前镜像包，下一镜像重新计数。",
-            "required": ["phase", "images_ready", "images_total", "image_step", "bytes_processed", "bytes_total"],
+            "required": [
+              "phase",
+              "images_ready",
+              "images_total",
+              "image_step",
+              "bytes_processed",
+              "bytes_total"
+            ],
             "properties": {
               "phase": {
-                "enum": ["queued", "checking", "waiting_image", "scheduler_image", "ollama_image", "starting", "verifying"],
+                "enum": [
+                  "queued",
+                  "checking",
+                  "waiting_image",
+                  "scheduler_image",
+                  "ollama_image",
+                  "starting",
+                  "verifying"
+                ],
                 "description": "Waiting, checking the target, waiting for an image slot, preparing one of the two images, starting containers, or verifying them. / 等待、检查目标、等待镜像准备槽、准备两种镜像之一、启动容器、核验容器。"
               },
-              "images_ready": { "type": "integer", "minimum": 0, "maximum": 2 },
-              "images_total": { "const": 2 },
+              "images_ready": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "images_total": {
+                "const": 2
+              },
               "image_step": {
-                "enum": [null, "pulling", "staging", "sending", "importing"],
+                "enum": [
+                  null,
+                  "pulling",
+                  "staging",
+                  "sending",
+                  "importing"
+                ],
                 "description": "No active image stage, target pull, primary archive creation, feeding the archive into SSH, or awaiting target import. / 无镜像阶段、目标拉取、主节点准备归档、送入 SSH、等待目标导入。"
               },
               "bytes_processed": {
-                "type": ["integer", "null"], "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
                 "description": "Bytes written to the staged archive or read into the SSH stream. Null means unavailable. / 已写入归档或已送入 SSH 的字节数，无法观测时为 null。"
               },
               "bytes_total": {
-                "type": ["integer", "null"], "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
                 "description": "Size of the complete archive, in bytes. Null until available. / 已完成归档的字节总数，未知时为 null。"
               }
             }

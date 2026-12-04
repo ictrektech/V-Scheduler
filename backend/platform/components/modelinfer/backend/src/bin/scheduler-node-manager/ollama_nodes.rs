@@ -301,6 +301,12 @@ pub(super) async fn local_export(app: &Manager, target: &SshTarget, profile: &st
 pub(super) async fn probe_local_export(
     app: &Manager, target: &SshTarget, profile: &str,
 ) -> std::result::Result<Option<LocalExport>, ModelinferError> {
+    Ok(probe_local_hub(app, target, profile).await?.map(|(export, _)| export))
+}
+
+pub(super) async fn probe_local_hub(
+    app: &Manager, target: &SshTarget, profile: &str,
+) -> std::result::Result<Option<(LocalExport, String)>, ModelinferError> {
     let Some(suffix) = wire::service_suffix(profile) else {
         return Err(failed("target_model_hub_profile_mismatch"));
     };
@@ -317,7 +323,7 @@ if docker inspect '{PREFIX}-hub' >/dev/null 2>&1; then
     docker inspect -f '{{{{range .Mounts}}}}{{{{println .Type .Name .Destination .RW}}}}{{{{end}}}}' '{PREFIX}-hub' | grep -Fx "volume $volume /data true" >/dev/null || exit 3
     docker exec '{PREFIX}-hub' test -d /data/export || exit 3
     docker exec '{PREFIX}-hub' test -d /data/ollama/models || exit 3
-    printf 'volume %s\n' "$owner"
+    printf 'volume %s %s\n' "$owner" '{PREFIX}-hub'
     exit 0
 fi
 
@@ -344,7 +350,7 @@ for service in node-backend-{suffix} controller-{suffix}; do
             case "$fs" in ""|nfs|nfs4) exit 1 ;; esac
         done
     ' || exit 3
-    printf 'bind %s\n' "$root"
+    printf 'bind %s %s\n' "$root" "$1"
     exit 0
 done
 done
@@ -364,16 +370,21 @@ exit 1
         4 => return Err(failed("target_model_hub_profile_mismatch")),
         _ => return Err(failed("target_model_hub_check_failed")),
     }
-    let Some((kind, source)) = out.stdout.trim().split_once(' ') else {
+    let mut fields = out.stdout.split_whitespace();
+    let (Some(kind), Some(source), Some(container), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next()) else {
         return Err(failed("target_model_hub_check_failed"));
     };
-    match kind {
-        "volume" if wire::owner_valid(source) => Ok(Some(LocalExport::Volume(format!("{PREFIX}-{source}-data")))),
+    let export = match kind {
+        "volume" if wire::owner_valid(source) && container == format!("{PREFIX}-hub") =>
+            LocalExport::Volume(format!("{PREFIX}-{source}-data")),
         "bind" if source.starts_with('/')
             && source.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"/-._".contains(&ch))
-            && source != "/" => Ok(Some(LocalExport::Bind(source.to_owned()))),
-        _ => Err(failed("target_model_hub_check_failed")),
-    }
+            && source != "/" && matches!(container.len(), 12 | 64)
+            && container.bytes().all(|ch| ch.is_ascii_hexdigit()) => LocalExport::Bind(source.to_owned()),
+        _ => return Err(failed("target_model_hub_check_failed")),
+    };
+    Ok(Some((export, container.to_owned())))
 }
 
 fn deploy_script(bundle: &Bundle, mount: Option<String>) -> String {
@@ -636,7 +647,7 @@ pub async fn lifecycle(
     if let Ok(Some((placement, endpoints))) = observed {
         app.ollama_destinations.lock().await.insert(key, endpoints);
         let nfs = placement == Placement::Managed
-            && node.app_model_hub_nfs
+            && node.app_model_hub_nfs && !node.app_model_hub_local
             && app
                 .ssh
                 .run_with_docker_input(
@@ -689,7 +700,7 @@ pub async fn lifecycle(
         }).await?;
     }
     if let Some(progress) = &progress { progress.update("starting", 2, None); }
-    let mount = if node.app_model_hub_nfs {
+    let mount = if node.app_model_hub_nfs && !node.app_model_hub_local {
         mount_model_hub(&target, &command.bundle.owner).await
     } else {
         None

@@ -4,7 +4,7 @@ pub(crate) mod node_weights;
 mod runtime;
 mod scan;
 mod specification;
-mod storage;
+pub(crate) mod storage;
 use anyhow::{Result, ensure};
 use axum::{
     Json, Router,

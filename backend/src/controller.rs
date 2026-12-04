@@ -495,6 +495,8 @@ pub async fn serve(
         .route("/backend-deployments/{id}/models", get(backend_models::list).post(backend_models::register))
         .route("/backend-deployments/{id}/models/{model_id}", axum::routing::delete(backend_models::remove))
         .route("/backend-deployments/{id}/model-hub", get(backend_transfers::model_hub))
+        .route("/backend-deployments/{id}/model-hub/downloads", get(backend_transfers::target_downloads).post(backend_transfers::target_download))
+        .route("/backend-deployments/{id}/model-hub/models", get(backend_transfers::target_models))
         .route("/backend-deployments/{id}/model-hub/models/{model_id}/manifest", get(backend_transfers::local_manifest))
         .route("/backend-deployments/{id}/executions/{attempt_id}/{action}", post(backend_models::execute))
         .route(
