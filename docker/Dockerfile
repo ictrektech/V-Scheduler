@@ -128,7 +128,6 @@ RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
 
 FROM scheduler-application AS scheduler-with-node-manager
 COPY --from=scheduler-node-manager-build /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
-COPY --from=scheduler-cluster-manager-build /build/target/release/vos-cluster-manager /usr/local/bin/vos-cluster-manager
 
 FROM scheduler-application AS scheduler-with-modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/modelinfer /usr/local/bin/modelinfer
