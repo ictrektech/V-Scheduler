@@ -293,21 +293,25 @@ PY
 }
 
 
-usage() { echo 'Usage: docker/build_image.sh --sheet AMD_with_cuda|ARM_with_cuda [--application-only <published-scheduler-image> [--with-node-manager|--with-modelinfer]] [--dry-run]'; }
-sheet=""; dry_run=false; application_base=""; with_node_manager=false; with_modelinfer=false
+usage() { echo 'Usage: docker/build_image.sh --sheet AMD_with_cuda|ARM_with_cuda [--application-only <published-scheduler-image> [--with-node-manager|--with-modelinfer|--frontend-only]] [--dry-run]'; }
+sheet=""; dry_run=false; application_base=""; with_node_manager=false; with_modelinfer=false; frontend_only=false
 while (($#)); do
  case "$1" in
   --sheet) [[ $# -ge 2 ]] || die 'missing sheet'; [[ -z "$sheet" ]] || die 'one sheet per build invocation'; sheet="$2"; shift 2 ;;
   --application-only) [[ $# -ge 2 && -z "$application_base" ]] || die 'provide one published base image'; application_base="$2"; shift 2 ;;
   --with-node-manager) with_node_manager=true; shift ;;
   --with-modelinfer) with_modelinfer=true; shift ;;
+  --frontend-only) frontend_only=true; shift ;;
   --dry-run) dry_run=true; shift ;;
   -h|--help) usage; exit 0 ;;
   *) usage >&2; exit 1 ;;
  esac
 done
-if [[ -z "$application_base" && ( "$with_node_manager" == true || "$with_modelinfer" == true ) ]]; then
+if [[ -z "$application_base" && ( "$with_node_manager" == true || "$with_modelinfer" == true || "$frontend_only" == true ) ]]; then
   die 'select --application-only for an incremental component build'
+fi
+if [[ "$frontend_only" == true && ( "$with_node_manager" == true || "$with_modelinfer" == true ) ]]; then
+  die '--frontend-only cannot be combined with backend component builds'
 fi
 case "$sheet" in
  AMD_with_cuda) profile=amd; arch=amd64 ;;
@@ -364,7 +368,10 @@ if [[ -n "$application_base" ]]; then
   base_layers="$(docker image inspect --format '{{len .RootFS.Layers}}' "$application_base")"
   target=scheduler-application
   added_layers=5
-  if [[ "$with_modelinfer" == true ]]; then
+  if [[ "$frontend_only" == true ]]; then
+    target=scheduler-frontend
+    added_layers=4
+  elif [[ "$with_modelinfer" == true ]]; then
     target=scheduler-with-modelinfer
     added_layers=9
   elif [[ "$with_node_manager" == true ]]; then

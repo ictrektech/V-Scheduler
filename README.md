@@ -271,6 +271,10 @@ V-Router 不是所有本地算力应用的必经层。自有异步执行器由�
 
 已纳管的其他节点与本 VOS 节点按各自的资源池预约；外部云端模型不申请本地许可。上游位于其他机器并不自动等于云端，接入步骤见[应用接入指南](docs/application-integration.md)和[公开 API 与接入标准](docs/integration-standard.md)。
 
+界面变更且后端构建输入保持原样时，可在匹配架构的构建机上运行 `./build_image.sh --sheet <Sheet> --application-only <已发布镜像> --frontend-only`。先拉取同架构的已发布镜像。该命令从当前源码重建 V-Scheduler、推理部署和镜像仓库的前端，并沿用基础镜像中的后端与配置。
+
+For a UI-only change, pull the matching architecture’s published image on the build host and run `./build_image.sh --sheet <Sheet> --application-only <published-image> --frontend-only`. This rebuilds the V-Scheduler, Inference Deployments, and Image Registry frontends from source while retaining the base image’s backend and configuration.
+
 ## 运行实现（应用开发与维护）
 
 核心服务为 Rust Axum/Tokio + SQLx PostgreSQL，界面为 Vue 3 / TypeScript。数据库推荐复用独立 PGV 服务，为 V-Scheduler 创建专用 `v_scheduler` 数据库与普通 owner 角色；不连接 VOS 平台内部数据库，不使用 PGV 超级用户或其他应用角色。只需 controller 连接数据库，Agent 无需本地 PGV。测试使用隔离 PostgreSQL 容器。

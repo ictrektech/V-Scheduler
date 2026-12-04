@@ -27,12 +27,16 @@ afterEach(() => {
   else globalThis.window = originalWindow;
 });
 
-test('mapPlatformLocale：zh* → zh-CN，其余 → en，空值忽略', () => {
+test('mapPlatformLocale maps the seven interface languages and ignores empty values', () => {
   assert.equal(mapPlatformLocale('zh-CN'), 'zh-CN');
   assert.equal(mapPlatformLocale('zh'), 'zh-CN');
-  assert.equal(mapPlatformLocale('zh-TW'), 'zh-CN');
+  assert.equal(mapPlatformLocale('zh-TW'), 'zh-TW');
   assert.equal(mapPlatformLocale('en-US'), 'en');
-  assert.equal(mapPlatformLocale('ja-JP'), 'en');
+  assert.equal(mapPlatformLocale('ja-JP'), 'ja');
+  assert.equal(mapPlatformLocale('zh-Hant-HK'), 'zh-TW');
+  assert.equal(mapPlatformLocale('ko-KR'), 'ko');
+  assert.equal(mapPlatformLocale('ru-RU'), 'ru');
+  assert.equal(mapPlatformLocale('fr-CA'), 'fr');
   assert.equal(mapPlatformLocale(''), null);
   assert.equal(mapPlatformLocale(undefined), null);
 });

@@ -102,6 +102,12 @@ COPY providers/models-dev/ /build/providers/models-dev/
 ENV CARGO_TARGET_DIR=/build/target
 ARG CARGO_OFFLINE=false
 RUN if [ "$CARGO_OFFLINE" = true ]; then cargo build --release --locked --offline; else cargo build --release --locked; fi
+FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-frontend
+RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui
+COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
+COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
+COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
+
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-application
 COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-scheduler
 RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui
