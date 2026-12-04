@@ -1,4 +1,5 @@
 import { VRouterMessages } from './messages.js';
+import { translateAdditional } from '../translations.js';
 
 // The combined application owns one locale controller. Scope legacy gateway
 // bindings to its workspace so language changes preserve forms and chat state.
@@ -19,8 +20,9 @@ export function createGatewayI18n(root, getLocale) {
     const locale = getLocale();
     if (locale === 'zh-CN') return source;
     const value = String(source), trimmed = value.trim();
-    const exact = VRouterMessages[trimmed]?.[locale];
-    return exact ? value.replace(trimmed, exact) : value.replace(/[\p{Script=Han}]+/gu, part => VRouterMessages[part]?.[locale] || part);
+    const lookup = key => translateAdditional('gateway', key, locale) || VRouterMessages[key]?.[locale === 'zh-TW' ? 'zh-TW' : 'en'];
+    const exact = lookup(trimmed);
+    return exact ? value.replace(trimmed, () => exact) : value.replace(/[\p{Script=Han}]+/gu, part => lookup(part) || part);
   }
   function bind(element, property, render) {
     const properties = bindings.get(element) || new Map();

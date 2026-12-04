@@ -6,7 +6,7 @@ import { router, applyRouteTitle } from './router';
 import i18n from './i18n';
 import 'ant-design-vue/dist/reset.css';
 import './style.css';
-import { initPlatformSync } from './platform/vos-platform';
+import { initPlatformSync, mapPlatformLocale } from './platform/vos-platform';
 import { useAppStore } from './stores/app';
 import { getSchedulerRuntime } from '@scheduler-auth';
 
@@ -30,7 +30,7 @@ watch(
 // - 嵌入 VOS 平台时跟随平台的 locale 与明暗主题；
 // - 独立访问（无 window.vos_platform）时保持本地设置（localStorage / 浅色）。
 if (runtime) {
-  const applyLocale = () => useAppStore().changeLanguage(runtime.locale() === 'en' ? 'en' : 'zh-CN');
+  const applyLocale = () => useAppStore().changeLanguage(mapPlatformLocale(runtime.locale()) ?? 'en');
   applyLocale();
   window.addEventListener('scheduler:locale', applyLocale);
 } else void initPlatformSync({

@@ -22,7 +22,7 @@ export type PlatformTheme = 'dark' | 'light';
  *
  * 此处独立声明而不导入 i18n 模块，保证本模块可被 `node --test` 直接导入（零别名 / 零三方依赖）。
  */
-export type AppLocale = 'en' | 'zh-CN';
+export type AppLocale = 'zh-CN' | 'zh-TW' | 'en' | 'ja' | 'ko' | 'ru' | 'fr';
 
 /** 平台状态快照（`vos_platform.getState()` 返回值的松散镜像） */
 export interface VosPlatformState {
@@ -59,13 +59,18 @@ export const DEFAULT_WAIT_TIMEOUT_MS = 3000;
 /**
  * 平台语言值 -> 应用语言映射（纯函数）。
  *
- * - `zh-CN` / `zh` / 其它 `zh*` -> `zh-CN`
+ * - Traditional Chinese tags use `zh-TW`; other Chinese tags use `zh-CN`.
  * - `en-US` / 其它值 -> `en`
  * - 空值 / `undefined` -> `null`（调用方忽略，保持当前语言）
  */
 export function mapPlatformLocale(locale: string | null | undefined): AppLocale | null {
   if (!locale) return null;
-  return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  const tag = locale.trim().replaceAll('_', '-').toLowerCase()
+  if (!tag) return null
+  const [language] = tag.split('-')
+  if (language === 'zh') return /-(tw|hk|mo|hant)(-|$)/.test(tag) ? 'zh-TW' : 'zh-CN'
+  if (language === 'ja' || language === 'ko' || language === 'ru' || language === 'fr') return language
+  return 'en';
 }
 
 /**

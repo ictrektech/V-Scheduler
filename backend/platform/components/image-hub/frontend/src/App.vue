@@ -3,12 +3,18 @@ import { computed } from 'vue';
 import { ConfigProvider, theme as antdTheme } from 'ant-design-vue';
 import zhCN from 'ant-design-vue/es/locale/zh_CN';
 import enUS from 'ant-design-vue/es/locale/en_US';
+import zhTW from 'ant-design-vue/es/locale/zh_TW';
+import jaJP from 'ant-design-vue/es/locale/ja_JP';
+import koKR from 'ant-design-vue/es/locale/ko_KR';
+import ruRU from 'ant-design-vue/es/locale/ru_RU';
+import frFR from 'ant-design-vue/es/locale/fr_FR';
 import { useAppStore } from '@/stores/app';
 
 const appStore = useAppStore();
 
 /** antd 内建文案语言（分页 / 空状态 / 确认框默认按钮等） */
-const antdLocale = computed(() => (appStore.language === 'en' ? enUS : zhCN));
+const componentLocales = { 'zh-CN': zhCN, 'zh-TW': zhTW, en: enUS, ja: jaJP, ko: koKR, ru: ruRU, fr: frFR };
+const antdLocale = computed(() => componentLocales[appStore.language]);
 
 /**
  * antd 主题 token：与 `style.css` 设计令牌对齐。

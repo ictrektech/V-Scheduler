@@ -31,3 +31,12 @@ test('static application labels have English and Traditional Chinese entries',as
  }
  assert.deepEqual(missing,[]);
 });
+
+test('new languages translate beyond the language picker', async () => {
+ const {translateAdditional} = await import('../src/translations.js');
+ for (const [locale, save] of Object.entries({ja:'保存', ko:'저장', ru:'Сохранить', fr:'Enregistrer'})) {
+  assert.equal(translateAdditional('scheduler', '保存', locale), save);
+  assert.ok(translateAdditional('gateway', '图像任务失败', locale));
+  assert.ok(translateAdditional('modelhub', '路径与应用接入', locale));
+ }
+});

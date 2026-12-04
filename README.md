@@ -27,6 +27,12 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 推理部署页面会自动恢复 VOS 会话。恢复期间保留已加载内容并显示一条状态提示；恢复后刷新当前视图。真正的推理运行时错误仍在当前页面显示。推理接口及认证权限保持原有约定。
 
+## 界面语言 / Interface language
+
+V-Scheduler 右上角语言菜单支持简体中文、繁體中文、English、日本語、한국어、Русский 和 Français。默认「跟随 VOS」。选择固定语言后会保存，重新选择「跟随 VOS」即可同步系统语言。语言偏好只影响界面，包括权重管理、推理部署与镜像仓库，API 契约保持原样。API 文档的接口说明提供中英文。
+
+Use the language menu in the top right of V-Scheduler. The default **Follow VOS** tracks the system language. Choosing one of the seven languages saves a manual preference. Select **Follow VOS** again to resume syncing. Language settings apply to the interface, including Model Weights, Inference Deployments, and Image Registry. API contracts are the same in each language. The endpoint reference is available in Chinese and English.
+
 ## Model Hub 权重路径与应用接入 / Weight paths and application integration
 
 主节点和分节点采用同一个 Model Hub 目录结构。Model Hub 容器以 `/data` 为根目录，Scheduler 为应用后端挂载时以 `/modelhub-shared` 为根目录。部署端可自行选择宿主机目录或 Docker 卷。使用相对于根目录的路径接入。

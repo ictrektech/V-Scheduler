@@ -15,9 +15,9 @@ afterEach(() => {
 describe('mapPlatformLocale', () => {
   it('zh 前缀映射 zh-CN，其余映射 en', () => {
     expect(mapPlatformLocale('zh-CN')).toBe('zh-CN');
-    expect(mapPlatformLocale('zh-TW')).toBe('zh-CN');
+    expect(mapPlatformLocale('zh-TW')).toBe('zh-TW');
     expect(mapPlatformLocale('en-US')).toBe('en');
-    expect(mapPlatformLocale('ja-JP')).toBe('en');
+    expect(mapPlatformLocale('ja-JP')).toBe('ja');
   });
 
   it('空值忽略（返回 null）', () => {

@@ -1,0 +1,606 @@
+{
+  "common": {
+    "confirm": "확인",
+    "cancel": "취소",
+    "delete": "삭제",
+    "copy": "복사",
+    "copied": "복사됨",
+    "copyFailed": "복사 실패: 수동으로 선택하고 복사하시기 바랍니다.",
+    "refresh": "새로 고침",
+    "save": "저장",
+    "close": "닫기",
+    "none": "-",
+    "unknown": "알 수 없음",
+    "all": "모든",
+    "yes": "예",
+    "no": "아니요"
+  },
+  "app": {
+    "title": "이미지 Hub"
+  },
+  "nav": {
+    "images": "이미지 레지스트리",
+    "imageDetail": "사진 세부 사항"
+  },
+  "images": {
+    "title": "이미지 레지스트리",
+    "subtitle": "이미 로컬 오프라인 레지스트리로 업로드 된 이미지. upstream에서 이미지를 켜고, 업데이트를 동기화하고, 여기에서 태그를 관리하십시오; 자세한 내용을 열기 위해 저장소 이름을 클릭합니다.",
+    "actions": {
+      "pull": "Pull 이미지",
+      "import": "이미지 수입",
+      "gc": "Garbage 컬렉션",
+      "settings": "등록 설정",
+      "guide": "액세스 가이드",
+      "tasks": "작업",
+      "tasksWithCount": "작업을 수행 ({count})",
+      "refresh": "새로 고침"
+    },
+    "registry": {
+      "label": "등록 주소",
+      "hint": " (호스트 네트워크 HTTP, auth 없음; 도커 클라이언트 직접 연결)",
+      "placeholder": "NIC 주소 선택",
+      "copy": "복사",
+      "copySuccess": "등록 주소 복사",
+      "note": "팁: 장치에는 여러 NIC 주소가 있을 수 있습니다. 이미지 배포 대상 네트워크에서 접근 가능한 하나를 선택합니다."
+    },
+    "search": {
+      "placeholder": "검색 리포트리오 (예: docker.io/library)",
+      "count": "리포시토리 : {count}"
+    },
+    "columns": {
+      "repository": "리포시토리",
+      "tags": "태그",
+      "size": "크기",
+      "created": "창조된",
+      "action": "행동"
+    },
+    "row": {
+      "tagCount": "{count} 타그(s)",
+      "detail": "세부 사항",
+      "sync": "동기화",
+      "clone": "클론",
+      "rename": "이름 변경",
+      "deleteRepo": "모두 삭제"
+    },
+    "confirm": {
+      "deleteRepo": "저장소의 모든 태그 삭제 {repository}?"
+    },
+    "empty": "아직 이미지가 없습니다. upstream에서 끌기 위해 \"Pull Image\"를 클릭하거나 \"Access Guide\"를 따르면 이미지를 이 레지스트리로 밀어 넣습니다.",
+    "messages": {
+      "loadFailed": "사진을 업로드하지 못한 경우: {error}",
+      "deleteSuccess": "모든 레스토랑 태그 {repository} 삭제",
+      "deleteFailed": "삭제 실패 : {error}",
+      "cancelRequested": "작업이 끝나기를 기다리며, 작업이 끝나기를 기다립니다.",
+      "cancelFailed": "멈추지 못한 것 : {error}"
+    }
+  },
+  "detail": {
+    "titleFallback": "사진 세부 사항",
+    "subtitle": "지역 참조 {registry} / {count} 타그(s) / {size} 전체",
+    "actions": {
+      "back": "리스트로 돌아가기",
+      "guide": "액세스 가이드",
+      "tasks": "작업",
+      "tasksWithCount": "작업을 수행 ({count})",
+      "syncAll": "모든 동기화",
+      "cloneRepo": "클론 리포시토리",
+      "renameRepo": "리포시토리 이름",
+      "deleteRepo": "모두 삭제",
+      "refresh": "새로 고침"
+    },
+    "upstream": {
+      "label": "업그레이드 이미지",
+      "copy": "복사",
+      "copySuccess": "사진 이름 복사",
+      "hint1": "레지스트리의 저장소 이름은 전체 upstream 이미지 이름입니다; 다운로드 후, 그것은 복구 할 수 있습니다 ",
+      "hint2": "."
+    },
+    "columns": {
+      "tag": "Tag",
+      "digest": "흡연",
+      "size": "크기",
+      "platforms": "플랫폼",
+      "created": "창조된",
+      "action": "행동"
+    },
+    "row": {
+      "copyDeploymentAddress": "복사 삽입 이미지 주소",
+      "download": "다운로드 명령",
+      "sync": "동기화",
+      "clone": "클론",
+      "rename": "이름 변경",
+      "delete": "삭제"
+    },
+    "confirm": {
+      "deleteTag": "삭제 {repository}:{tag}?",
+      "deleteRepo": "저장소의 모든 태그 삭제 {repository}?"
+    },
+    "expand": {
+      "digest": "흡연",
+      "size": "크기",
+      "created": "창조된",
+      "mediaType": "미디어 유형",
+      "platforms": "플랫폼 마니페스트",
+      "singlePlatform": " (단 하나의 플랫폼)"
+    },
+    "platformCount": "{count} 플랫폼(s)",
+    "empty": "이 사진에는 태그가 없습니다.",
+    "messages": {
+      "loadFailed": "이미지 세부 사항을 충전하지 못했습니다 : {error}",
+      "deleteTagSuccess": "삭제 {repository}:{tag}",
+      "deleteRepoSuccess": "모든 레스토랑 태그 {repository} 삭제",
+      "deleteFailed": "삭제 실패 : {error}",
+      "cancelRequested": "작업이 끝나기를 기다리며, 작업이 끝나기를 기다립니다.",
+      "cancelFailed": "멈추지 못한 것 : {error}"
+    },
+    "download": {
+      "title": "다운로드 이미지 {repository}:{tag}",
+      "description": "단일 라인은 권장됩니다 (그것은 자동으로 소카트를 만들고 청소하고 추출 후 상단 이미지 이름을 복원합니다).당신은 또한 수동 단계를 실행할 수 있습니다 (마지막 단계는 소카트를 중지합니다).",
+      "oneLinerHint": "추천: 단일 라인 다운로드 (자동 소카트 설정 / 청소, upstream 이름을 복원)"
+    }
+  },
+  "pull": {
+    "title": "Pull 이미지",
+    "intro1": "전체 upstream 이미지 이름을 입력합니다. backend는 skopeo로 그것을 끌고 지역 레지스트리로 밀어 넣습니다. ",
+    "introStrong": "전체 upstream 이미지 이름을 유지하기",
+    "intro2": " ( 레지스트리에 있는 저장소 이름은 upstream 이름과 동일하며 태그는 변경되지 않습니다.)",
+    "imageLabel": "업그레이드 이미지",
+    "placeholder": "ubuntu:22.04 또는 ghcr.io/foo/bar:1.0",
+    "invalid": "[중고] [중고] [중고] [중고] [중고] [중고] [중고] [중고]{'@'}소화는 지원되지 않습니다)",
+    "normalized": "정상화된 upstream 참조",
+    "localRef": "· 끌기 후 현지 참조",
+    "sourcePreview": "현재 끌어온 출처",
+    "sourceKeep": "· 저장된 저장소 이름이 남아 있습니다. {repo} (거울 호스트 없음)",
+    "mirrorLabel": "거울",
+    "timeoutLabel": "타이밍",
+    "retryLabel": "퇴원",
+    "archLabel": "아키텍처",
+    "archAll": "모든 아키텍처",
+    "archHost": "호스트 아키텍처",
+    "archSpecific": "특정 (Multi Select)",
+    "archPlaceholder": "하나 이상의 플랫폼을 선택하십시오 (예 : linux/amd64, linux/arm64)",
+    "archRequired": "적어도 하나의 아키텍처를 선택하십시오.",
+    "archHint1": "\"모든\"은 멀티 아카이브 메시지 목록 (더 큰 디스크 사용); \"호스트\"는 장치 아키텍처와 일치하는 단일 이미지를 끌어 들이고; \"특정\"은 다수의 도커 플랫폼 이름을 허용합니다 (예를 들어. ",
+    "archHint2": "·; 선택한 플랫폼만 저장됩니다 (",
+    "archHint3": ") 소스 이미지에 의해 실제로 제공되는 플랫폼만 선택합니다.",
+    "insecure": "불안정한",
+    "insecureHint": " (기본적으로 활성화: 스키프 upstream TLS 검증, 자체 서명 / HTTP upstream 레지스트리에 적합)",
+    "start": "시작 Pull",
+    "messages": {
+      "invalidRef": "유효한 이미지 이름을 입력, 예를 들어 docker.m.daocloud.io/library/alpine:3.20",
+      "started": "Pull 시작. \"Tasks\"에서 진행을 추적합니다.",
+      "failed": "Pull 실패 : {error}"
+    }
+  },
+  "sync": {
+    "title": "동기화 이미지",
+    "intro1": "업데이트하기 위해 다시 업스트림에서 현지 이미지를 펄; ",
+    "introStrong": "지역 저장소 이름은 변경되지 않습니다.",
+    "intro2": ".",
+    "timeoutLabel": "타이밍",
+    "retryLabel": "퇴원",
+    "scope": "범위",
+    "allTags": "{repository} (모든 테이블에 대한 정보)",
+    "mirrorLabel": "거울",
+    "sourcePreview": "현재 끌어온 출처",
+    "start": "Sync 시작",
+    "messages": {
+      "started": "동기화 시작. \"Tasks\"에서 진행을 추적합니다.",
+      "failed": "Sync 실패 : {error}"
+    }
+  },
+  "import": {
+    "title": "사진 아카이브",
+    "intro1": "업로드 A ",
+    "introDocker": "도커 아카이브",
+    "intro2": " (Docker Save) 또는 ",
+    "introOci": "OCI 아카이브",
+    "intro3": " (스코페오 복사본) 및 로컬 레지스트리로 가져오십시오. 파일 확장은 수락됩니다 (tar / tar.gz / tar.xz / 다른); 형식은 콘텐츠에서 발견됩니다.",
+    "fileLabel": "Archive 파일",
+    "chooseFile": "파일 선택",
+    "fileMeta": "{name} ({size})",
+    "noFile": "선택된 파일이 없음",
+    "repoLabel": "목표 이미지",
+    "repoPlaceholder": "원래 이름을 유지하기 위해 텅 비어 두십시오, 예를 들어 docker.io/library/alpine",
+    "tagPlaceholder": "옵션 ( Optional )",
+    "targetInvalid": "무효 대상 이미지 이름",
+    "targetPreview": "수입될 것 이다 {ref} (아카이브는 기본 참조를 사용하여 전체로 가져옵니다.)",
+    "defaultLatest": "{repo} (마지막으로 가져오는 경우 태그가 제공되지 않은 경우)",
+    "keepOriginal1": "목표 이름이 텅 비어있을 때, 각 아카이브 입력은 그 이름을 사용하여 가져옵니다. ",
+    "keepOriginalStrong": "원래 이름",
+    "keepOriginal2": " (docker-archive via skopeo list-tags; OCI 아카이브는 index.json을 읽습니다.)",
+    "timeoutLabel": "타이밍",
+    "retryLabel": "퇴원",
+    "uploading": "아카이브 파일 업로드 ({percent}%)…",
+    "importing": "업로드 완료.수입 ...",
+    "start": "수입 시작",
+    "messages": {
+      "noFile": "먼저 이미지 파일을 선택합니다.",
+      "started": "업로드 완료. 수입; \"Tasks\"에서 진행을 추적합니다.",
+      "failed": "수입이 실패했습니다 : {error}"
+    }
+  },
+  "copy": {
+    "titles": {
+      "clone": "클론 이미지",
+      "rename": "이름 이미지"
+    },
+    "intro": {
+      "cloneTag": "현지 이미지 태그를 새 이름으로 복사하십시오; 출처가 유지됩니다.",
+      "cloneRepo": "현지 저장소를 새 이름으로 복사하십시오; 출처가 유지됩니다.",
+      "renameTag": "현지 이미지 태그를 새 이름으로 복사하고 출처 참조를 삭제하십시오; 이미지 내용과 소화는 변함없이 유지됩니다.",
+      "renameRepo": "현지 저장소를 새 이름으로 복사하고 출처 참조를 삭제하십시오; 이미지 내용과 소화는 변함없이 유지됩니다."
+    },
+    "source": "출처",
+    "allTags": " (모든 테이블에 대한 정보)",
+    "targetRepo": "목표 리포시토리",
+    "targetRepoPlaceholderTag": "출처에 대한 오류({repository})",
+    "targetRepoPlaceholderRepo": "지역 / 알파니아",
+    "targetTag": "목표 태그",
+    "targetTagPlaceholder": "출처에 대한 오류({tag})",
+    "allTagsHint": "저장소 전체 작동: 대상 저장소의 태그는 원래 이름을 유지합니다.",
+    "preview": "목표 예보",
+    "normalizeHint1": "목표 이름은 이미지 참조 규칙을 사용하여 정상화됩니다 : ",
+    "normalizeHint2": " 등록이 제공되지 않을 때 추가되며 단일 섹션 이름이 제공됩니다. ",
+    "normalizeHint3": ".",
+    "timeoutLabel": "타이밍",
+    "retryLabel": "퇴원",
+    "start": {
+      "clone": "클론 시작",
+      "rename": "르네상스 시작"
+    },
+    "messages": {
+      "started": "{verb} 시작합니다. \"Tasks\"에서 진행을 추적합니다.",
+      "failed": "{verb} 실패한 것 : {error}"
+    },
+    "errors": {
+      "targetRequired": "목표 저장소 이름을 입력합니다",
+      "targetHasTag": "목표 저장소에는 태그가 포함되어서는 안됩니다; \"목표 태그\" 필드를 사용하십시오.",
+      "targetInvalid": "무효 대상 저장소 이름 (낮은 사례 문자, 숫자 및 . _ - / 단지)",
+      "repoTagNotSupported": "리포시터 전반 모드는 대상 태그를 수락하지 않습니다 ( 태그는 이름을 유지)",
+      "sameRepo": "목표 및 출처 저장소는 동일합니다; 할 일이 없습니다.",
+      "tagInvalid": "무효 대상 태그 (문자, 문자 및 . _ - 단지, 길이 1-128)",
+      "sameTarget": "목표와 출처는 동일합니다; 할 일이 없습니다."
+    },
+    "verb": {
+      "clone": "클론",
+      "rename": "이름 변경"
+    }
+  },
+  "mirror": {
+    "none": "거울 없음",
+    "custom": "매뉴얼 입력...",
+    "customPlaceholder": "예를 들어 항구.내부: 5000",
+    "option": "{host} ({provider})",
+    "invalid": "유효한 거울 주소: 예상 호스트[:port] ( http:// 또는 경로 없음)",
+    "hint1": "거울은 기본적으로 사용되지 않습니다.거울을 선택하면 거울을 변경할 수 있습니다. ",
+    "hintStrong": "진짜 끌기 출처",
+    "hint2": "저장된 저장소 이름은 전체 upstream 이미지 이름으로 남아 있습니다.",
+    "providers": {
+      "daocloud": "다오클라우드 거울",
+      "panel1": "1 패널",
+      "ms1": "1마스 런",
+      "xuanyuan": "푸아니안 거울",
+      "dockerproxy": "도커프로시.net"
+    }
+  },
+  "timeout": {
+    "presets": {
+      "m30": "30 분",
+      "h1": "1시간",
+      "h2": "2 시간",
+      "h12": "12 시간",
+      "h24": "24시간",
+      "unlimited": "무제한"
+    },
+    "custom": "캐스팅...",
+    "hours": "{count} 시간(s)에 대하여",
+    "minutes": "{count} 1 분(s)",
+    "unitMinute": "분간",
+    "unitHour": "시간들",
+    "invalid": "취소 시간: 적어도 하나의 전체를 입력 {min} 분(s) (위 제한 없음)",
+    "unlimitedHint": "전송 시간제가 없음: 작업이 완료되거나 수동으로 중지 될 때까지 실행됩니다 (수동으로 중지되면 중지됩니다).",
+    "hint": "한 태그의 단일 전송을위한 시간을 제거하십시오 (기본 60 분).그것을 늘리거나 매우 큰 이미지 (예 : 20GB+)를위한 \"무제한\"을 선택합니다.다수 태그를 동기화 할 때 각 태그는 별도로 타이밍됩니다."
+  },
+  "retry": {
+    "count": "{count} 시간( S )",
+    "countDefault": "{count} 시간(s) (기본적으로 사용되는 시간)",
+    "hint": "실패한 전송 후 자동으로 철회, 최대 {attempts} 전체 시도 (Backoff) {backoffs}\"Stop\"를 클릭하여 언제든지 낙태를 할 수 있습니다; 낙태는 퇴근 중에도 즉시 효과가 있습니다."
+  },
+  "arch": {
+    "all": "모든 아키텍처",
+    "host": "호스트 아키텍처"
+  },
+  "gc": {
+    "title": "Garbage 컬렉션",
+    "unavailable": {
+      "title": "수수료 수집은 사용할 수 없습니다.",
+      "registry_binary_missing": "레지스트리 바이너리 사용할 수 없습니다: 내장된 이미지를 사용하거나 설정 --registry-bin",
+      "storage_dir_missing": "레지스트리 스토리지 디렉토리가 존재하지 않습니다: 레지스트리 스토리지 볼륨을 모으고 - 레지스트리 스토리지 디렉토리",
+      "fallback": "레지스트리 바이너리 또는 스토리지 디렉토리가 사용할 수 없습니다."
+    },
+    "busy": "쓰레기 수집 작업이 이미 진행 중입니다.",
+    "storage": "사용된 스토리지",
+    "storageDir": "스토리지 디렉토리",
+    "lastRun": "마지막 달리기",
+    "nextRun": "다음 자동 실행",
+    "intro": "Garbage 컬렉션은 더 이상 어떤 태그에 의해 언급되지 않은 이미지 레이어 (blobs) 및 표시되지 않은 마니즘을 제거하고, 레지스트리 저장소를 자유롭게합니다. 레지스트리는 컬렉션 중에 계속 제공됩니다; 낮은 활동 기간 동안 실행하여 외부 이미지 압력과 경쟁하지 않도록합니다.",
+    "auto": {
+      "title": "자동 수집",
+      "enable": "자동 컬렉션 가능",
+      "enableHint": "기본적으로 차단; 한 번 활성화되면 설정된 간격으로 실행됩니다 (즉시하지 않음)",
+      "interval": "간격",
+      "deleteUntagged": "Untagged 이미지 삭제",
+      "deleteUntaggedHint": "레이아웃되지 않은 표지판과 레이아웃은 레이아웃 / 레이아웃 제거에 의해 남아 있습니다.",
+      "current": "현재 : {interval}",
+      "save": "자동 설정 저장"
+    },
+    "manual": {
+      "title": "지금 달리기",
+      "deleteUntagged": "Untagged 이미지 삭제",
+      "dryRun": "건조한 달리기",
+      "dryRunHint": "삭제되는 것을 계산하십시오; 데이터가 실제로 삭제되지 않습니다.",
+      "run": "Run Garbage 컬렉션",
+      "runDry": "건조한 달리기 시작"
+    },
+    "intervals": {
+      "h1": "매 시간마다",
+      "h3": "3시간마다",
+      "h6": "6시간마다",
+      "h12": "12시간마다",
+      "h24": "매 24시간마다 (기본적으로)",
+      "d3": "3일마다",
+      "d7": "7일마다"
+    },
+    "interval": {
+      "days": "{count} 하루(s)",
+      "hours": "{count} 시간(s)에 대하여"
+    },
+    "nextRunText": {
+      "disabled": "자동 수집 장애",
+      "at": "기대되는 {time}",
+      "pending": "계산을 시작한 후에 가능하다."
+    },
+    "messages": {
+      "loadFailed": "가방 수집 상태를 충전하지 못했습니다 : {error}",
+      "invalidInterval": "이 간격은 1 ~ 720 시간 사이의 전체가 있어야합니다.",
+      "savedEnabled": "자동 수집 가능",
+      "savedDisabled": "자동 수집 설정 저장 (제거)",
+      "saveFailed": "구원 실패 : {error}",
+      "startedDry": "건조한 실행이 시작되었습니다 (데이터가 삭제되지 않습니다)",
+      "started": "가스 컬렉션 시작",
+      "triggerFailed": "출발하지 못한 경우 : {error}"
+    },
+    "result": {
+      "dryHeadline": "건조한 실행 (아무것도 삭제되지 않음)",
+      "doneHeadline": "컬렉션 완성",
+      "textDry": "삭제할 것이다 {blobs} 블루스 / {manifests} 시위대",
+      "text": "삭제 {blobs} 블루스 / {manifests} 시위대",
+      "marked": "{count} 블록은 여전히 언급",
+      "freed": "자유 {size}"
+    }
+  },
+  "settings": {
+    "title": "등록 설정",
+    "tabs": {
+      "registry": "Upstream 인증서",
+      "proxy": "프로키"
+    },
+    "auth": {
+      "intro1": "Upstream 레지스트리에 대한 사용자 이름 / 비밀번호를 설정합니다. pull 또는 sync가 그 호스트를 공격할 때, image-hub 첫 번째로 시도합니다. ",
+      "introCode": "스코틀랜드 로그인",
+      "intro2": " (로그인 실패는 트랙을 낙태하지 않습니다.) 암호는 장치에 로컬로 저장되며 결코 표시되지 않습니다.",
+      "host": "등록기록",
+      "username": "사용자 이름",
+      "password": "비밀번호",
+      "save": "저장"
+    },
+    "columns": {
+      "username": "사용자 이름",
+      "password": "비밀번호",
+      "action": "행동"
+    },
+    "status": {
+      "set": "세트",
+      "unset": "설정하지 않는"
+    },
+    "deleteConfirm": "인증서를 삭제하기 위해 {host}?",
+    "empty": "업그레이드 레지스트리 인증서가 구성되지 않습니다 (기본적으로 익명 인출)",
+    "proxy": {
+      "intro1": "활성화되면, 다음 프로시 환경 변수는 끌기/싱크 중에 스코페오 프로세스에 주입됩니다; 로컬 레지스트리 및 롤버크 주소가 추가됩니다. ",
+      "introCode": "프로세스 / Proxy",
+      "intro2": " 자동으로 하는",
+      "enable": "Proxy를 활성화",
+      "save": "Proxy 설정을 저장합니다."
+    },
+    "messages": {
+      "loadFailed": "충전 설정에 실패 : {error}",
+      "missingFields": "등록 주소 및 사용자 이름을 입력",
+      "saved": "저장된 (passwords는 결코 표시되지 않습니다)",
+      "saveFailed": "구원 실패 : {error}",
+      "deleted": "인증서에 대한 {host} 삭제",
+      "deleteFailed": "삭제 실패 : {error}",
+      "proxySaved": "Proxy 설정 저장"
+    }
+  },
+  "guide": {
+    "title": "액세스 가이드",
+    "intro": "이 레지스트리를 통해 제 3 자의 이미지를 리플레이하십시오 : 눌러서 전체 upstream 이미지 이름을 유지하십시오; 끌 때 소카트 + 127.0.0.1를 사용하여 HTTPS를 피하고 리플레이를 사용하여 upstream 이름을 복원하십시오.",
+    "address": "등록 주소",
+    "addressHint": " (호스트 네트워크 HTTP, auth 없음)",
+    "chooseAddress": "NIC 주소 선택",
+    "copy": "복사",
+    "upstream": "업그레이드 이미지",
+    "upstreamPlaceholder": "docker.io/foo/bar : 태그",
+    "invalid": "예상 저장소:tag, 예를 들어 docker.io/foo/bar:tag (또는 알프스:3)",
+    "normalized": "표준화된 이미지 이름: {ref}· 이 레지스트리로 눌러서 참조를 전달하십시오 : {local} (기록에 저장된 저장소 이름은 전체 upstream 이름입니다. {repository})",
+    "upload": {
+      "title": "Push Image (사진 출처 기계에서 실행)",
+      "oneTitle": "단일 라인 압축 (스크립트는 소카트, 태그, 압축 및 소카트를 자동으로 정리)"
+    },
+    "download": {
+      "title": "2.Pull Image (목표 기계에서 실행; 이름은 끌고 후에 upstream과 일치)",
+      "oneTitle": "단일 라인 끌기 (스크립트는 소카트를 설정하고, 끌고, 상단 이름을 복원하고, 소카트를 자동으로 청소합니다)"
+    },
+    "mode": {
+      "one": "단일 라인 ( 권장)",
+      "manual": "매뉴얼"
+    },
+    "noCommand": "유효한 upstream 이미지 이름을 입력하고 등록 주소를 선택합니다.",
+    "downloadAlt": "또는 다운로드 하 고 실행 하 고:",
+    "prereq": "목표 기계는 도커와 소카트가 필요합니다; 스크립트는 하드 코드 주소를 제공하지 않습니다; --ih-addr를 통해 하나를 통과합니다.",
+    "copyAll": "모두 복사",
+    "manualHint": "단계를 수동으로 실행하십시오 (마지막 단계는 배경 소카트 프로세스를 중지합니다)",
+    "principles": {
+      "title": "어떻게 작동 & 노트",
+      "colon": ": ",
+      "name": {
+        "name": "이름 보존",
+        "socat": "소카트 및 HTTPS 무료 액세스",
+        "script": "스크립트를 얻는 것",
+        "delete": "Deletion & Garbage 컬렉션",
+        "security": "보안 국경"
+      },
+      "nameItem": "눌러서, 현지 이미지 이름은 레지스트리에 저장된 저장소 이름입니다. {upstream} 지역 이름의 한 부분으로서 (<registry-ip>:{port}/{upstream}:tag); 레지스트리에 있는 저장소 이름은 자연스럽게 upstream 이름과 동일하며 태그는 변하지 않습니다.",
+      "socatItem": "도커는 127.0.0.1을 다루고 있습니다.<port> 기본적으로 HTTP로 다른 호스트 이름에 대한 HTTPS가 필요합니다. 하나의 라인 스크립트 (image-hub.sh)는 소카트 맵링을위한 무료 로컬 포트를 픽업하고 출구 (신호 중단을 포함하여)에서 그것을 청소합니다. 포트 갈등에 대한 보증. 수동으로 단계를 실행하는 경우 항상 배경 소카트를 멈추기 위해 마지막 단계를 실행합니다. 대상 기계가이 장치 인 경우 소카트없이 직접 등록 주소를 사용합니다.",
+      "scriptItem": "{command} 또는 직접 튜브; 스크립트는 bash / docker / socat에만 의존하고 하드 코드 주소를 제공하지 않습니다. (콘솔은 자체 서명 인증서로 Traefik에 의해 HTTPS를 통해 제공되므로 curl -k를 사용하여 인증서 확인을 놓치십시오.)",
+      "deleteItem": "레지스트리는 명백한 소화로만 삭제를 지원합니다; 삭제된 이미지 층 (blobs)은 레지스트리 쓰레기 수집 (GC) 후에만 해방됩니다.",
+      "securityItem": "레지스트리는 HTTP 및 비 정체화되어 있으며 신뢰할 수 있는 내부 네트워크에만 적합합니다."
+    }
+  },
+  "tasks": {
+    "title": "작업",
+    "refresh": "새로 고침",
+    "empty": "아직 작업이 없습니다. 이미지에 \"Pull Image\", \"Garbage Collection\" 또는 \"Sync\"를 클릭한 다음 여기에서 진행을 추적합니다.",
+    "status": {
+      "pending": "펜션",
+      "running": "실행 중",
+      "succeeded": "성공한",
+      "failed": "실패",
+      "cancelled": "취소"
+    },
+    "phase": {
+      "queued": "대기 중",
+      "queuedMany": "맹세하는 것({count} 타그(s )",
+      "login": "업그레이드 로그인",
+      "loginRunning": "Upstream Register에 로그인",
+      "preparing": "마니페스트 마니페스트",
+      "preparingRunning": "이미지를 나타내는 표지판",
+      "copying": "복사 레이어",
+      "copyingSub": "사진 복사 - sub-image {current}/{total}",
+      "copyingSubLayers": "사진 복사 - sub-image {current}/{total} ({layers} 복사본 복사본)",
+      "copyingLayers": "녹음기 녹음기 녹음기 ({count} 복사하기 )",
+      "writing": "마니페스트 작성",
+      "writingRunning": "Manifesto를 작성하는 방법",
+      "storing": "서명 작성",
+      "gc": "스캔 & 수집",
+      "gcStart": "스캔 및 참조되지 않은 이미지 레이어를 수집 ...",
+      "gcDryStart": "쓰레기 수집 건조한 실행을 실행 (데이터는 삭제되지 않습니다)...",
+      "gcProgress": "녹색 녹색 녹색 녹색 ({blobs} 블루스 / {manifests} 삭제된 표지판)",
+      "done": "완료",
+      "doneRunning": "작업 완료",
+      "failed": "실패",
+      "failedRunning": "임무 실패",
+      "cancelled": "취소",
+      "cancelledRunning": "임무 취소",
+      "running": "실행 중",
+      "stopping": "멈추기..."
+    },
+    "attempt": {
+      "running": "시도 {attempt}/{max}",
+      "retry": "시도 {attempt}/{max} 실패; 퇴직 {seconds}S의",
+      "retrySoon": "시도 {attempt}/{max} 실패; 곧 퇴직"
+    },
+    "kind": {
+      "pull": "펄스",
+      "sync": "동기화",
+      "clone": "클론",
+      "rename": "이름 변경",
+      "import": "수입",
+      "gc": "Garbage 컬렉션",
+      "task": "임무"
+    },
+    "titles": {
+      "pull": "펄스 {ref}",
+      "syncOne": "동기화 {ref}",
+      "syncMany": "동기화 {ref} ({count} 타그(s )",
+      "clone": "클론 {source} → {dest}",
+      "rename": "르네마 {source} → {dest}",
+      "importOne": "수입 {file} → {dest}",
+      "importMany": "수입 {file} ({count} 이름(s )",
+      "gc": "Garbage 컬렉션",
+      "gcDry": "Garbage 컬렉션 ( 건조한 실행)"
+    },
+    "counts": {
+      "items": "태그 {done}/{total}",
+      "sub": "하위 이미지 {current}/{total}",
+      "layers": "{count} 복사된 레이어"
+    },
+    "action": {
+      "stop": "중지",
+      "stopping": "멈추기...",
+      "clean": "깨끗하게"
+    },
+    "confirm": {
+      "stop": "이 작업을 중지하십시오.전송된 데이터는 다시 롤링되지 않지만 새로운 태그가 생성되지 않습니다.",
+      "stopOk": "중지",
+      "clean": "이 작업 기록을 제거합니까?",
+      "cleanOk": "제거"
+    },
+    "messages": {
+      "cleaned": "작업 기록 삭제"
+    },
+    "meta": {
+      "mirror": "거울 : {mirror}",
+      "arch": "아키텍처 : {arch}",
+      "timeout": "타이밍 : {timeout}",
+      "retry": "퇴원 : {retry}",
+      "created": "창조된 것 : {time}",
+      "finished": "마무리 : {time}",
+      "storageDir": "스토리지 디렉토리 : {dir}"
+    },
+    "refs": {
+      "source": "출처",
+      "dest": "목적지"
+    },
+    "logs": {
+      "header": "자세한 내용은 ({count} 문제를 해결하기위한 라인(Lines for Troubleshooting)"
+    },
+    "hint": {
+      "timeout": "전송 시간제 : 시간제 시간을 늘리십시오 (또는 \"불제한\") 및/또는 작업을 다시 시작할 때 회수 계산을 올리십시오.",
+      "transferFailed": "전송이 실패했습니다: 타임 / 리트리 계산을 증가시키거나 upstream 주소와 네트워크 연결성을 확인하십시오 (당신은 또한 거울을 교체 할 수 있습니다)",
+      "retries": "몇 가지 시도 후에도 여전히 실패 : upstream 주소와 네트워크 연결성을 확인하거나 다른 거울과 리트리로 전환"
+    }
+  },
+  "commands": {
+    "pull": {
+      "socat": "원격 지도 {ip}:{port} 현지 항구 {port} (docker 127.0.0.1은 기본적으로 HTTP로 처리되며 HTTPS 구성이 필요하지 않습니다.)",
+      "pull": "릴레이 레지스트리에서 이미지를 삽입",
+      "tag": "Prefix를 제거하고 upstream 이미지 이름을 복원합니다.",
+      "rmi": "릴레이 레지스트리 이미지 삭제",
+      "stop": "배경 소카트 포트 맵링을 중지하십시오 (지방 포트를 유지하지 마십시오)"
+    },
+    "push": {
+      "socat": "원격 지도 {ip}:{port} 현지 항구 {port}",
+      "tag": "리플레이 레지스트리에 대한 업스트림 이미지를 표시하십시오 (전체 업스트림 이름을 유지하십시오, 예를 들어 docker.io/foo/bar)",
+      "push": "이미지를 리레이 레지스트리로 밀어 넣으십시오.",
+      "stop": "배경 소카트 포트 맵링을 중지하십시오 (지방 포트를 유지하지 마십시오)"
+    }
+  },
+  "errors": {
+    "20801": "무효 매개 변수: 이미지 이름, 태그 및 요청 필드를 확인합니다.",
+    "20802": "현지 레지스트리 서비스에 접근할 수 없습니다.",
+    "20803": "목표 이미지, 저장소 또는 태그는 존재하지 않습니다.",
+    "20804": "이미지 삭제가 실패했습니다 (등록은 삭제가 활성화되지 않을 수 있습니다)",
+    "20805": "플랫폼 API 통화 실패; 나중에 다시 시도해 주시기 바랍니다",
+    "20806": "현지 파일 읽기 / 쓰기 실패; 데이터 디렉토리를 확인",
+    "20807": "이미지 전송 실패 : upstream 주소, 네트워크 연결성 또는 거울을 확인합니다.",
+    "20808": "작업은 존재하지 않거나 청소되었습니다.",
+    "20809": "무효 이미지 참조: 이미지 이름, 태그 또는 아키텍처 형식을 확인",
+    "20810": "임무는 취소되었습니다.",
+    "20811": "레지스트리 쓰레기 수집 실패; 작업 기록 보기",
+    "20812": "수수료 수수료 수수료는 사용할 수 없습니다.",
+    "unknown": "수술이 실패했는데 나중에 다시 시도해 주시기 바랍니다.",
+    "unknownWithCode": "오류 코드 실패(Error Code) {code}* 나중에 다시 시도해 주시기 바랍니다."
+  }
+}

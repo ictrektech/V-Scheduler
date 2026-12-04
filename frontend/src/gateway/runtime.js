@@ -2008,7 +2008,7 @@ const app = {
     const previousHTML=container.innerHTML;
     clearTimeout(this.apiDocRetry);
     const request = this.apiDocRequest = (this.apiDocRequest || 0) + 1;
-    const lang = VRouterI18n.locale === "en" ? "en" : "zh-CN";
+    const lang = VRouterI18n.locale.startsWith("zh") ? "zh-CN" : "en";
 
     // Clear the previous-language payload immediately while the new one loads.
     VRouterI18n.bind($("apidocIdentity"), "innerHTML", () => "");
@@ -2089,7 +2089,7 @@ const app = {
 
   async downloadOpenAPI() {
     try {
-      const lang = VRouterI18n.locale === "en" ? "en" : "zh-CN";
+      const lang = VRouterI18n.locale.startsWith("zh") ? "zh-CN" : "en";
       const doc = await this.api("GET", `/api/v1/openapi.json?lang=${lang}`);
       const url = URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));
       const a=document.createElement("a"); a.href=url; a.download="v-scheduler-openapi.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);

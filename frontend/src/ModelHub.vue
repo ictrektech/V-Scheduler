@@ -2,16 +2,18 @@
 import {userErrorMessage,isSessionError} from './diagnostics.js'
 import {ref,computed,nextTick,onMounted,onUnmounted,watch} from 'vue'
 import {messages} from './modelhub/messages'
+import {translateAdditional} from './translations.js'
+import type {Locale} from './locale'
 import {request as api,encode,fileSize,schedulerRequest} from './modelhub/client'
 import ModelHubGuide from './modelhub/Guide.vue'
 import WeightLayout from './modelhub/WeightLayout.vue'
 import ModelLifecycle from './ModelLifecycle.vue'
 import OllamaPreload from './modelhub/OllamaPreload.vue'
 import {gatewayRequest} from './gateway-client'
-const props=defineProps<{locale:string,t:(text:string)=>string,docsOnly?:boolean,targetService?:string}>()
+const props=defineProps<{locale:Locale,t:(text:string)=>string,docsOnly?:boolean,targetService?:string}>()
 const emit=defineEmits<{serviceFocused:[], weightDocs:[]}>()
 const stateLabels:Record<string,string>={all:'全部',ready:'就绪',pulling:'下载中',failed:'失败',deleting:'删除中',PENDING:'等待中',DOWNLOADING:'下载中',VERIFYING:'校验中',READY:'就绪',FAILED:'失败'}
-function t(text:string){text=stateLabels[text]||text;return props.locale==='zh-CN'?text:messages[text]?.[props.locale==='en'?1:0]||props.t(text)}
+function t(text:string){text=stateLabels[text]||text;return props.locale==='zh-CN'?text:translateAdditional('modelhub', text, props.locale) || messages[text]?.[props.locale==='zh-TW'?0:1] || props.t(text)}
 const tab=ref(props.docsOnly?'guide':props.targetService?'runtime':'models'),busy=ref(false),error=ref(''),notice=ref('')
 const models=ref<any[]>([]),tasks=ref<any[]>([]),runtimes=ref<any[]>([]),services=ref<any[]>([]),aliases=ref<any[]>([]),bindings=ref<any[]>([])
 const budgets=ref<any[]>([]),budgetDraft=ref<any>(null),budgetConfirm=ref(false)

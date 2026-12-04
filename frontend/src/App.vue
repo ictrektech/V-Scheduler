@@ -25,16 +25,16 @@ import RemoteOllamaNodes from './RemoteOllamaNodes.vue'
 import BackendDeploymentExamples from './BackendDeploymentExamples.vue'
 import {nodeIdentity} from './node-identity'
 import SchedulingActivity from './SchedulingActivity.vue'
-import {createLocaleController,type Locale,type Preference} from './locale'
+import {createLocaleController,localeOptions,type Locale,type Preference} from './locale'
 import {messages} from './messages'
+import {translateAdditional} from './translations.js'
 import TaskDetails from './TaskDetails.vue'
 import {matchesTask,waitLabel,compareWaitingTasks,type Task} from './task-experience'
 type Node={primary?:boolean,source_hardware?:{gpu_model?:string,gpus?:any[]},modelinfer_source?:{fresh:boolean,node:{busy?:boolean,hostname?:string,address?:string,profile?:string}},display_name?:string,management_enabled?:boolean,health_state?:string,vos_applications?:{fresh:boolean,data:{app_id:string,installed_app_id:string,state:string}[]},executors?:{id:string}[],managed?:boolean,vos_node?:{display_name?:string,role?:string},vos_metrics?:{fresh:boolean,observed_at:string,data:{device_name?:string,hostname?:string,cpu_used_percent?:number,memory_used_mib?:number,memory_total_mib?:number}},id:string,capacities:{cpu_millicores:number,memory_mib:number,gpu_slots:number},draining:boolean,heartbeat:string|null,report:{observed_at?:string,executor_health?:Record<string,{healthy:boolean,observed_at:string}>,arch?:string,memory_available_mib?:number,memory_total_mib?:number,cpu_used_percent?:number,gpus?:{utilization_percent?:number,total_mib:number,free_mib:number}[]}}
 type Reservation={attempt_id:string,task_id:string,node_id:string,state:string,resources:{gpu_slots:number,memory_mib:number}}
 const locale=ref<Locale>('en'),preference=ref<Preference>('auto')
-const language=createLocaleController({window,document,navigator,storage:localStorage},value=>{locale.value=value})
-preference.value=language.preference
-const t=(source:string)=>locale.value==='zh-CN'?source:messages[source]?.[locale.value==='en'?0:1]||source
+const language=createLocaleController({window,document,navigator,storage:localStorage},(value, currentPreference)=>{locale.value=value;preference.value=currentPreference})
+const t=(source:string)=>locale.value==='zh-CN'?source:translateAdditional('scheduler', source, locale.value) || messages[source]?.[locale.value==='zh-TW'?1:0] || source
 const demo=ref(false)
 const appVersion=ref('')
 const errorRequestId=ref('')
@@ -261,7 +261,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
  <div class="shell" :class="{'vos-page':vosPage}">
   <aside v-if="!vosPage"><div class="brand"><img :src="logoUrl" alt=""><div>V-Scheduler<small>{{t('模型路由与资源调度')}}</small></div></div><nav :aria-label="t('主导航')"><button v-for="item in [{id:'overview',label:'模型与调用'},{id:'models',label:'模型与上游'},...(connected&&!demo?[nodeViewerOnly?{id:'images',label:'推理镜像'}:{id:'inference',label:'推理部署'}]:[]),{id:'playground',label:'试聊'},{id:'model-hub',label:'权重管理'},...(connected&&!nodeViewerOnly&&!demo?[{id:'image-hub',label:'镜像仓库'}]:[]),{id:'resources',label:'资源与任务'}]" :key="item.id" :class="{current:page===item.id||(item.id==='models'&&page==='upstreams')||(item.id==='inference'&&page==='images')}" @click="page=item.id"><Icon :name="item.id==='resources'?'queue':'server'"/>{{t(item.label)}}</button><details class="advanced-nav" :open="['auto','nodes','logs'].includes(page)"><summary>{{t('高级管理')}}</summary><button :class="{current:page==='auto'}" @click="page='auto'"><Icon name="server"/>{{t('Auto 自动选型')}}</button><button :class="{current:page==='nodes'}" @click="page='nodes'"><Icon name="server"/>{{t('节点管理')}}</button><button :class="{current:page==='logs'}" @click="page='logs'"><Icon name="book"/>{{t('诊断日志')}}</button></details><button :class="{current:page==='api'}" @click="page='api'"><Icon name="book"/>{{t('API 文档')}}</button></nav><div class="aside-note"><span class="connection-dot" :class="{on:connected}"></span>{{t(error==='FORBIDDEN'?'调度管理需管理员身份':demo?'演示模式':connected?'已连接':'调度未连接')}}<small>{{t('按能力分配')}}<br>{{t('确认停止后释放')}}</small><small v-if="appVersion">v{{appVersion}}</small></div></aside>
   <main>
-   <header><div><h1>{{t(pageTitle)}}</h1><p v-if="page!=='inference'&&page!=='images'&&page!=='image-hub'">{{t(page==='api'?'接口标准、认证方式与可复制的请求示例。':page==='nodes'?'登记、审批与管理执行节点和服务权限。':page==='resources'?'查看执行资源、预约与排队任务。':'统一管理模型、上游和调用；本地计算经过资源准入。')}}</p></div><div class="header-actions"><label class="locale-control"><Icon name="globe"/><select v-model="preference" :aria-label="t('界面语言')" @change="language.setPreference(preference)"><option value="auto">{{t('跟随 VOS')}}</option><option value="zh-CN">简体中文</option><option value="en">English</option><option value="zh-TW">繁體中文</option></select></label><ApiKeysDialog :t="t"/><AboutDialog :t="t"/></div></header>
+   <header><div><h1>{{t(pageTitle)}}</h1><p v-if="page!=='inference'&&page!=='images'&&page!=='image-hub'">{{t(page==='api'?'接口标准、认证方式与可复制的请求示例。':page==='nodes'?'登记、审批与管理执行节点和服务权限。':page==='resources'?'查看执行资源、预约与排队任务。':'统一管理模型、上游和调用；本地计算经过资源准入。')}}</p></div><div class="header-actions"><label class="locale-control"><Icon name="globe"/><select v-model="preference" :aria-label="t('界面语言')" @change="language.setPreference(preference)"><option value="auto">{{t('跟随 VOS')}}</option><option v-for="(label, value) in localeOptions" :key="value" :value="value">{{label}}</option></select></label><ApiKeysDialog :t="t"/><AboutDialog :t="t"/></div></header>
    <div v-if="vosPage&&page!==vosPage" class="vos-return"><button class="quiet" @click="page=vosPage">{{t('返回入口页面')}}</button></div>
    <div v-if="(sessionStale||runtimeStale)&&!(['inference','image-hub'].includes(page)&&connected&&!nodeViewerOnly)" class="panel session-notice" role="status">
     <span>{{t(runtimeStale?'正在等待调度服务恢复，页面会自动重新连接。':'正在恢复 VOS 会话，已加载的数据仍可查看。')}}</span>

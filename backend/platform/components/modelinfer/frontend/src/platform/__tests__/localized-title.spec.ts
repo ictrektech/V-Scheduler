@@ -35,18 +35,20 @@ describe('resolveMessagePath / translateIn', () => {
 
 describe('localizedTitle', () => {
   it('遍历支持语言产出 map + 实体名后缀', () => {
-    expect(localizedTitle('routes.nodeDetail', 'n1')).toEqual({
+    expect(localizedTitle('routes.nodeDetail', 'n1')).toMatchObject({
       'zh-CN': '节点详情 · n1',
+      'zh-TW': '節點詳情 · n1',
       en: 'Node Details · n1',
     });
-    expect(localizedTitle('routes.runDetail', 'r1')).toEqual({
+    expect(localizedTitle('routes.runDetail', 'r1')).toMatchObject({
       'zh-CN': '运行配置详情 · r1',
       en: 'Run Config Detail · r1',
     });
   });
 
   it('无后缀', () => {
-    expect(localizedTitle('routes.nodes')).toEqual({
+    expect(Object.keys(localizedTitle('routes.nodes')).sort()).toEqual(['en', 'fr', 'ja', 'ko', 'ru', 'zh-CN', 'zh-TW']);
+    expect(localizedTitle('routes.nodes')).toMatchObject({
       'zh-CN': '节点管理',
       en: 'Nodes',
     });

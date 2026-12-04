@@ -2,7 +2,7 @@ router-type: structured
 routers:
   - id: v-scheduler
     kind: page
-    title: {zh-CN: 模型与调用, en: Models & Usage, zh-TW: 模型與呼叫}
+    title: {zh-CN: 模型与调用, en: Models & Usage, zh-TW: 模型與呼叫, ja: モデルと利用状況, ko: 모델 및 사용량, ru: Модели и использование, fr: Modèles et utilisation}
     icon: lucide:workflow
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=overview
     order: 215
@@ -11,7 +11,7 @@ routers:
     embed: true
   - id: models
     kind: page
-    title: {zh-CN: 模型与上游, en: Models & Providers, zh-TW: 模型與上游}
+    title: {zh-CN: 模型与上游, en: Models & Providers, zh-TW: 模型與上游, ja: モデルとプロバイダー, ko: 모델 및 공급자, ru: Модели и поставщики, fr: Modèles et fournisseurs}
     icon: lucide:layers
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=models
     order: 216
@@ -19,7 +19,7 @@ routers:
     embed: true
   - id: inference
     kind: page
-    title: {zh-CN: 推理部署, en: Inference Deployments, zh-TW: 推論部署}
+    title: {zh-CN: 推理部署, en: Inference Deployments, zh-TW: 推論部署, ja: 推論デプロイ, ko: 추론 배포, ru: Развёртывания инференса, fr: Déploiements d’inférence}
     icon: lucide:server
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=inference
     order: 217
@@ -27,7 +27,7 @@ routers:
     embed: true
   - id: playground
     kind: page
-    title: {zh-CN: 试聊, en: Playground, zh-TW: 試聊}
+    title: {zh-CN: 试聊, en: Playground, zh-TW: 試聊, ja: チャット試用, ko: 채팅 테스트, ru: Тестовый чат, fr: Essai de chat}
     icon: lucide:message-square
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=playground
     order: 218
@@ -35,7 +35,7 @@ routers:
     embed: true
   - id: model-hub
     kind: page
-    title: {zh-CN: 权重管理, en: Model Weights, zh-TW: 權重管理}
+    title: {zh-CN: 权重管理, en: Model Weights, zh-TW: 權重管理, ja: モデルの重み, ko: 모델 가중치, ru: Веса моделей, fr: Poids des modèles}
     icon: lucide:hard-drive
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=model-hub
     order: 219
@@ -43,7 +43,7 @@ routers:
     embed: true
   - id: image-hub
     kind: page
-    title: {zh-CN: 镜像仓库, en: Image Registry, zh-TW: 映像倉庫}
+    title: {zh-CN: 镜像仓库, en: Image Registry, zh-TW: 映像倉庫, ja: イメージレジストリ, ko: 이미지 레지스트리, ru: Реестр образов, fr: Registre d’images}
     icon: lucide:container
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=image-hub
     order: 220
@@ -51,7 +51,7 @@ routers:
     embed: true
   - id: resources
     kind: page
-    title: {zh-CN: 资源与任务, en: Resources & Tasks, zh-TW: 資源與任務}
+    title: {zh-CN: 资源与任务, en: Resources & Tasks, zh-TW: 資源與任務, ja: リソースとタスク, ko: 리소스 및 작업, ru: Ресурсы и задачи, fr: Ressources et tâches}
     icon: lucide:list
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=resources
     order: 221
@@ -59,7 +59,7 @@ routers:
     embed: true
   - id: auto
     kind: page
-    title: {zh-CN: Auto 自动选型, en: Auto Routing, zh-TW: Auto 自動選型}
+    title: {zh-CN: Auto 自动选型, en: Auto Routing, zh-TW: Auto 自動選型, ja: 自動ルーティング, ko: 자동 라우팅, ru: Автоматическая маршрутизация, fr: Routage automatique}
     icon: lucide:route
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=auto
     order: 222
@@ -67,7 +67,7 @@ routers:
     embed: true
   - id: nodes
     kind: page
-    title: {zh-CN: 节点管理, en: Node Management, zh-TW: 節點管理}
+    title: {zh-CN: 节点管理, en: Node Management, zh-TW: 節點管理, ja: ノード管理, ko: 노드 관리, ru: Управление узлами, fr: Gestion des nœuds}
     icon: lucide:network
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=nodes
     order: 223
@@ -75,7 +75,7 @@ routers:
     embed: true
   - id: logs
     kind: page
-    title: {zh-CN: 诊断日志, en: Diagnostics, zh-TW: 診斷日誌}
+    title: {zh-CN: 诊断日志, en: Diagnostics, zh-TW: 診斷日誌, ja: 診断ログ, ko: 진단 로그, ru: Журнал диагностики, fr: Journaux de diagnostic}
     icon: lucide:file-text
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=logs
     order: 225
@@ -83,7 +83,7 @@ routers:
     embed: true
   - id: api
     kind: page
-    title: {zh-CN: API 文档, en: API Documentation, zh-TW: API 文件}
+    title: {zh-CN: API 文档, en: API Documentation, zh-TW: API 文件, ja: API ドキュメント, ko: API 문서, ru: Документация API, fr: Documentation API}
     icon: lucide:book-open
     iframe-src: /app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=api
     order: 226

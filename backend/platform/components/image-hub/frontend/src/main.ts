@@ -6,7 +6,7 @@ import { applyRouteTitle, router } from './router';
 import i18n from './i18n';
 import 'ant-design-vue/dist/reset.css';
 import './style.css';
-import { initPlatformSync } from './platform/vos-platform';
+import { initPlatformSync, mapPlatformLocale } from './platform/vos-platform';
 import { useAppStore } from './stores/app';
 import { getSchedulerRuntime } from '@scheduler-auth';
 
@@ -25,7 +25,7 @@ void router.isReady().then(() => applyRouteTitle());
 // - 独立访问（无 window.vos_platform）时保持本地设置（localStorage / 浅色）。
 const scheduler = getSchedulerRuntime();
 if (scheduler) {
-  const applyLocale = () => useAppStore().changeLanguage(scheduler.locale() === 'en' ? 'en' : 'zh-CN');
+  const applyLocale = () => useAppStore().changeLanguage(mapPlatformLocale(scheduler.locale()) ?? 'en');
   applyLocale();
   window.addEventListener('scheduler:locale', applyLocale);
 }

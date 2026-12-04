@@ -4,44 +4,53 @@ import 'dayjs/locale/zh-cn';
 import zhCN from './locales/zh-CN';
 import en from './locales/en';
 
-/** 应用支持的语言（与 locales 目录一致） */
-export type AppLocale = 'en' | 'zh-CN';
+
+import type { AppLocale } from '../platform/vos-platform';
+import zhTW from './locales/zh-TW.json';
+import 'dayjs/locale/zh-tw';
+import ja from './locales/ja.json';
+import 'dayjs/locale/ja';
+import ko from './locales/ko.json';
+import 'dayjs/locale/ko';
+import ru from './locales/ru.json';
+import 'dayjs/locale/ru';
+import fr from './locales/fr.json';
+import 'dayjs/locale/fr';
+
+export type { AppLocale } from '../platform/vos-platform';
 
 /** 全部支持语言（供 app store / 测试引用） */
-export const SUPPORTED_LOCALES: AppLocale[] = ['zh-CN', 'en'];
+export const SUPPORTED_LOCALES: AppLocale[] = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr'];
 
 /** 语言持久化 key */
 export const LOCALE_STORAGE_KEY = 'modelinfer-lang';
 
-/** `<html lang>` 取值 */
-const HTML_LANG: Record<AppLocale, string> = {
-  'zh-CN': 'zh-CN',
-  en: 'en',
-};
-
 /** dayjs locale 取值 */
 const DAYJS_LOCALE: Record<AppLocale, string> = {
   'zh-CN': 'zh-cn',
+  'zh-TW': 'zh-tw', ja: 'ja', ko: 'ko', ru: 'ru', fr: 'fr',
   en: 'en',
 };
 
 /** 读取持久化语言（缺省 / 未知值回退中文） */
 export function readStoredLocale(): AppLocale {
   if (typeof localStorage === 'undefined') return 'zh-CN';
-  return localStorage.getItem(LOCALE_STORAGE_KEY) === 'en' ? 'en' : 'zh-CN';
+  const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+  return SUPPORTED_LOCALES.find(locale => locale === saved) ?? 'zh-CN';
 }
 
 // 语言包 key 数量很大，显式放宽 messages 类型，避免 TS 对深层 key 联合类型做超深实例化（TS2589）。
 const messages: Record<string, Record<string, unknown>> = {
   'zh-CN': zhCN as unknown as Record<string, unknown>,
   en: en as unknown as Record<string, unknown>,
+  'zh-TW': zhTW, ja, ko, ru, fr,
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const i18n = createI18n({
   legacy: false,
   locale: readStoredLocale(),
-  fallbackLocale: 'zh-CN',
+  fallbackLocale: ['en', 'zh-CN'],
   messages: messages as any,
 });
 
@@ -74,7 +83,7 @@ export function setLanguage(lang: AppLocale) {
   if (typeof localStorage !== 'undefined') localStorage.setItem(LOCALE_STORAGE_KEY, lang);
   dayjs.locale(DAYJS_LOCALE[lang]);
   if (typeof document !== 'undefined') {
-    document.documentElement.lang = HTML_LANG[lang];
+    document.documentElement.lang = lang;
   }
 }
 
@@ -88,5 +97,5 @@ const initialLang = getLanguage();
 dayjs.locale(DAYJS_LOCALE[initialLang]);
 // 首帧同步 <html lang>（标题由 setLanguage 更新；此处不覆盖 index.html 初始值）
 if (typeof document !== 'undefined') {
-  document.documentElement.lang = HTML_LANG[initialLang];
+  document.documentElement.lang = initialLang;
 }

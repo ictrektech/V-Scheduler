@@ -4,29 +4,30 @@ import 'dayjs/locale/zh-cn';
 import zhCN from './locales/zh-CN';
 import en from './locales/en';
 
-/**
- * 应用语言（与 `locales/` 目录一致）。
- *
- * 平台语言（BCP-47）经 `platform/vos-platform.ts` 的 `mapPlatformLocale` 映射：
- * `zh*` → `zh-CN`，其余 → `en`。
- */
-export type AppLocale = 'zh-CN' | 'en';
+import type { AppLocale } from '../platform/vos-platform';
+import zhTW from './locales/zh-TW.json';
+import 'dayjs/locale/zh-tw';
+import ja from './locales/ja.json';
+import 'dayjs/locale/ja';
+import ko from './locales/ko.json';
+import 'dayjs/locale/ko';
+import ru from './locales/ru.json';
+import 'dayjs/locale/ru';
+import fr from './locales/fr.json';
+import 'dayjs/locale/fr';
+
+export type { AppLocale } from '../platform/vos-platform';
 
 /** 全部支持语言（供 app store / 测试引用） */
-export const SUPPORTED_LOCALES: AppLocale[] = ['zh-CN', 'en'];
+export const SUPPORTED_LOCALES: AppLocale[] = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr'];
 
 /** 语言持久化 key（独立访问 / 平台同步前的本地兜底） */
 export const LOCALE_STORAGE_KEY = 'image-hub-lang';
 
-/** `<html lang>` 取值 */
-const HTML_LANG: Record<AppLocale, string> = {
-  'zh-CN': 'zh-CN',
-  en: 'en',
-};
-
 /** dayjs locale 取值 */
 const DAYJS_LOCALE: Record<AppLocale, string> = {
   'zh-CN': 'zh-cn',
+  'zh-TW': 'zh-tw', ja: 'ja', ko: 'ko', ru: 'ru', fr: 'fr',
   en: 'en',
 };
 
@@ -34,7 +35,8 @@ const DAYJS_LOCALE: Record<AppLocale, string> = {
 export function readStoredLocale(): AppLocale {
   if (typeof localStorage === 'undefined') return 'zh-CN';
   try {
-    return localStorage.getItem(LOCALE_STORAGE_KEY) === 'en' ? 'en' : 'zh-CN';
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+    return SUPPORTED_LOCALES.find(locale => locale === saved) ?? 'zh-CN';
   } catch {
     return 'zh-CN';
   }
@@ -44,13 +46,14 @@ export function readStoredLocale(): AppLocale {
 const messages: Record<string, Record<string, unknown>> = {
   'zh-CN': zhCN as unknown as Record<string, unknown>,
   en: en as unknown as Record<string, unknown>,
+  'zh-TW': zhTW, ja, ko, ru, fr,
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const i18n = createI18n({
   legacy: false,
   locale: readStoredLocale(),
-  fallbackLocale: 'zh-CN',
+  fallbackLocale: ['en', 'zh-CN'],
   messages: messages as any,
 });
 
@@ -101,7 +104,7 @@ export function setLanguage(lang: AppLocale): void {
   }
   dayjs.locale(DAYJS_LOCALE[lang]);
   if (typeof document !== 'undefined') {
-    document.documentElement.lang = HTML_LANG[lang];
+    document.documentElement.lang = lang;
   }
   titleResolver?.();
 }
@@ -115,5 +118,5 @@ export function getLanguage(): AppLocale {
 dayjs.locale(DAYJS_LOCALE[getLanguage()]);
 // 首帧同步 <html lang>（标题由路由在挂载后应用）
 if (typeof document !== 'undefined') {
-  document.documentElement.lang = HTML_LANG[getLanguage()];
+  document.documentElement.lang = getLanguage();
 }
