@@ -357,6 +357,16 @@ FEISHU_APP_SECRET="$(read_feishu_field feishu_app_secret)"
 FEISHU_TOKEN="$(get_feishu_token "$FEISHU_APP_ID" "$FEISHU_APP_SECRET")"
 SHEET_ID="$(get_sheet_id_by_title "$FEISHU_TOKEN" "$FEISHU_SPREADSHEET_TOKEN" "$sheet")"
 build_args=()
+if [[ "$frontend_only" != true ]]; then
+  build_args+=(--no-cache-filter scheduler-image-catalog)
+  if [[ -n "${SCHEDULER_FEISHU_CATALOG_JSON:-}" ]]; then
+    build_args+=(--secret id=feishu_inference_catalog,env=SCHEDULER_FEISHU_CATALOG_JSON)
+  else
+    catalog_credentials="${SCHEDULER_FEISHU_CATALOG_CREDENTIALS:-$HOME/.feishu.read.json}"
+    [[ -r "$catalog_credentials" ]] || die 'missing read-only inference catalog credentials (~/.feishu.read.json)'
+    build_args+=(--secret "id=feishu_inference_catalog,src=$catalog_credentials")
+  fi
+fi
 if [[ -n "${SCHEDULER_RUST_BUILD_IMAGE:-}" ]]; then
   build_args+=(--build-arg "RUST_BUILD_IMAGE=$SCHEDULER_RUST_BUILD_IMAGE")
 fi
@@ -367,16 +377,16 @@ if [[ -n "$application_base" ]]; then
   [[ "$(docker image inspect --format '{{.Architecture}}' "$application_base")" == "$arch" ]]     || die 'pull the published base image for the selected architecture'
   base_layers="$(docker image inspect --format '{{len .RootFS.Layers}}' "$application_base")"
   target=scheduler-application
-  added_layers=5
+  added_layers=6
   if [[ "$frontend_only" == true ]]; then
     target=scheduler-frontend
     added_layers=4
   elif [[ "$with_modelinfer" == true ]]; then
     target=scheduler-with-modelinfer
-    added_layers=9
+    added_layers=10
   elif [[ "$with_node_manager" == true ]]; then
     target=scheduler-with-node-manager
-    added_layers=7
+    added_layers=8
   fi
   (( base_layers + added_layers <= 120 )) || die 'incremental build would exceed 120 filesystem layers; rebuild without --application-only'
   build_args+=(--target "$target" --build-arg "SCHEDULER_APPLICATION_BASE=$application_base")
@@ -392,6 +402,7 @@ docker run --rm --network none "$IMAGE" --help > "$BUILD_DIR/runtime-help.txt"
 docker run --rm --network none --entrypoint /bin/sh "$IMAGE" -ec '
   test -s /opt/v-scheduler/ui/index.html
   test -s /opt/v-scheduler/ui/oauth-callback.html
+  test -s /opt/v-scheduler/inference-image-catalog.json
   test -s /opt/v-scheduler/image-hub-ui/index.html
   test -s /opt/v-scheduler/inference-ui/index.html
   modelinfer --help >/dev/null

@@ -75,7 +75,7 @@ The inference runtime starts automatically after VOS confirms that legacy ModelI
 
 Inference deployments keeps its tabs visible while their runtimes start or reconnect. The content area shows the reason and retries automatically. Select Retry connection to retry immediately without reloading. Runtime health API contracts stay the same.
 
-Open **Inference deployments → Inference images** to read the latest references from Feishu `infer_images`. Administrators select a node to check its green **Ready** marker, monitor progress, resume or restart a pull, and remove an unused image. See **API Documentation → Scheduler management API** for integration.
+Open **Inference deployments → Inference images** to view the catalog bundled from Feishu `infer_images` at build time. Existing private Feishu configurations continue to use the live catalog when available. Administrators select a node to check its green **Ready** marker, monitor progress, resume or restart a pull, and remove an unused image. See **API Documentation → Scheduler management API** for integration.
 
 ## Docker aliases and host ports
 

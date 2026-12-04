@@ -102,6 +102,17 @@ COPY providers/models-dev/ /build/providers/models-dev/
 ENV CARGO_TARGET_DIR=/build/target
 ARG CARGO_OFFLINE=false
 RUN if [ "$CARGO_OFFLINE" = true ]; then cargo build --release --locked --offline; else cargo build --release --locked; fi
+
+FROM scheduler-core AS scheduler-image-catalog
+RUN --mount=type=secret,id=feishu_inference_catalog,mode=0400 \
+    mkdir -p /out && \
+    if [ -f /run/secrets/feishu_inference_catalog ]; then \
+      /build/target/release/v-scheduler export-inference-image-catalog \
+        --config /run/secrets/feishu_inference_catalog > /out/inference-image-catalog.json; \
+    else \
+      touch /out/inference-image-catalog.json; \
+    fi
+
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-frontend
 RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
@@ -110,6 +121,7 @@ COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-application
 COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-scheduler
+COPY --from=scheduler-image-catalog /out/inference-image-catalog.json /opt/v-scheduler/inference-image-catalog.json
 RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
 COPY config/app-calibrations.json /opt/v-scheduler/app-calibrations.json
@@ -160,6 +172,7 @@ COPY --from=providers /usr/local/LICENSE /opt/v-scheduler/providers/NODE-LICENSE
 COPY --from=providers /build/providers /opt/v-scheduler/providers
 COPY providers/models-dev/LICENSE.* /opt/v-scheduler/providers/licenses/
 COPY --from=backend /build/target/release/v-scheduler /usr/local/bin/v-scheduler
+COPY --from=scheduler-image-catalog /out/inference-image-catalog.json /opt/v-scheduler/inference-image-catalog.json
 COPY --from=backend /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
 COPY --from=backend /build/target/release/image-hub /usr/local/bin/image-hub
 COPY --from=registry-builder /out/registry /usr/local/bin/registry

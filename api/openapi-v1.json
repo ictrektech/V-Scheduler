@@ -2253,9 +2253,9 @@
           "zh-CN": "在线推理镜像目录",
           "en": "Live inference image catalog"
         },
-        "description": "Signed-in VOS users. Read infer_images live. Each spreadsheet column independently selects the first non-empty tag on a dated row and retains repeated repository names in column order. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
+        "description": "Signed-in VOS users. Read the live infer_images catalog when available through existing private Feishu configuration. Otherwise serve the catalog bundled in the release image. Each spreadsheet column independently selects the first non-empty tag on a dated row and retains repeated repository names in column order. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
         "x-description": {
-          "zh-CN": "登录 VOS 后实时读取 infer_images。每列独立选取日期行中的第一个非空标签，保留同名列及原顺序。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
+          "zh-CN": "登录 VOS 后读取 infer_images 目录。已有私有飞书配置时优先实时读取，其他情况使用正式镜像内置的目录。每列独立选取日期行中的第一个非空标签，保留同名列及原顺序。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
         },
         "security": [
           {

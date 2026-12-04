@@ -45,6 +45,11 @@ enum Mode {
         #[arg(long)]
         config: PathBuf,
     },
+    #[command(hide = true)]
+    ExportInferenceImageCatalog {
+        #[arg(long)]
+        config: PathBuf,
+    },
 }
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -166,5 +171,7 @@ async fn main() -> anyhow::Result<()> {
             modelhub::serve(listen).await
         }
         Mode::Agent { config } => agent::run(config).await,
+        Mode::ExportInferenceImageCatalog { config } =>
+            controller::compute_catalog::live::export_catalog(&config).await,
     }
 }

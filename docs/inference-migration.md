@@ -22,21 +22,21 @@ VOS 确认旧 ModelInfer 未安装或已卸载后，V-Scheduler 自动启动内�
 
 ### 推理镜像目录
 
-打开「推理部署 → 推理镜像」读取人工维护的飞书 `infer_images`。A 列日期按 `YYYYMMDD` 从新到旧，第一行从 B 列开始填完整仓库名。每列取最靠上的非空标签拼为 `repository:tag`。同名仓库列各自读取；内置 `ollama_server` 由应用发行流程管理。选择节点可看该机的镜像状态，绿色「已准备」表示 Docker 可检查镜像且平台相符。它不代表模型已运行。
+打开「推理部署 → 推理镜像」即可查看目录。发布镜像构建时读取人工维护的飞书 `infer_images`。A 列日期按 `YYYYMMDD` 从新到旧，第一行从 B 列开始填完整仓库名。每列取最靠上的非空标签拼为 `repository:tag`。同名仓库列各自读取；内置 `ollama_server` 由应用发行流程管理。选择节点可看该机的镜像状态，绿色「已准备」表示 Docker 可检查镜像且平台相符。它不代表模型已运行。
 
 VOS 管理员可选择目标节点和「拉取镜像」。进度会自动更新。中断后点「继续拉取」，Docker 会复用可用镜像层，经 SSH 中继的归档会从目标文件长度继续，并在导入前校验 SHA-256。归档失败的续传数据可保留至次日，已经完成的 Docker 层由节点镜像存储管理。若镜像需修复，点「重新拉取」，确认后删除该标签并重新准备。也可单独删除所选节点的标签。存在引用该镜像的容器时，这两个动作会失败。ModelInfer 本机节点需已开启 VOS 的本机访问配置。
 
-运维通过应用私有配置目录放置仅控制器可读的 `feishu-inference-images.json`（容器内 `/config/feishu-inference-images.json`，权限 `0600`），字段为 `app_id` 与 `app_secret`，仅使用具备表格读取权限的应用凭证。页面每次打开或点刷新时读取飞书。目录不可用时检查文件权限、飞书分享范围与控制器网络，并重新打开页面。
+正式镜像自带构建时生成的目录，安装后直接可用。已有私有飞书配置的实例优先实时读取飞书，读取失败时使用随镜像提供的目录。纯前端镜像构建沿用基础镜像中的目录。
 
 使用 VOS Bearer Token 调用控制器 `GET /inference/images/catalog` 获取 `items` 和 `can_manage`。每项返回 `column`、`repository`、`tag`、`image_ref` 和 `date`。管理员先从 `GET /managed-nodes` 取节点 ID，再调用 `POST /inference/images/nodes/{id}`，JSON 字段 `action` 取 `status`（最多 64 个引用）、`pull`、`repair` 或 `remove`（后三种只接收一个最新目录引用），`images` 为引用数组。轮询 `status` 到终态。旧版目录与 Profile 登记 API 仍可供既有客户端访问。详见应用内「API 文档 → 调度管理 API」中的请求示例和状态。
 
 ### Inference image catalog
 
-Open **Inference deployments → Inference images** to read the manually maintained Feishu `infer_images` tab. Column A contains newest-first `YYYYMMDD` dates. Row 1 contains full repositories starting in column B. The first non-empty tag in each column forms `repository:tag`. Matching repository names may have separate columns for different models. The app release supplies the bundled `ollama_server`. Select a node to see its status. A green **Ready** means Docker can inspect the image and its platform matches the target.
+Open **Inference deployments → Inference images** to view the catalog. The release image build reads the manually maintained Feishu `infer_images` tab. Column A contains newest-first `YYYYMMDD` dates. Row 1 contains full repositories starting in column B. The first non-empty tag in each column forms `repository:tag`. Matching repository names may have separate columns for different models. The app release supplies the bundled `ollama_server`. Select a node to see its status. A green **Ready** means Docker can inspect the image and its platform matches the target.
 
 A VOS administrator can select a node and **Pull image**. The page polls while work is active. **Resume pull** reuses available Docker layers. An SSH relay resumes at the stored target archive offset and verifies the archive SHA-256 before importing it. Failed archive transfers can retain staging into the next day. **Pull again** removes the tag and prepares it again. **Remove image** deletes only the selected node's tag. Both actions reject images referenced by a container. To manage the ModelInfer local node, enable the existing ModelInfer host-access settings in VOS.
 
-Provision the read-only Feishu app credentials as `app_id` and `app_secret` in the controller’s private `/config/feishu-inference-images.json` file with permissions `0600`. The catalog rereads Feishu on entry and refresh. If unavailable, check the file, spreadsheet sharing and controller connectivity before retrying.
+Release images bundle the catalog at build time. Workspaces with an existing private Feishu configuration try the live catalog first and fall back to the packaged catalog if Feishu is unavailable. Frontend-only images inherit the catalog from the base image.
 
 Use a VOS Bearer token with controller `GET /inference/images/catalog` to read `items` and `can_manage`. Entries include `column`, `repository`, `tag`, `image_ref` and `date`. Administrators use the node ID from `GET /managed-nodes` with `POST /inference/images/nodes/{id}`. Send `action` as `status` (up to 64 references), `pull`, `repair` or `remove` (one current reference for each of the latter three). Send references in the `images` array. Poll `status` for operation receipts. Legacy image and Profile registration APIs remain available to existing clients. See **API Documentation → Scheduler management API** for the payload and state reference.
 
