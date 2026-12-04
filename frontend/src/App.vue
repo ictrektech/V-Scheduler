@@ -11,7 +11,7 @@ import GatewayWorkspace from './GatewayWorkspace.vue'
 import IntegrationGuide from './IntegrationGuide.vue'
 import {ref,computed,onMounted,onUnmounted,watch,nextTick} from 'vue'
 import Icon from './Icon.vue'
-import {getVOSBearerToken,clearCachedVOSBearerToken} from './vos-auth'
+import {getVOSBearerToken,clearCachedVOSBearerToken,authorizeRemoteVos,hasRemoteVosEntry} from './vos-auth'
 import logoUrl from '../../assets/icon.svg'
 import TaskCard from './TaskCard.vue'
 import NodeTelemetry from './NodeTelemetry.vue'
@@ -74,6 +74,19 @@ const gatewayTab=computed(()=>page.value==='api'?'apidoc':page.value==='upstream
 const gatewayVisible=computed(()=>gatewayPages.includes(page.value)||(page.value==='api'&&docMode.value==='gateway'))
 const pageTitle=computed(()=>(({overview:'模型与调用',models:'模型与上游',upstreams:'模型与上游',playground:'试聊',auto:'Auto 自动选型',api:'API 文档',resources:'资源与任务',nodes:'节点管理',inference:'推理部署',images:'推理镜像','image-hub':'镜像仓库','model-hub':'权重管理',logs:'诊断日志'} as Record<string,string>)[page.value]||page.value))
 const specError=ref(false),specLoading=ref(false),sessionStale=ref(false),runtimeStale=ref(false)
+const signingIn = ref(false), signInFailed = ref(false)
+async function signInRemotely() {
+ signingIn.value = true
+ signInFailed.value = false
+ try {
+  await authorizeRemoteVos()
+  await connect(true)
+ } catch {
+  signInFailed.value = true
+ } finally {
+  signingIn.value = false
+ }
+}
 const spec=ref<any>(null),operationKey=ref('GET /discovery'),exampleTab=ref('curl'),discoveryResult=ref<unknown>(null)
 const transferOperationKey=ref('POST /backend-deployments/{id}/transfers')
 const transferDocs=computed(()=>docMode.value==='weight-transfer')
@@ -263,7 +276,11 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
   <main>
    <header><div><h1>{{t(pageTitle)}}</h1><p v-if="page!=='inference'&&page!=='images'&&page!=='image-hub'">{{t(page==='api'?'接口标准、认证方式与可复制的请求示例。':page==='nodes'?'登记、审批与管理执行节点和服务权限。':page==='resources'?'查看执行资源、预约与排队任务。':'统一管理模型、上游和调用；本地计算经过资源准入。')}}</p></div><div class="header-actions"><label class="locale-control"><Icon name="globe"/><select v-model="preference" :aria-label="t('界面语言')" @change="language.setPreference(preference)"><option value="auto">{{t('跟随 VOS')}}</option><option v-for="(label, value) in localeOptions" :key="value" :value="value">{{label}}</option></select></label><ApiKeysDialog :t="t"/><AboutDialog :t="t"/></div></header>
    <div v-if="vosPage&&page!==vosPage" class="vos-return"><button class="quiet" @click="page=vosPage">{{t('返回入口页面')}}</button></div>
-   <div v-if="(sessionStale||runtimeStale)&&!(['inference','image-hub'].includes(page)&&connected&&!nodeViewerOnly)" class="panel session-notice" role="status">
+   <div v-if="hasRemoteVosEntry&&sessionStale" class="panel session-notice" role="status">
+    <span v-if="signInFailed">{{t('登录未完成，请重试。')}}</span>
+    <button class="quiet" type="button" :disabled="signingIn" @click="signInRemotely">{{t('使用 VOS 登录')}}</button>
+   </div>
+   <div v-else-if="(sessionStale||runtimeStale)&&!(['inference','image-hub'].includes(page)&&connected&&!nodeViewerOnly)" class="panel session-notice" role="status">
     <span>{{t(runtimeStale?'正在等待调度服务恢复，页面会自动重新连接。':'正在恢复 VOS 会话，已加载的数据仍可查看。')}}</span>
     <button class="quiet" type="button" @click="resumeWorkspace">{{t('重试连接')}}</button>
    </div>

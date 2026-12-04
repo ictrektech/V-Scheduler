@@ -5,6 +5,10 @@ import ts from 'typescript';
 import {createHash,webcrypto} from 'node:crypto';
 
 const source = await readFile(new URL('../src/vos-auth.ts', import.meta.url), 'utf8');
+const remoteSource = await readFile(new URL('../src/remote-vos-oauth.ts', import.meta.url), 'utf8');
+const remoteModule = 'data:text/javascript;base64,' + Buffer.from(ts.transpileModule(remoteSource, {
+  compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022},
+}).outputText).toString('base64');
 let sequence=0;
 const jwt=exp=>`header.${Buffer.from(JSON.stringify({exp})).toString('base64url')}.signature`;
 async function fixture() {
@@ -19,7 +23,8 @@ async function fixture() {
   }}}}};
   window.parent=window;
   const output=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText.replace(/(['"])@noble\/hashes\/sha2\.js\1/g, JSON.stringify(import.meta.resolve('@noble/hashes/sha2.js'))).replace(/(['"])\.\/(diagnostics|vos-path)\.js\1/g,(_match,_quote,module)=>JSON.stringify(new URL('../src/'+module+'.js',import.meta.url).href));
-  const auth=await import(`data:text/javascript;base64,${Buffer.from(output).toString('base64')}#${sequence++}`);
+  const resolved = output.replace(/['"]\.\/remote-vos-oauth['"]/, JSON.stringify(remoteModule));
+  const auth=await import(`data:text/javascript;base64,${Buffer.from(resolved).toString('base64')}#${sequence++}`);
   return {auth,values,authorizations:()=>authorizations,storage:event=>handlers.get("storage")?.(event)};
 }
 test('polling follows platform token rotation without reloading the iframe',async()=>{
@@ -94,4 +99,57 @@ test('platform logout fences a pending application grant and prevents stale-toke
  await auth.getVOSBearerToken();await new Promise(setImmediate);
  values.delete('core-access');storage({key:'core-access',newValue:null});finish();await new Promise(setImmediate);
  assert.equal(auth.getCachedVOSBearerToken(),null);assert.equal(await auth.getVOSBearerToken(),null);
+});
+
+test('remote authorization preserves the mounted path and validates PKCE, state and user', async () => {
+ const {remoteVosOAuth} = await import(remoteModule);
+ const origin = 'https://vos.example.test', prefix = '/devices/example';
+ const clientId = 'com.ictrek.v-scheduler';
+ const token = 'header.' + Buffer.from(JSON.stringify({sub: 'test-user'})).toString('base64url') + '.signature';
+ let user = {sub: 'test-user'};
+ let parameters, mismatch = true;
+ const originalFetch = globalThis.fetch;
+ const originalLocation = globalThis.location;
+ const popup = {
+  closed: false,
+  location: {href: 'about:blank', replace(value) {
+   const url = new URL(value);
+   assert.equal(url.pathname, prefix + '/');
+   parameters = new URLSearchParams(url.hash.split('?')[1]);
+   const callback = new URL(parameters.get('redirect_uri'));
+   assert.equal(callback.pathname, prefix + '/app/' + clientId + '/oauth-callback.html');
+   callback.searchParams.set('code', 'callback-code');
+   callback.searchParams.set('state', mismatch ? 'unexpected' : parameters.get('state'));
+   this.href = callback.href;
+  }},
+  history: {replaceState() {}},
+  close() { this.closed = true; },
+ };
+ globalThis.location = {origin};
+ const storage = new Map();
+ globalThis.sessionStorage = {getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)};
+ globalThis.window = {open() { popup.closed = false; return popup; }};
+ let requests = 0;
+ globalThis.fetch = async (url, request) => {
+  requests++;
+  assert.equal(url, prefix + '/v1000/oauth2/token');
+  assert.equal(request.body.get('redirect_uri'), parameters.get('redirect_uri'));
+  assert.equal(createHash('sha256').update(request.body.get('code_verifier')).digest('base64url'), parameters.get('code_challenge'));
+  return Response.json({access_token: token, expires_in: 120});
+ };
+ try {
+  const oauth = remoteVosOAuth(prefix, clientId, async () => user);
+  await assert.rejects(oauth.authorize(), /Invalid VOS OAuth callback/);
+  assert.equal(requests, 0);
+  mismatch = false;
+  assert.equal(await oauth.authorize(), token);
+  assert.equal(await remoteVosOAuth(prefix, clientId, async () => user).readToken(), token);
+  user = {sub: 'other-user'};
+  assert.equal(await oauth.readToken(), null);
+  assert.equal(storage.size, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+  if (originalLocation) globalThis.location = originalLocation;
+  else delete globalThis.location;
+ }
 });

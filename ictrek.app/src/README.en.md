@@ -1,6 +1,6 @@
 # V-Scheduler Resource Scheduling
 
-Open V-Scheduler from the VOS App Drawer. Direct access uses the existing entry point. Through a remote URL, the interface, embedded pages, and browser API requests keep the device prefix.
+Open V-Scheduler from the VOS App Drawer. Direct access uses the existing entry point. Through a remote URL, the interface, embedded pages, and browser API requests keep the device prefix. If an older remote entry shows a VOS sign-in button, select it and confirm in the VOS authorization window to return to the app.
 
 
 Primary NFS shows shared weights and running models. When the node shows Weight mode pending, wait for active tasks to finish, then select Apply weight mode.

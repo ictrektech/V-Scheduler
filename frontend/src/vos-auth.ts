@@ -1,4 +1,6 @@
 export {vosAccessPrefix} from "./vos-path.js";
+import {vosAccessPrefix} from "./vos-path.js";
+import {remoteVosOAuth} from './remote-vos-oauth'
 import {recordDiagnostic,authDiagnosticCode} from './diagnostics.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 export interface VOSTokenSet {
@@ -31,6 +33,7 @@ interface VOSOAuth2 {
 declare global {
   interface Window {
     vos_platform?: {
+      getState?: () => Promise<{user?: {sub: string; session_expires_at?: number} | null}>
       platform?: {
         openTab?: (options: {app: {id: string; page: string}}) => Promise<unknown>
       }
@@ -78,6 +81,16 @@ let oauthPromise:Promise<VOSTokenSet|null>|null=null
 let lastRefreshAt=0,authEpoch=0
 let platformSubject:string|null=null,platformLoggedOut=false
 const AUTHORIZE_MIN_INTERVAL_MS = 30_000
+const accessPrefix = vosAccessPrefix()
+const remoteOAuth = accessPrefix
+  ? remoteVosOAuth(accessPrefix, CLIENT_ID, async () => (await window.vos_platform?.getState?.())?.user)
+  : null
+let remoteToken: string | null = null
+export const hasRemoteVosEntry = !!remoteOAuth
+
+export async function authorizeRemoteVos() {
+  if (remoteOAuth) remoteToken = await remoteOAuth.authorize()
+}
 
 export async function getVOSBearerToken(): Promise<string | null> {
   const runtime = getSchedulerRuntime()
@@ -135,6 +148,10 @@ export function clearCachedVOSBearerToken(failedToken?: string) {
   const rejected=failedToken || memoryToken?.access_token
   if(rejected){rejectedTokens.add(rejected);if(rejectedTokens.size>16)rejectedTokens.delete(rejectedTokens.values().next().value!)}
   if (!failedToken || memoryToken?.access_token === failedToken) memoryToken = null
+  if (!failedToken || remoteToken === failedToken) {
+    remoteToken = null
+    remoteOAuth?.clearToken()
+  }
   try {
     sessionStorage.removeItem(TOKEN_CACHE_KEY)
     localStorage.removeItem(TOKEN_CACHE_KEY)
@@ -144,6 +161,10 @@ export function clearCachedVOSBearerToken(failedToken?: string) {
 }
 
 async function resolveVOSBearerToken(): Promise<string | null> {
+  if (remoteOAuth) {
+    remoteToken = await remoteOAuth.readToken()
+    if (usableToken(remoteToken)) return remoteToken
+  }
   if(platformLoggedOut){
     if(!tokenFromLocalStorage())return null
     platformLoggedOut=false

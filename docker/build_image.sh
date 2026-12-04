@@ -391,6 +391,7 @@ log "Verified image filesystem layers: $layers"
 docker run --rm --network none "$IMAGE" --help > "$BUILD_DIR/runtime-help.txt"
 docker run --rm --network none --entrypoint /bin/sh "$IMAGE" -ec '
   test -s /opt/v-scheduler/ui/index.html
+  test -s /opt/v-scheduler/ui/oauth-callback.html
   test -s /opt/v-scheduler/image-hub-ui/index.html
   test -s /opt/v-scheduler/inference-ui/index.html
   modelinfer --help >/dev/null
