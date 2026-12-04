@@ -677,6 +677,7 @@ V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包
 | GET | `/ollama-nodes/{id}/downloads` | List model downloads on the target |
 | POST | `/ollama-nodes/{id}/downloads` | Download directly on the target |
 | GET | `/ollama-nodes/{id}/downloads/{task_id}` | Read a target-node download |
+| POST | `/ollama-nodes/{id}/ocr` | Recognize an image using the managed node’s Ollama QA runtime |
 | GET | `/ollama-nodes/{id}/runtime` | Inspect all three Ollama runtimes |
 | POST | `/ollama-nodes/{id}/runtime/{role}/{action}` | Start or stop a model on a node |
 

@@ -14570,6 +14570,117 @@
         ]
       }
     },
+    "/ollama-nodes/{id}/ocr": {
+      "post": {
+        "summary": "Run OCR on the managed node's existing Ollama QA runtime",
+        "description": "VOS administrator only. Prepare weights with the node transfer API first. Processes one image without streaming or preloading and runs with 4096 context tokens, up to 2048 output tokens and a 180 second inference timeout.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "V-Scheduler managed node ID"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "model",
+                  "image",
+                  "prompt"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "Installed Ollama model reference",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[A-Za-z0-9._:/-]+$"
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Standard base64 PNG, JPEG or WebP without a data URL prefix. At most 10 MiB when decoded.",
+                    "maxLength": 13981016,
+                    "contentEncoding": "base64"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "Nonblank OCR prompt, at most 1024 UTF-8 bytes.",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OCR recognition completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "text"
+                      ],
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "description": "Recognized text. May be empty."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Administrator bearer is missing or invalid"
+          },
+          "403": {
+            "description": "The authenticated caller lacks administrator permissions"
+          },
+          "404": {
+            "description": "OLLAMA_NODE_NOT_FOUND: managed node does not exist"
+          },
+          "409": {
+            "description": "OLLAMA_NODE_TRANSFER_BUSY: wait for the active weight transfer"
+          },
+          "413": {
+            "description": "OLLAMA_OCR_IMAGE_TOO_LARGE: decoded image exceeds 10 MiB or JSON body exceeds 14 MiB"
+          },
+          "422": {
+            "description": "INVALID_REQUEST: invalid JSON, model reference, base64 image, image format or prompt"
+          },
+          "502": {
+            "description": "OLLAMA_OCR_INFERENCE_FAILED: node runtime failed to infer or returned an invalid response"
+          },
+          "503": {
+            "description": "OLLAMA_NODE_UNAVAILABLE: target is not ready"
+          }
+        }
+      }
+    },
     "/ollama-nodes/{id}/runtime": {
       "get": {
         "summary": "Inspect all three Ollama runtimes",
