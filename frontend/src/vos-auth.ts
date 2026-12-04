@@ -162,6 +162,7 @@ export function clearCachedVOSBearerToken(failedToken?: string) {
 
 async function resolveVOSBearerToken(): Promise<string | null> {
   if (remoteOAuth) {
+    if (!window.vos_platform?.getState) await waitForOAuth2()
     remoteToken = await remoteOAuth.readToken()
     if (usableToken(remoteToken)) return remoteToken
   }

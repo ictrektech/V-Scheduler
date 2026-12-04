@@ -143,6 +143,9 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
   assert.equal(requests, 0);
   mismatch = false;
   assert.equal(await oauth.authorize(), token);
+  const newFrame = remoteVosOAuth(prefix, clientId, async () => undefined);
+  assert.equal(await newFrame.readToken(), null);
+  assert.equal(storage.size, 1);
   assert.equal(await remoteVosOAuth(prefix, clientId, async () => user).readToken(), token);
   user = {sub: 'other-user'};
   assert.equal(await oauth.readToken(), null);

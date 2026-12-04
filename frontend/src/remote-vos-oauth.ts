@@ -8,6 +8,8 @@ export function remoteVosOAuth(prefix: string, clientId: string, getUser: () => 
   let current: Session | null = null;
   const readToken = async () => {
     const user = await getUser();
+    // A newly mounted work area can start before VOS has injected its bridge.
+    if (user === undefined) return null;
     if (!current) {
       try { current = JSON.parse(sessionStorage.getItem(key) ?? 'null'); }
       catch { /* Storage can be unavailable. */ }
