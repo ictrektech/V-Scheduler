@@ -89,6 +89,10 @@ GET /api/v1/model-lifecycle 需要 VOS 管理员。download 为 null 或包含 p
 
 「模型与上游」初次打开时所有来源卡片默认折叠。点击标题展开；刷新列表保留手动展开，搜索临时展开匹配的卡片，清除搜索后恢复原状。API 不受影响。
 
+「Ollama」卡片集中显示主节点和分节点的 QA、Embedding、Rerank 上游。「V-Lens OCR」卡片集中显示 V-Lens 自带 OCR、已登记的分节点 OCR 和由 V-Scheduler 托管的 OCR。展开卡片后，按节点或角色查看模型、调用方式及路由设置。已有模型 ID 与 API 调用方式继续有效。
+
+In Models & Upstreams, expand **Ollama** to see QA, embedding and rerank routes on the primary and branch nodes. Expand **V-Lens OCR** to see bundled, legacy branch and Scheduler-managed OCR routes. Each entry retains its model ID, API endpoint and routing controls.
+
 Anthropic 兼容上游可[自动探测并保存鉴权方式](docs/application-integration.md#anthropic-upstream-auth)，也可指定 Bearer 或 `x-api-key`。客户端使用自己的 V-Scheduler Key 或 VOS token，网关按上游设置单独发出上游凭据。
 
 本轮新增：资源页的「推理等待队列」、试聊有界排队和取消、交互/后台优先级与等待老化；模型仓库的「模型接入状态」统一关联权重、推理服务、网关和调度绑定。自带 Ollama 默认保留空闲模型 60 秒，跨 QA、Embedding、Rerank 调用可保留多个模型；空闲时保留已确认内存，调用前恢复完整计算预算，资源不足才按空闲先后确认卸载，到期仍卸载。管理员可设置 0..600 秒，0 保留每次卸载的行为。已验证身份调用自带 Ollama 且开启驻留时，未提供排队头会自动等待最多 30 秒，协调旧客户端并发与模型切换；显式 0、关闭驻留和其他后端仍立即准入或返回 429。使用方式、内外地址和边界见[排队与驻留接入](docs/application-integration.md#inference-queue-residency)。

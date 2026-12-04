@@ -36,3 +36,24 @@ test('Auto has its own virtual group and never inherits missing-upstream health'
  assert.deepEqual(source.catalogModels,[auto]);
  assert.equal(groups.length,2);
 });
+
+test('the Ollama and V-Lens cards group sources without merging their routing identities', () => {
+  const roles = ['qa', 'embedding', 'rerank'];
+  const sources = [
+    ...roles.map(role => ({id: `v-scheduler/ollama-${role}`, source: 'v-scheduler'})),
+    ...roles.map(role => ({id: `ollama-node-test-${role}`, source: 'ollama-node', name: `232 · Ollama ${role}`})),
+    {id: 'main-ocr', source: 'api', name: 'v-lens-ocr'},
+    {id: 'old-ocr', source: 'api', name: 'v-lens-ocr-Jetson-Orin-NX-192'},
+    {id: 'managed-ocr', source: 'api', name: 'v-lens-managed-ocr'},
+    {id: 'external-ollama', source: 'api', name: 'External Ollama'},
+  ];
+  const items = sources.map(({id}) => ({id: 'model', qualified: `${id}/model`, upstream_id: id}));
+  for (const mode of ['upstream', 'application']) {
+    const groups = groupCatalog(sources, items, mode);
+    assert.deepEqual(groups.map(({count}) => count), [6, 3, 1]);
+    assert.deepEqual(groups[0].upstreams.map(u => u.catalogModels[0]), items.slice(0, 6));
+    assert.deepEqual(groups[1].upstreams.map(u => u.catalogModels[0]), items.slice(6, 9));
+    assert.equal(groupCatalog(sources, items, mode, 'V-Lens OCR')[0].count, 3);
+    assert.equal(groupCatalog(sources, items, mode, '232')[0].count, 3);
+  }
+});
