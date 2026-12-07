@@ -59,6 +59,8 @@ Interrupted first-time setup resumes unfinished work. Restarts reuse the existin
 
 The controller uses administrator-approved node and executor budgets. Sign in with your VOS administrator account. Use the language menu in the top right of V-Scheduler. Follow VOS mirrors changes from the VOS top bar automatically. You can also save a manual choice of Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Russian, or French. Select Follow VOS again to resume syncing. API contracts are the same in each language. The endpoint reference is available in Chinese and English.
 
+The Traditional Chinese interface uses Taiwanese terminology across the model gateway, Model Weights, Inference Deployments, and Image Registry.
+
 Host resource collection is built into this app and starts automatically after installation. No separate Agent, terminal command or collector credential is required. Expand the logical processor count to inspect each processor. Jetson Thor uses one shared system RAM pool for CPU and GPU.
 
 App installation and configured execution location are distinct. Cloud inference bypasses local permits. Unconfirmed execution retains its resource reservation; deletion only removes stopped task records and does not delete business outputs.

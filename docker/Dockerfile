@@ -126,10 +126,13 @@ COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-sc
 COPY --from=scheduler-image-catalog --chmod=0400 /out/feishu-inference-images.json /opt/v-scheduler/feishu-inference-images.json
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-frontend
-RUN rm -rf /opt/v-scheduler/ui /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui
-COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
-COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
-COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
+RUN --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
+    --mount=type=bind,from=inference-ui,source=/build/modelinfer/dist,target=/tmp/new-inference-ui \
+    --mount=type=bind,from=image-hub-ui,source=/build/image-hub/dist,target=/tmp/new-image-hub-ui \
+    rm -rf /opt/v-scheduler/ui /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui && \
+    cp -a /tmp/new-ui /opt/v-scheduler/ui && \
+    cp -a /tmp/new-inference-ui /opt/v-scheduler/inference-ui && \
+    cp -a /tmp/new-image-hub-ui /opt/v-scheduler/image-hub-ui
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-application
 RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-scheduler,target=/tmp/new-scheduler \

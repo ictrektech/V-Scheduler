@@ -39,6 +39,10 @@ V-Scheduler 右上角语言菜单支持简体中文、繁體中文、English、�
 
 Use the language menu in the top right of V-Scheduler. The default **Follow VOS** tracks the system language. Choosing one of the seven languages saves a manual preference. Select **Follow VOS** again to resume syncing. Language settings apply to the interface, including Model Weights, Inference Deployments, and Image Registry. API contracts are the same in each language. The endpoint reference is available in Chinese and English.
 
+「繁體中文」採用臺灣用語，涵蓋調度介面、模型閘道、權重管理、推理部署和映像檔儲存庫。
+
+**Traditional Chinese** uses Taiwanese terminology across the scheduler, model gateway, Model Weights, Inference Deployments, and Image Registry.
+
 ## Model Hub 权重路径与应用接入 / Weight paths and application integration
 
 主节点和分节点采用同一个 Model Hub 目录结构。Model Hub 容器以 `/data` 为根目录，Scheduler 为应用后端挂载时以 `/modelhub-shared` 为根目录。部署端可自行选择宿主机目录或 Docker 卷。使用相对于根目录的路径接入。

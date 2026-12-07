@@ -384,7 +384,6 @@ if [[ -n "$application_base" ]]; then
   added_layers=1
   if [[ "$frontend_only" == true ]]; then
     target=scheduler-frontend
-    added_layers=4
   elif [[ "$catalog_only" == true ]]; then
     target=scheduler-catalog-only
     added_layers=2

@@ -16,20 +16,20 @@
     "no": "否"
   },
   "app": {
-    "title": "VOS 映象倉庫"
+    "title": "VOS 映像檔儲存庫"
   },
   "nav": {
-    "images": "映象倉庫",
-    "imageDetail": "映象詳情"
+    "images": "映像檔儲存庫",
+    "imageDetail": "映像檔詳情"
   },
   "images": {
-    "title": "映象倉庫",
-    "subtitle": "當前離線映象倉庫（registry）中已上傳的映象。可在此從上游拉取映象、同步更新、管理標籤；點選映象名進入詳情。",
+    "title": "映像檔儲存庫",
+    "subtitle": "目前離線映像檔儲存庫（registry）中已上傳的映像檔。可在此從上游拉取映像檔、同步更新、管理標籤；點選映像檔名進入詳情。",
     "actions": {
-      "pull": "拉取映象",
-      "import": "匯入映象",
+      "pull": "拉取映像檔",
+      "import": "匯入映像檔",
       "gc": "垃圾回收",
-      "settings": "倉庫設定",
+      "settings": "儲存庫設定",
       "guide": "接入指引",
       "tasks": "任務進度",
       "tasksWithCount": "任務進度（{count}）",
@@ -41,14 +41,14 @@
       "placeholder": "選擇網絡卡地址",
       "copy": "複製",
       "copySuccess": "已複製 registry 地址",
-      "note": "提示：裝置可能具有多個網絡卡地址，請選擇與映象分發目標網路一致的地址。"
+      "note": "提示：裝置可能具有多個網絡卡地址，請選擇與映像檔分發目標網路一致的地址。"
     },
     "search": {
-      "placeholder": "搜尋映象倉庫（如 docker.io/library）",
-      "count": "共 {count} 個倉庫"
+      "placeholder": "搜尋映像檔儲存庫（如 docker.io/library）",
+      "count": "共 {count} 個儲存庫"
     },
     "columns": {
-      "repository": "映象倉庫",
+      "repository": "映像檔儲存庫",
       "tags": "標籤",
       "size": "大小",
       "created": "建立時間",
@@ -63,22 +63,22 @@
       "deleteRepo": "刪除整倉"
     },
     "confirm": {
-      "deleteRepo": "確認刪除倉庫 {repository} 的全部標籤？"
+      "deleteRepo": "確認刪除儲存庫 {repository} 的全部標籤？"
     },
-    "empty": "暫無映象。可點選「拉取映象」從上游拉取，或按「接入指引」推送映象到本倉庫。",
+    "empty": "暫無映像檔。可點選「拉取映像檔」從上游拉取，或按「接入指引」推送映像檔到本儲存庫。",
     "messages": {
-      "loadFailed": "載入映象失敗：{error}",
-      "deleteSuccess": "已刪除倉庫 {repository} 的全部標籤",
+      "loadFailed": "載入映像檔失敗：{error}",
+      "deleteSuccess": "已刪除儲存庫 {repository} 的全部標籤",
       "deleteFailed": "刪除失敗：{error}",
       "cancelRequested": "已請求停止，等待任務收斂",
       "cancelFailed": "停止失敗：{error}"
     }
   },
   "detail": {
-    "titleFallback": "映象詳情",
-    "subtitle": "本地引用 {registry} / 標籤 {count} 個 / 合計 {size}",
+    "titleFallback": "映像檔詳情",
+    "subtitle": "本機引用 {registry} / 標籤 {count} 個 / 合計 {size}",
     "actions": {
-      "back": "返回列表",
+      "back": "返回清單",
       "guide": "接入指引",
       "tasks": "任務進度",
       "tasksWithCount": "任務進度（{count}）",
@@ -89,10 +89,10 @@
       "refresh": "重新整理"
     },
     "upstream": {
-      "label": "上游映象名",
+      "label": "上游映像檔名",
       "copy": "複製",
-      "copySuccess": "已複製映象名",
-      "hint1": "registry 中倉庫名即上游完整映象名；下載到目標機器後可還原為 ",
+      "copySuccess": "已複製映像檔名",
+      "hint1": "registry 中儲存庫名即上游完整映像檔名；下載到目標機器後可還原為 ",
       "hint2": "。"
     },
     "columns": {
@@ -104,7 +104,7 @@
       "action": "操作"
     },
     "row": {
-      "copyDeploymentAddress": "複製部署映象地址",
+      "copyDeploymentAddress": "複製部署映像檔地址",
       "download": "下載命令",
       "sync": "同步",
       "clone": "克隆",
@@ -113,7 +113,7 @@
     },
     "confirm": {
       "deleteTag": "確認刪除 {repository}:{tag}？",
-      "deleteRepo": "確認刪除倉庫 {repository} 的全部標籤？"
+      "deleteRepo": "確認刪除儲存庫 {repository} 的全部標籤？"
     },
     "expand": {
       "digest": "摘要",
@@ -124,64 +124,64 @@
       "singlePlatform": "（單平臺）"
     },
     "platformCount": "{count} 個",
-    "empty": "該映象暫無標籤",
+    "empty": "該映像檔暫無標籤",
     "messages": {
-      "loadFailed": "載入映象詳情失敗：{error}",
+      "loadFailed": "載入映像檔詳情失敗：{error}",
       "deleteTagSuccess": "已刪除 {repository}:{tag}",
-      "deleteRepoSuccess": "已刪除倉庫 {repository} 的全部標籤",
+      "deleteRepoSuccess": "已刪除儲存庫 {repository} 的全部標籤",
       "deleteFailed": "刪除失敗：{error}",
       "cancelRequested": "已請求停止，等待任務收斂",
       "cancelFailed": "停止失敗：{error}"
     },
     "download": {
-      "title": "下載映象 {repository}:{tag}",
+      "title": "下載映像檔 {repository}:{tag}",
       "description": "推薦使用一鍵命令（指令碼自動建立並清理 socat，拉取後名稱與上游一致）；也可按手動步驟執行（末步停止 socat）。",
-      "oneLinerHint": "推薦：一鍵下載（自動建立並清理 socat，還原上游映象名）"
+      "oneLinerHint": "推薦：一鍵下載（自動建立並清理 socat，還原上游映像檔名）"
     }
   },
   "pull": {
-    "title": "拉取映象",
-    "intro1": "輸入完整上游映象名，後端將以 skopeo 拉取並推入本地 registry，",
-    "introStrong": "保留上游完整映象名",
-    "intro2": "（registry 中倉庫名 = 上游映象名，tag 不變）。",
-    "imageLabel": "上游映象名",
+    "title": "拉取映像檔",
+    "intro1": "輸入完整上游映像檔名，後端將以 skopeo 拉取並推入本機 registry，",
+    "introStrong": "保留上游完整映像檔名",
+    "intro2": "（registry 中儲存庫名 = 上游映像檔名，tag 不變）。",
+    "imageLabel": "上游映像檔名",
     "placeholder": "ubuntu:22.04 或 ghcr.io/foo/bar:1.0",
-    "invalid": "映象名非法：應為 [registry/]repository[:tag]（不支援 {'@'}digest）",
+    "invalid": "映像檔名非法：應為 [registry/]repository[:tag]（不支援 {'@'}digest）",
     "normalized": "歸一後上遊引用",
-    "localRef": "；拉取後本地引用",
+    "localRef": "；拉取後本機引用",
     "sourcePreview": "實際拉取源",
-    "sourceKeep": "；落地倉庫名仍為 {repo}（不含映象源主機名）",
-    "mirrorLabel": "映象源",
+    "sourceKeep": "；落地儲存庫名仍為 {repo}（不含映像檔源主機名）",
+    "mirrorLabel": "映像檔源",
     "timeoutLabel": "超時",
     "retryLabel": "失敗重試",
     "archLabel": "架構",
     "archAll": "全部架構",
-    "archHost": "本地架構",
+    "archHost": "本機架構",
     "archSpecific": "指定架構（可多選）",
     "archPlaceholder": "選擇一個或多個平臺（如 linux/amd64、linux/arm64）",
     "archRequired": "請至少選擇一個架構",
-    "archHint1": "「全部架構」會拉取映象的多架構 manifest list（磁碟佔用更大）；「本地架構」僅拉取與裝置架構匹配的單映象；「指定架構」可多選（docker 標準完整平臺名，常用 ",
+    "archHint1": "「全部架構」會拉取映像檔的多架構 manifest list（磁碟佔用更大）；「本機架構」僅拉取與裝置架構匹配的單映像檔；「指定架構」可多選（docker 標準完整平臺名，常用 ",
     "archHint2": "），僅落地所選平臺（",
-    "archHint3": "），請只勾選源映象實際提供的平臺。",
+    "archHint3": "），請只勾選源映像檔實際提供的平臺。",
     "insecure": "Insecure",
     "insecureHint": "（預設開啟：對上游不校驗 TLS 證書，適用於自簽名 / HTTP 上游 registry）",
     "start": "開始拉取",
     "messages": {
-      "invalidRef": "請輸入合法的映象名，如 docker.m.daocloud.io/library/alpine:3.20",
+      "invalidRef": "請輸入合法的映像檔名，如 docker.m.daocloud.io/library/alpine:3.20",
       "started": "已開始拉取，可在「任務進度」中檢視",
       "failed": "拉取失敗：{error}"
     }
   },
   "sync": {
-    "title": "同步映象",
-    "intro1": "對本地已有映象重新從上游拉取以更新，",
-    "introStrong": "本地倉庫名不變",
+    "title": "同步映像檔",
+    "intro1": "對本機已有映像檔重新從上游拉取以更新，",
+    "introStrong": "本機儲存庫名不變",
     "intro2": "。",
     "timeoutLabel": "超時",
     "retryLabel": "失敗重試",
     "scope": "同步範圍",
     "allTags": "{repository}（全部標籤）",
-    "mirrorLabel": "映象源",
+    "mirrorLabel": "映像檔源",
     "sourcePreview": "實際拉取源",
     "start": "開始同步",
     "messages": {
@@ -190,20 +190,20 @@
     }
   },
   "import": {
-    "title": "匯入映象歸檔",
+    "title": "匯入映像檔歸檔",
     "intro1": "上傳 ",
     "introDocker": "docker-archive",
     "intro2": "（docker save）或 ",
     "introOci": "OCI 歸檔",
-    "intro3": "（skopeo copy）並匯入本地 registry；檔案字尾不限（tar / tar.gz / tar.xz / 其它），按內容識別。",
+    "intro3": "（skopeo copy）並匯入本機 registry；檔案字尾不限（tar / tar.gz / tar.xz / 其它），按內容識別。",
     "fileLabel": "歸檔檔案",
     "chooseFile": "選擇檔案",
     "fileMeta": "{name}（{size}）",
     "noFile": "尚未選擇檔案",
-    "repoLabel": "目標映象名",
+    "repoLabel": "目標映像檔名",
     "repoPlaceholder": "留空 = 保留歸檔內原始名稱，如 docker.io/library/alpine",
     "tagPlaceholder": "標籤（可留空）",
-    "targetInvalid": "目標映象名非法",
+    "targetInvalid": "目標映像檔名非法",
     "targetPreview": "將匯入為 {ref}（歸檔按預設引用整包匯入）。",
     "defaultLatest": "{repo}（未填標籤時按 latest 匯入）",
     "keepOriginal1": "留空目標名時，將按歸檔內的",
@@ -215,32 +215,32 @@
     "importing": "上傳完成，正在匯入…",
     "start": "開始匯入",
     "messages": {
-      "noFile": "請先選擇映象歸檔檔案",
+      "noFile": "請先選擇映像檔歸檔檔案",
       "started": "上傳完成，正在匯入；可在「任務進度」中檢視",
       "failed": "匯入失敗：{error}"
     }
   },
   "copy": {
     "titles": {
-      "clone": "克隆映象",
-      "rename": "改名映象"
+      "clone": "克隆映像檔",
+      "rename": "改名映像檔"
     },
     "intro": {
-      "cloneTag": "把本地映象標籤複製到新名稱，源保持不變。",
-      "cloneRepo": "把本地映象倉庫複製到新名稱，源保持不變。",
-      "renameTag": "把本地映象標籤複製到新名稱並刪除源引用；映象內容與摘要（digest）保持不變。",
-      "renameRepo": "把本地映象倉庫複製到新名稱並刪除源引用；映象內容與摘要（digest）保持不變。"
+      "cloneTag": "把本機映像檔標籤複製到新名稱，源保持不變。",
+      "cloneRepo": "把本機映像檔儲存庫複製到新名稱，源保持不變。",
+      "renameTag": "把本機映像檔標籤複製到新名稱並刪除源引用；映像檔內容與摘要（digest）保持不變。",
+      "renameRepo": "把本機映像檔儲存庫複製到新名稱並刪除源引用；映像檔內容與摘要（digest）保持不變。"
     },
     "source": "源",
     "allTags": "（全部標籤）",
-    "targetRepo": "目標倉庫名",
+    "targetRepo": "目標儲存庫名",
     "targetRepoPlaceholderTag": "預設與源相同（{repository}）",
     "targetRepoPlaceholderRepo": "如 local/alpine",
     "targetTag": "目標標籤",
     "targetTagPlaceholder": "預設與源相同（{tag}）",
-    "allTagsHint": "整倉操作：目標倉庫中的標籤保持與源倉庫一致的原名。",
+    "allTagsHint": "整倉操作：目標儲存庫中的標籤保持與源儲存庫一致的原名。",
     "preview": "目標預覽",
-    "normalizeHint1": "目標名按映象引用規則歸一：預設 registry 補 ",
+    "normalizeHint1": "目標名按映像檔引用規則歸一：預設 registry 補 ",
     "normalizeHint2": "、單段名補 ",
     "normalizeHint3": "。",
     "timeoutLabel": "超時",
@@ -254,11 +254,11 @@
       "failed": "{verb}失敗：{error}"
     },
     "errors": {
-      "targetRequired": "請填寫目標倉庫名",
-      "targetHasTag": "目標倉庫名請勿包含標籤，請在「目標標籤」中填寫",
-      "targetInvalid": "目標倉庫名非法（僅小寫字母數字與 . _ - /）",
+      "targetRequired": "請填寫目標儲存庫名",
+      "targetHasTag": "目標儲存庫名請勿包含標籤，請在「目標標籤」中填寫",
+      "targetInvalid": "目標儲存庫名非法（僅小寫字母數字與 . _ - /）",
       "repoTagNotSupported": "整倉模式不支援指定目標標籤（各標籤保持原名）",
-      "sameRepo": "目標倉庫與源倉庫相同，無需操作",
+      "sameRepo": "目標儲存庫與源儲存庫相同，無需操作",
       "tagInvalid": "目標標籤非法（僅字母數字與 . _ -，長度 1~128）",
       "sameTarget": "目標與源相同，無需操作"
     },
@@ -268,19 +268,19 @@
     }
   },
   "mirror": {
-    "none": "不使用映象源",
+    "none": "不使用映像檔源",
     "custom": "手動輸入…",
     "customPlaceholder": "如 harbor.internal:5000",
     "option": "{host}（{provider}）",
-    "invalid": "映象源地址非法：應為 host[:port]（不含 http:// 或路徑）",
-    "hint1": "預設不使用映象源。選擇映象源僅改變",
+    "invalid": "映像檔源地址非法：應為 host[:port]（不含 http:// 或路徑）",
+    "hint1": "預設不使用映像檔源。選擇映像檔源僅改變",
     "hintStrong": "實際拉取來源",
-    "hint2": "，落地倉庫名仍為上游完整映象名。",
+    "hint2": "，落地儲存庫名仍為上游完整映像檔名。",
     "providers": {
-      "daocloud": "DaoCloud 映象站",
+      "daocloud": "DaoCloud 映像檔站",
       "panel1": "1Panel",
       "ms1": "1ms.run",
-      "xuanyuan": "軒轅映象",
+      "xuanyuan": "軒轅映像檔",
       "dockerproxy": "dockerproxy.net"
     }
   },
@@ -300,7 +300,7 @@
     "unitHour": "小時",
     "invalid": "超時時間非法：請填入不小於 {min} 分鐘的整數（無上限）",
     "unlimitedHint": "不設單次傳輸超時：任務將持續到完成或被手動停止（長時間無響應時請手動停止）。",
-    "hint": "單個標籤單次傳輸的超時（預設 60 分鐘）；拉取超大映象（如 20GB+）可按需增大或選擇「無限制」。同步多個標籤時每個標籤各自計時。"
+    "hint": "單個標籤單次傳輸的超時（預設 60 分鐘）；拉取超大映像檔（如 20GB+）可按需增大或選擇「無限制」。同步多個標籤時每個標籤各自計時。"
   },
   "retry": {
     "count": "{count} 次",
@@ -309,13 +309,13 @@
   },
   "arch": {
     "all": "全部架構",
-    "host": "本地架構"
+    "host": "本機架構"
   },
   "gc": {
     "title": "垃圾回收",
     "unavailable": {
       "title": "垃圾回收能力不可用",
-      "registry_binary_missing": "registry 二進位制不可用：請使用內建映象或配置 --registry-bin",
+      "registry_binary_missing": "registry 二進位制不可用：請使用內建映像檔或配置 --registry-bin",
       "storage_dir_missing": "registry 儲存目錄不存在：請確認已掛載 registry 儲存卷並配置 --registry-storage-dir",
       "fallback": "registry 二進位制或儲存目錄不可用"
     },
@@ -324,20 +324,20 @@
     "storageDir": "儲存目錄",
     "lastRun": "最近回收",
     "nextRun": "下次自動回收",
-    "intro": "垃圾回收刪除未被任何標籤引用的映象層（blob）與未打標籤的 manifest，釋放 registry 儲存空間。回收期間 registry 仍對外服務；建議在低活動時段執行，避免與外部映象推送併發。",
+    "intro": "垃圾回收刪除未被任何標籤引用的映像檔層（blob）與未打標籤的 manifest，釋放 registry 儲存空間。回收期間 registry 仍對外服務；建議在低活動時段執行，避免與外部映像檔推送並行。",
     "auto": {
       "title": "自動回收",
       "enable": "啟用自動回收",
       "enableHint": "預設關閉；啟用後按間隔自動執行（不立即觸發）",
       "interval": "回收間隔",
-      "deleteUntagged": "刪除無標籤映象",
-      "deleteUntaggedHint": "回收改名 / 摘標籤後遺留的未打標籤 manifest 與其映象層",
-      "current": "當前：{interval}",
+      "deleteUntagged": "刪除無標籤映像檔",
+      "deleteUntaggedHint": "回收改名 / 摘標籤後遺留的未打標籤 manifest 與其映像檔層",
+      "current": "目前：{interval}",
       "save": "儲存自動回收配置"
     },
     "manual": {
       "title": "立即回收",
-      "deleteUntagged": "刪除無標籤映象",
+      "deleteUntagged": "刪除無標籤映像檔",
       "dryRun": "預演",
       "dryRunHint": "僅統計將刪除的物件，不實際刪除任何資料",
       "run": "立即回收",
@@ -381,7 +381,7 @@
     }
   },
   "settings": {
-    "title": "倉庫設定",
+    "title": "儲存庫設定",
     "tabs": {
       "registry": "上游認證",
       "proxy": "代理"
@@ -389,7 +389,7 @@
     "auth": {
       "intro1": "配置上游 registry 的使用者名稱/密碼。拉取或同步命中該地址時，會先盡力執行 ",
       "introCode": "skopeo login",
-      "intro2": "（登入失敗不中止拉取）。密碼僅儲存在裝置本地，介面不回顯。",
+      "intro2": "（登入失敗不中止拉取）。密碼僅儲存在裝置本機，介面不回顯。",
       "host": "Registry",
       "username": "使用者名稱",
       "password": "密碼",
@@ -407,7 +407,7 @@
     "deleteConfirm": "刪除 {host} 的認證資訊？",
     "empty": "尚未配置上游 registry 認證（預設匿名拉取）",
     "proxy": {
-      "intro1": "啟用後，拉取/同步映象時會給 skopeo 程序注入以下代理環境變數；本地 registry 與迴環地址會自動加入 ",
+      "intro1": "啟用後，拉取/同步映像檔時會給 skopeo 程序注入以下代理環境變數；本機 registry 與迴環地址會自動加入 ",
       "introCode": "no_proxy",
       "intro2": "。",
       "enable": "啟用代理",
@@ -425,28 +425,28 @@
   },
   "guide": {
     "title": "接入指引",
-    "intro": "透過本倉庫中轉第三方映象：上傳時保留上游完整名稱，下載時經 socat + 127.0.0.1 免 HTTPS 並 retag 還原上游名稱。推薦使用 image-hub.sh 一鍵執行（自動建立並清理 socat）。",
+    "intro": "透過本儲存庫中轉第三方映像檔：上傳時保留上游完整名稱，下載時經 socat + 127.0.0.1 免 HTTPS 並 retag 還原上游名稱。推薦使用 image-hub.sh 一鍵執行（自動建立並清理 socat）。",
     "address": "Registry 地址",
     "addressHint": "（host 網路 HTTP，無認證）",
     "chooseAddress": "選擇網絡卡地址",
     "copy": "複製",
-    "upstream": "上游映象名",
+    "upstream": "上游映像檔名",
     "upstreamPlaceholder": "docker.io/foo/bar:tag",
-    "invalid": "格式應為 倉庫:標籤，如 docker.io/foo/bar:tag（或 alpine:3）",
-    "normalized": "歸一的映象名：{ref}；上傳到本倉庫後的中轉引用：{local}（registry 中儲存的倉庫名即為上游完整名稱 {repository}）",
+    "invalid": "格式應為 儲存庫:標籤，如 docker.io/foo/bar:tag（或 alpine:3）",
+    "normalized": "歸一的映像檔名：{ref}；上傳到本儲存庫後的中轉引用：{local}（registry 中儲存的儲存庫名即為上游完整名稱 {repository}）",
     "upload": {
-      "title": "一、上傳映象（在映象來源機器執行）",
+      "title": "一、上傳映像檔（在映像檔來源機器執行）",
       "oneTitle": "一鍵上傳（指令碼自動完成 socat 對映、打標籤、推送與 socat 清理）"
     },
     "download": {
-      "title": "二、下載映象（在目標機器執行，拉取後名稱與上游一致）",
+      "title": "二、下載映像檔（在目標機器執行，拉取後名稱與上游一致）",
       "oneTitle": "一鍵下載（指令碼自動完成 socat 對映、拉取、還原上游名稱與 socat 清理）"
     },
     "mode": {
       "one": "一鍵執行（推薦）",
       "manual": "手動執行"
     },
-    "noCommand": "請填寫合法的上游映象名並選擇 registry 地址",
+    "noCommand": "請填寫合法的上游映像檔名並選擇 registry 地址",
     "downloadAlt": "也可先下載再執行：",
     "prereq": "需目標機器具備 docker 與 socat；指令碼不硬編碼地址，經 --ih-addr 傳入。",
     "copyAll": "複製全部",
@@ -461,17 +461,17 @@
         "delete": "刪除與回收",
         "security": "安全邊界"
       },
-      "nameItem": "上傳時映象的本地名即為 registry 中儲存的倉庫名。將上游完整名稱 {upstream} 整體保留為本地名的一段（<registry-ip>:{port}/{upstream}:tag），registry 中的倉庫名天然即為上游名稱，tag 不變。",
-      "socatItem": "docker 對 127.0.0.1:<埠> 預設按 HTTP 處理，對其它主機名預設要求 HTTPS。一鍵指令碼（image-hub.sh）會自動挑選本地空閒埠建立 socat 對映並在退出時盡力清理（含訊號中斷），埠衝突自動退避；手動執行時請務必執行末步以停止後臺 socat。若目標機器就是本裝置，可直接使用 registry 地址，無需 socat。",
+      "nameItem": "上傳時映像檔的本機名即為 registry 中儲存的儲存庫名。將上游完整名稱 {upstream} 整體保留為本機名的一段（<registry-ip>:{port}/{upstream}:tag），registry 中的儲存庫名天然即為上游名稱，tag 不變。",
+      "socatItem": "docker 對 127.0.0.1:<埠> 預設按 HTTP 處理，對其它主機名預設要求 HTTPS。一鍵指令碼（image-hub.sh）會自動挑選本機空閒埠建立 socat 對映並在退出時盡力清理（含訊號中斷），埠衝突自動退避；手動執行時請務必執行末步以停止後臺 socat。若目標機器就是本裝置，可直接使用 registry 地址，無需 socat。",
       "scriptItem": "{command} 或直接管道執行；指令碼僅依賴 bash / docker / socat，不硬編碼地址。（管理面經 Traefik 以自簽名證書提供 HTTPS，故 curl 使用 -k 跳過證書校驗。）",
-      "deleteItem": "registry 僅支援按 manifest digest 刪除；刪除後映象層（blob）需 registry 垃圾回收（GC）才會釋放磁碟。",
+      "deleteItem": "registry 僅支援按 manifest digest 刪除；刪除後映像檔層（blob）需 registry 垃圾回收（GC）才會釋放磁碟。",
       "securityItem": "registry 為 HTTP、無認證，僅適用於內網受信環境；請勿直接暴露到不可信網路。"
     }
   },
   "tasks": {
     "title": "任務進度",
     "refresh": "重新整理",
-    "empty": "暫無任務。點選「拉取映象」「垃圾回收」或對某個映象執行「同步」後在此檢視進度。",
+    "empty": "暫無任務。點選「拉取映像檔」「垃圾回收」或對某個映像檔執行「同步」後在此檢視進度。",
     "status": {
       "pending": "等待中",
       "running": "進行中",
@@ -485,16 +485,16 @@
       "login": "登入上游",
       "loginRunning": "正在登入上游 registry",
       "preparing": "獲取清單",
-      "preparingRunning": "正在獲取映象清單",
-      "copying": "複製映象層",
-      "copyingSub": "正在複製映象 —— 第 {current}/{total} 個子映象",
-      "copyingSubLayers": "正在複製映象 —— 第 {current}/{total} 個子映象（已複製 {layers} 層）",
-      "copyingLayers": "正在複製映象層（已複製 {count} 層）",
+      "preparingRunning": "正在獲取映像檔清單",
+      "copying": "複製映像檔層",
+      "copyingSub": "正在複製映像檔 —— 第 {current}/{total} 個子映像檔",
+      "copyingSubLayers": "正在複製映像檔 —— 第 {current}/{total} 個子映像檔（已複製 {layers} 層）",
+      "copyingLayers": "正在複製映像檔層（已複製 {count} 層）",
       "writing": "寫入清單",
       "writingRunning": "正在寫入 manifest",
       "storing": "正在寫入簽名",
       "gc": "掃描並回收",
-      "gcStart": "正在掃描並回收未被引用的映象層…",
+      "gcStart": "正在掃描並回收未被引用的映像檔層…",
       "gcDryStart": "正在預演垃圾回收（不會刪除任何資料）…",
       "gcProgress": "垃圾回收進行中（已刪除 {blobs} 個 blob / {manifests} 個 manifest）",
       "done": "已完成",
@@ -533,7 +533,7 @@
     },
     "counts": {
       "items": "標籤 {done}/{total}",
-      "sub": "子映象 {current}/{total}",
+      "sub": "子映像檔 {current}/{total}",
       "layers": "已複製 {count} 層"
     },
     "action": {
@@ -551,7 +551,7 @@
       "cleaned": "已清理任務記錄"
     },
     "meta": {
-      "mirror": "映象源：{mirror}",
+      "mirror": "映像檔源：{mirror}",
       "arch": "架構：{arch}",
       "timeout": "超時：{timeout}",
       "retry": "失敗重試：{retry}",
@@ -564,41 +564,41 @@
       "dest": "落地"
     },
     "logs": {
-      "header": "詳細日誌（{count} 行，供排障）"
+      "header": "詳細記錄（{count} 行，供排障）"
     },
     "hint": {
       "timeout": "傳輸超時：重新發起時可增大「超時」時間（或選擇「無限制」），也可提高「失敗重試」次數",
-      "transferFailed": "傳輸失敗：可增大超時 / 重試次數，或檢查上游地址與網路連通性（也可更換映象源）",
-      "retries": "多次嘗試後仍失敗：請檢查上游地址與網路連通性，或更換映象源後重試"
+      "transferFailed": "傳輸失敗：可增大超時 / 重試次數，或檢查上游地址與網路連通性（也可更換映像檔源）",
+      "retries": "多次嘗試後仍失敗：請檢查上游地址與網路連通性，或更換映像檔源後重試"
     }
   },
   "commands": {
     "pull": {
       "socat": "將遠端 {ip}:{port} 對映到本機 {port} 埠（docker 對 127.0.0.1 預設走 HTTP，無需配置 HTTPS）",
-      "pull": "拉取中轉倉庫映象",
-      "tag": "去除字首，還原上游映象名稱",
-      "rmi": "刪除中轉倉庫映象",
-      "stop": "停止後臺 socat 埠對映程序（避免長期佔用本地埠）"
+      "pull": "拉取中轉儲存庫映像檔",
+      "tag": "去除字首，還原上游映像檔名稱",
+      "rmi": "刪除中轉儲存庫映像檔",
+      "stop": "停止後臺 socat 埠對映程序（避免長期佔用本機埠）"
     },
     "push": {
       "socat": "將遠端 {ip}:{port} 對映到本機 {port} 埠",
-      "tag": "給上游映象打上中轉倉庫標籤（保留上游完整名稱，如 docker.io/foo/bar）",
-      "push": "推送映象到中轉倉庫",
-      "stop": "停止後臺 socat 埠對映程序（避免長期佔用本地埠）"
+      "tag": "給上游映像檔打上中轉儲存庫標籤（保留上游完整名稱，如 docker.io/foo/bar）",
+      "push": "推送映像檔到中轉儲存庫",
+      "stop": "停止後臺 socat 埠對映程序（避免長期佔用本機埠）"
     }
   },
   "errors": {
-    "20801": "引數不合法：請檢查映象名 / 標籤 / 請求引數",
-    "20802": "無法連線本地 registry 服務",
-    "20803": "目標映象、倉庫或標籤不存在",
-    "20804": "映象刪除失敗（registry 可能未開啟刪除能力）",
+    "20801": "引數不合法：請檢查映像檔名 / 標籤 / 請求引數",
+    "20802": "無法連線本機 registry 服務",
+    "20803": "目標映像檔、儲存庫或標籤不存在",
+    "20804": "映像檔刪除失敗（registry 可能未開啟刪除能力）",
     "20805": "平臺介面呼叫失敗，請稍後重試",
-    "20806": "本地檔案讀寫失敗，請檢查資料目錄",
-    "20807": "映象傳輸失敗：請檢查上游地址、網路連通性或映象源",
+    "20806": "本機檔案讀寫失敗，請檢查資料目錄",
+    "20807": "映像檔傳輸失敗：請檢查上游地址、網路連通性或映像檔源",
     "20808": "任務不存在或已被清理",
-    "20809": "映象引用不合法：請檢查映象名 / 標籤 / 架構格式",
+    "20809": "映像檔引用不合法：請檢查映像檔名 / 標籤 / 架構格式",
     "20810": "任務已取消",
-    "20811": "registry 垃圾回收執行失敗：請檢視任務日誌",
+    "20811": "registry 垃圾回收執行失敗：請檢視任務記錄",
     "20812": "registry 垃圾回收能力不可用",
     "unknown": "操作失敗，請稍後重試",
     "unknownWithCode": "操作失敗（錯誤碼 {code}），請稍後重試"

@@ -4,7 +4,7 @@
   },
   "routes": {
     "plaza": "模型廣場",
-    "cards": "本地模型卡片",
+    "cards": "本機模型卡片",
     "nodes": "節點管理",
     "nodeDetail": "節點詳情",
     "runs": "執行配置",
@@ -89,7 +89,7 @@
       "error": "異常"
     },
     "source": {
-      "local": "本地",
+      "local": "本機",
       "plaza": "廣場"
     },
     "vrouter": {
@@ -174,25 +174,25 @@
     "20717": "節點硬體掃描失敗",
     "20718": "model-hub 中無匹配模型變體",
     "20719": "部署衝突（節點主機名重複或已有執行中配置）",
-    "20720": "當前狀態不允許該操作",
+    "20720": "目前狀態不允許該操作",
     "20721": "Temporal 連線或 workflow 啟動失敗",
     "20722": "生命週期階段指令碼失敗",
     "20723": "模型包分發或解壓失敗",
-    "20724": "本地模型卡片包非法",
+    "20724": "本機模型卡片包非法",
     "20725": "卡片 lifecycle-order 取值非法",
     "20726": "資料庫配置非法",
     "20727": "所選節點數超出模型卡片上限",
-    "20728": "卡片宣告的映象在節點與 image-hub 上均不存在",
-    "20729": "經 image-hub 拉取映象失敗或拉取後仍缺失",
+    "20728": "卡片宣告的映像檔在節點與 image-hub 上均不存在",
+    "20729": "經 image-hub 拉取映像檔失敗或拉取後仍缺失",
     "20730": "image-hub 地址無法確定或不可達",
     "20731": "統一閘道器（V-Scheduler）不可用",
-    "20732": "本地反代啟動或埠繫結失敗",
-    "20733": "節點 SSH 認證方式或憑據組合非法",
+    "20732": "本機反向代理啟動或埠繫結失敗",
+    "20733": "節點 SSH 認證方式或憑證組合非法",
     "20734": "節點監控元件部署失敗",
     "20735": "consul 不可達或註冊登出失敗",
     "20736": "prometheus 不可達或查詢失敗",
-    "20737": "監控映象在節點與 image-hub 上均不存在，請前往 image-hub 下載對應映象後重試",
-    "20738": "經 image-hub 拉取監控映象失敗，請檢查 image-hub 連線或映象完整性後重試",
+    "20737": "監控映像檔在節點與 image-hub 上均不存在，請前往 image-hub 下載對應映像檔後重試",
+    "20738": "經 image-hub 拉取監控映像檔失敗，請檢查 image-hub 連線或映像檔完整性後重試",
     "20739": "GPU 監控元件啟動失敗",
     "20740": "ComfyUI 權重引數非法",
     "20741": "ComfyUI 權重連結已存在",
@@ -200,12 +200,12 @@
     "20743": "model-hub 中不存在指定的模型或檔案",
     "20744": "建立或刪除 ComfyUI 權重軟連結失敗",
     "20745": "權重覆蓋非法（來源 / 權重 id 不成對或取值非法）",
-    "20746": "映象覆蓋非法（條目型別 / 架構 / 映象引用 / 條數）",
+    "20746": "映像檔覆蓋非法（條目型別 / 架構 / 映像檔引用 / 條數）",
     "20747": "額外環境變數非法（鍵名 / 保留字首 / 與卡片引數衝突）",
     "20748": "自動重啟配置非法（策略需為 never / unless-stop，連續失敗次數需在 1~100 之間）",
     "20749": "無法透過 sudo 以 root 執行命令，請檢查非互動 sudo 許可權、sudo 密碼或免密配置",
-    "20750": "權重所在儲存空間的 NFS 共享不可用。請在平臺「儲存空間」中開啟 NFS 共享並確認儲存空間已掛載後重試。",
-    "20751": "啟動所需權重或映象缺失，請下載後重試。",
+    "20750": "權重所在儲存空間的 NFS 共用不可用。請在平臺「儲存空間」中開啟 NFS 共用並確認儲存空間已掛載後重試。",
+    "20751": "啟動所需權重或映像檔缺失，請下載後重試。",
     "20752": "啟動前資源檢查超時，請檢查節點與 image-hub 的連線後重試。",
     "20753": "本機節點執行失敗，請確認 modelinfer 容器已啟用 pid: host 與 privileged: true",
     "20754": "卡片檔案 Override 非法（僅允許 scripts/ 下已存在的 UTF-8 文字檔案）",
@@ -248,7 +248,7 @@
   },
   "plaza": {
     "title": "模型廣場",
-    "subtitle": "瀏覽模型倉庫中的模型卡片，選擇版本下載登記到本地；本地已有版本會標記為「已下載」",
+    "subtitle": "瀏覽模型儲存庫中的模型卡片，選擇版本下載登記到本機；本機已有版本會標記為「已下載」",
     "stats": {
       "sources": "來源",
       "cards": "模型卡片",
@@ -260,7 +260,7 @@
       "switchSource": "切換來源"
     },
     "currentSource": {
-      "label": "當前來源",
+      "label": "目前來源",
       "cardsCount": "{count} 張卡片",
       "lastSynced": "最近同步",
       "none": "未選擇"
@@ -273,7 +273,7 @@
       "noDescription": "（無描述）",
       "latestVersion": "最新版本",
       "weight": "權重",
-      "images": "映象",
+      "images": "映像檔",
       "registered": "已下載",
       "unregistered": "未下載",
       "versionsCount": "共 {count} 個版本",
@@ -290,7 +290,7 @@
       "empty": "暫無來源",
       "add": "新增來源",
       "columns": {
-        "current": "當前",
+        "current": "目前",
         "name": "名稱",
         "address": "地址",
         "cardCount": "卡片數",
@@ -322,15 +322,15 @@
       "deleted": "來源已刪除"
     },
     "download": {
-      "registered": "{model}{'@'}{version} 已下載並登記到本地模型卡片"
+      "registered": "{model}{'@'}{version} 已下載並登記到本機模型卡片"
     },
     "manifest": {
       "title": "模型卡片詳情：{id}",
       "copyRaw": "複製 manifest 原文",
       "parseFailed": "manifest 解析失敗，展示原文",
       "basicInfo": "基本資訊",
-      "imagesSection": "執行時映象",
-      "imagesEmpty": "未宣告映象",
+      "imagesSection": "執行時映像檔",
+      "imagesEmpty": "未宣告映像檔",
       "configsSection": "可用配置（configs，{count} 項）",
       "configsEmpty": "該卡片無可用配置",
       "lifecycleSection": "生命週期（lifecycle，{count} 個階段）",
@@ -340,7 +340,7 @@
       "maxNodes": "最多 {count} 個節點",
       "columns": {
         "image": {
-          "name": "映象",
+          "name": "映像檔",
           "arch": "適用架構"
         },
         "config": {
@@ -372,24 +372,24 @@
     }
   },
   "cards": {
-    "title": "本地模型卡片",
-    "subtitle": "上傳本地模型卡片包，管理已下載 / 已上傳到本地的模型卡片；同一卡片的多個版本聚合展示",
-    "upload": "上傳本地模型卡片包",
-    "statCards": "本地卡片",
+    "title": "本機模型卡片",
+    "subtitle": "上傳本機模型卡片包，管理已下載 / 已上傳到本機的模型卡片；同一卡片的多個版本聚合展示",
+    "upload": "上傳本機模型卡片包",
+    "statCards": "本機卡片",
     "statVersions": "版本總數",
     "statSize": "卡片包總大小",
     "plazaServerAlert": "模型廣場服務端：{server}（在「模型廣場」頁瀏覽並下載版本）",
     "searchPlaceholder": "搜尋名稱 / 卡片 id / 權重",
     "allFamilies": "全部家族",
     "allSources": "全部來源",
-    "sourceLocal": "本地",
+    "sourceLocal": "本機",
     "sourcePlaza": "廣場",
     "sortByName": "按名稱",
     "sortBySize": "按卡片包大小",
     "sortByVersions": "按版本數",
     "sortByLatest": "按最近登記",
     "weight": "權重",
-    "images": "映象",
+    "images": "映像檔",
     "versionsSuffix": "個版本",
     "cardSizeTooltip": "卡片定義包（model.tar.gz）體積；模型權重經 model-hub 分發，不計入此處",
     "cardPackage": "卡片包",
@@ -398,16 +398,16 @@
     "manageVersions": "版本管理",
     "noMatch": "沒有符合篩選條件的卡片",
     "clearFilters": "清除篩選",
-    "emptyTitle": "暫無本地模型卡片",
-    "emptyHint": "可在右上角上傳模型卡片包，或到「模型廣場」頁從模型倉庫下載登記",
+    "emptyTitle": "暫無本機模型卡片",
+    "emptyHint": "可在右上角上傳模型卡片包，或到「模型廣場」頁從模型儲存庫下載登記",
     "totalCount": "共 {total} 張卡片",
     "filteredHint": "已篩選：{shown} / {total} 張卡片",
     "modalTitle": "版本管理：{id}",
     "latestTag": "最新",
     "noVersions": "該卡片暫無版本",
-    "uploadSuccess": "本地模型卡片已登記：{name}（{modelId}{'@'}{version}）",
-    "deleteTitle": "刪除本地模型版本",
-    "deleteConfirm": "確定刪除 {modelId}{'@'}{version}？本地檔案（model.tar.gz 與解壓目錄）一併刪除。",
+    "uploadSuccess": "本機模型卡片已登記：{name}（{modelId}{'@'}{version}）",
+    "deleteTitle": "刪除本機模型版本",
+    "deleteConfirm": "確定刪除 {modelId}{'@'}{version}？本機檔案（model.tar.gz 與解壓目錄）一併刪除。",
     "deleted": "已刪除",
     "columns": {
       "version": "版本",
@@ -422,10 +422,10 @@
     "subtitle": "維護算力節點臺賬（SSH 密碼/金鑰或本機 nsenter + 環境與 GPU 掃描 + NCCL 網絡卡配置）；節點詳情頁展示完整配置",
     "addNode": "新增節點",
     "primaryNode": "主節點（本機）",
-    "primaryAccessDisabled": "宿主機執行許可權未開啟",
+    "primaryAccessDisabled": "主機執行許可權未開啟",
     "primaryUnavailable": "不可用",
     "primaryPending": "本機推理節點尚未就緒",
-    "addLocalNode": "新增當前節點",
+    "addLocalNode": "新增目前節點",
     "searchPlaceholder": "搜尋名稱 / 主機 / 主機名 / GPU",
     "rescan": "重掃",
     "editConfig": "編輯配置",
@@ -511,11 +511,11 @@
       "local": "本機 nsenter"
     },
     "localNode": {
-      "title": "新增當前 VOS 宿主機",
-      "hint": "無需 SSH 使用者名稱或密碼：modelinfer 透過 nsenter 在宿主機 root 名稱空間執行命令。請先在應用配置中啟用 pid: host 與 privileged。",
-      "tag": "當前節點",
+      "title": "新增目前 VOS 主機",
+      "hint": "無需 SSH 使用者名稱或密碼：modelinfer 透過 nsenter 在主機 root 名稱空間執行命令。請先在應用配置中啟用 pid: host 與 privileged。",
+      "tag": "目前節點",
       "ncclHint": "本機可單獨部署，也可與遠端節點共同部署多節點模型。若用於多節點，請確認下方 NCCL 網絡卡與 IB 裝置選擇正確。",
-      "editHint": "本機節點無需 SSH 憑據；可修改名稱與 NCCL 網絡卡配置。"
+      "editHint": "本機節點無需 SSH 憑證；可修改名稱與 NCCL 網絡卡配置。"
     },
     "form": {
       "nodeName": "節點名稱",
@@ -551,10 +551,10 @@
     "config": {
       "general": "通用配置",
       "enableFscache": "啟用 fscache",
-      "fscacheHint": "開啟後在該節點掛載 model-hub NFS 時傳入 fsc 引數（啟用本地快取，協議版本由客戶端與服務端協商）",
+      "fscacheHint": "開啟後在該節點掛載 model-hub NFS 時傳入 fsc 引數（啟用本機快取，協定版本由客戶端與服務端協商）",
       "nvidia": "NVIDIA 專屬配置（NCCL）",
       "socketIfname": "NCCL_SOCKET_IFNAME（控制面網絡卡）",
-      "socketIfnamePlaceholder": "預設取當前 IP 所在網絡卡",
+      "socketIfnamePlaceholder": "預設取目前 IP 所在網絡卡",
       "ibHca": "NCCL_IB_HCA（IB 裝置，可空）",
       "ibHcaPlaceholder": "無 IB 裝置可留空",
       "advanced": "高階配置",
@@ -647,7 +647,7 @@
       "deploy": "部署 / 重新部署",
       "progress": "部署進度",
       "listenPort": "監聽埠",
-      "image": "映象",
+      "image": "映像檔",
       "serviceId": "服務 ID",
       "lastDeployed": "最近部署",
       "failed": "該元件部署失敗（可點「部署進度」檢視步驟，或重新部署）",
@@ -658,13 +658,13 @@
       "serviceName": "服務名",
       "deployFailed": "部署失敗",
       "componentEmpty": "尚未發起該元件部署",
-      "unknownImage": "對應映象",
+      "unknownImage": "對應映像檔",
       "imageHub": {
-        "missing": "需要前往 image-hub，下載 {image} 映象後重新部署。",
-        "pullFailed": "經 image-hub 拉取 {image} 映象失敗，請前往 image-hub 確認映象可下載後重新部署。",
-        "unreachable": "無法連線 image-hub 獲取 {image} 映象，請檢查 image-hub 地址與網路，或前往 image-hub 下載後重新部署。"
+        "missing": "需要前往 image-hub，下載 {image} 映像檔後重新部署。",
+        "pullFailed": "經 image-hub 拉取 {image} 映像檔失敗，請前往 image-hub 確認映像檔可下載後重新部署。",
+        "unreachable": "無法連線 image-hub 獲取 {image} 映像檔，請檢查 image-hub 地址與網路，或前往 image-hub 下載後重新部署。"
       },
-      "openImageHub": "前往 image-hub 下載映象"
+      "openImageHub": "前往 image-hub 下載映像檔"
     },
     "metrics": {
       "title": "節點指標"
@@ -682,7 +682,7 @@
   },
   "runs": {
     "title": "執行配置",
-    "subtitle": "已登記模型卡片（指定版本）+ 模型變體 + 節點（含 head）+ 引數；同一節點可同時承載多個執行配置，請為併發例項配置不同的服務埠與資源引數",
+    "subtitle": "已登記模型卡片（指定版本）+ 模型變體 + 節點（含 head）+ 引數；同一節點可同時承載多個執行配置，請為並行例項配置不同的服務埠與資源引數",
     "newConfig": "新建執行配置",
     "editConfig": "編輯執行配置",
     "searchPlaceholder": "搜尋名稱 / 模型卡片 / 權重",
@@ -729,7 +729,7 @@
     "deletedNode": "節點已刪除",
     "missingNodesReplaced": "已移除失效節點（{nodes}），請重新選擇節點後儲存",
     "startBlockedByMissingNode": "存在已刪除的節點，無法啟動；請先編輯執行配置並重新選擇節點",
-    "nodeLimitHint": "該模型卡片最多支援 {max} 個節點（當前已選 {selected} 個）",
+    "nodeLimitHint": "該模型卡片最多支援 {max} 個節點（目前已選 {selected} 個）",
     "nodeJoin": "、",
     "maxNodesTrimmed": "該模型卡片最多支援 {max} 個節點，已自動取消多餘的選擇",
     "maxNodesTruncated": "該模型卡片最多支援 {max} 個節點，已按上限保留前 {max} 個",
@@ -750,18 +750,18 @@
       "description": "尚未提交啟動任務。請下載以下資源，等待下載完成後重新檢查並啟動。",
       "checking": "正在檢查資源",
       "weights": "缺失權重",
-      "weightHint": "前往 V-Scheduler 的模型倉庫，按下方來源和名稱下載權重。可點選名稱旁的圖示複製。",
-      "images": "缺失映象",
-      "imageHint": "以下映象在所需節點與 image-hub 中均不可用。請前往 image-hub，使用包含倉庫和標籤的完整名稱下載。",
+      "weightHint": "前往 V-Scheduler 的模型儲存庫，按下方來源和名稱下載權重。可點選名稱旁的圖示複製。",
+      "images": "缺失映像檔",
+      "imageHint": "以下映像檔在所需節點與 image-hub 中均不可用。請前往 image-hub，使用包含儲存庫和標籤的完整名稱下載。",
       "openWeights": "前往 V-Scheduler 下載權重",
-      "openImages": "前往 image-hub 下載映象",
+      "openImages": "前往 image-hub 下載映像檔",
       "retry": "重新檢查並啟動"
     },
     "stopTitle": "停止執行配置",
     "stopContent": "確定停止 {name}？將執行停止指令碼並解除 NFS 掛載。",
     "stopSubmitted": "已提交停止",
     "forceStopTitle": "強制停止執行配置",
-    "forceStopContent": "確定強制停止 {name}？無論當前是否處於執行中，都會重新下發停止清理（停止指令碼 + 解除安裝 NFS），用於清除殘留容器或卡死的異常狀態。",
+    "forceStopContent": "確定強制停止 {name}？無論目前是否處於執行中，都會重新下發停止清理（停止指令碼 + 解除安裝 NFS），用於清除殘留容器或卡死的異常狀態。",
     "forceStopSubmitted": "已提交強制停止",
     "deleteTitle": "刪除執行配置",
     "deleteContent": "確定刪除 {name}？",
@@ -771,10 +771,10 @@
       "namePlaceholder": "如 qwen3-mock-test",
       "step1": "選擇模型卡片與版本",
       "card": "模型卡片",
-      "cardPlaceholder": "選擇本地模型卡片（在「本地模型卡片」頁上傳或下載）",
+      "cardPlaceholder": "選擇本機模型卡片（在「本機模型卡片」頁上傳或下載）",
       "version": "版本",
       "versionPlaceholder": "選擇該卡片的版本",
-      "noAvailableVersion": "該卡片暫無可用版本，請到「本地模型卡片」頁上傳卡片包或到「模型廣場」頁下載",
+      "noAvailableVersion": "該卡片暫無可用版本，請到「本機模型卡片」頁上傳卡片包或到「模型廣場」頁下載",
       "step2": "選擇模型變體（來自 model-hub）",
       "noVariant": "未找到匹配模型（無法建立）",
       "noVariantOverridden": "卡片預設權重未在 model-hub 中命中，但已指定權重覆蓋，可直接建立。",
@@ -789,13 +789,13 @@
       "serveModelName": "模型名稱（OpenAI 對外模型名）",
       "serveModelNamePlaceholder": "留空 = 取模型卡片權重末段，如 Qwen3.8-27B",
       "serveApiKeyEdit": "API Key（留空 = 沿用現值）",
-      "serveApiKeyCreate": "API Key（留空 = 平臺自動生成）",
-      "serveApiKeyPlaceholder": "留空 = 平臺自動生成並持久化",
+      "serveApiKeyCreate": "API Key（留空 = 平臺自動產生）",
+      "serveApiKeyPlaceholder": "留空 = 平臺自動產生並持久化",
       "servePort": "服務埠",
       "urlPrefix": "URL 字首",
       "serveAlert": "這些引數以 MODELINFER_SERVE_* 標準環境變數下發指令碼；模型啟動後自動註冊到 V-Scheduler 統一閘道器（public，預設直接放行、不參與排程），停止時登出。",
-      "step41": "本地反代（可選，快速除錯）",
-      "localProxyEnabled": "開啟本地反代",
+      "step41": "本機反向代理（可選，快速除錯）",
+      "localProxyEnabled": "開啟本機反向代理",
       "localProxyPort": "對映埠",
       "localProxyPortPlaceholder": "留空自動分配 31000~31100",
       "localProxyHint": "開啟後 modelinfer 本機監聽該埠並轉發到 head 節點的 vLLM，便於不經統一閘道器直連除錯。",
@@ -810,23 +810,23 @@
       "step5": "高階 / 除錯引數",
       "configPanelHeader": "模型卡片自定義引數（主要用於除錯，預設摺疊）",
       "noConfigParams": "該模型卡片版本無可配置引數",
-      "step6": "執行配置覆蓋（權重 / 映象 / 額外環境變數）",
-      "overridePanelHeader": "權重與映象覆蓋（預設使用模型卡片宣告）",
-      "overrideAlert": "僅影響當前執行配置：平臺按實際生效的權重掛載 model-hub NFS 目錄，按實際生效的映象做預檢與 image-hub 分發。模型卡片透過 MODELINFER_MODEL_ID / MODELINFER_IMAGE_0 等內建變數感知覆蓋。",
+      "step6": "執行配置覆蓋（權重 / 映像檔 / 額外環境變數）",
+      "overridePanelHeader": "權重與映像檔覆蓋（預設使用模型卡片宣告）",
+      "overrideAlert": "僅影響目前執行配置：平臺按實際生效的權重掛載 model-hub NFS 目錄，按實際生效的映像檔做預檢與 image-hub 分發。模型卡片透過 MODELINFER_MODEL_ID / MODELINFER_IMAGE_0 等內建變數感知覆蓋。",
       "weightOverride": "權重覆蓋",
       "weightOverridePlaceholder": "使用卡片預設：{weight}",
       "weightOverridePlaceholderEmpty": "使用卡片預設權重",
       "weightOption": "{source} · {model}",
       "weightOverrideHint": "僅列出 model-hub 已下載的變體（hf / ms）；如需使用其他權重，請先在 model-hub 下載。",
       "restoreDefault": "恢復卡片預設",
-      "imagesOverride": "映象覆蓋",
-      "imageNamePlaceholder": "映象引用，如 registry.ictrek.internal/ictrek/vllm:v0.6.3",
-      "addImage": "新增映象",
+      "imagesOverride": "映像檔覆蓋",
+      "imageNamePlaceholder": "映像檔引用，如 registry.ictrek.internal/ictrek/vllm:v0.6.3",
+      "addImage": "新增映像檔",
       "archAny": "通用",
-      "imagesOverrideActive": "已覆蓋 {count} 個映象（整體替換卡片宣告）",
-      "imagesOverrideDefault": "使用卡片預設映象：{images}",
+      "imagesOverrideActive": "已覆蓋 {count} 個映像檔（整體替換卡片宣告）",
+      "imagesOverrideDefault": "使用卡片預設映像檔：{images}",
       "imagesOverrideNone": "未宣告",
-      "imagesOverflow": "映象覆蓋最多 {max} 條",
+      "imagesOverflow": "映像檔覆蓋最多 {max} 條",
       "extraEnvPanelHeader": "額外環境變數（卡片 configs 之外的補充）",
       "extraEnvKeyPlaceholder": "變數名，如 VLLM_LOGGING_LEVEL",
       "extraEnvValuePlaceholder": "變數值",
@@ -848,7 +848,7 @@
   "runDetail": {
     "history": {
       "runningNow": "進行中",
-      "currentPrefix": "當前：",
+      "currentPrefix": "目前：",
       "noRuns": "暫無執行記錄",
       "noRunsByType": "該型別下暫無執行記錄",
       "allKinds": "全部型別",
@@ -862,7 +862,7 @@
     },
     "overview": {
       "title": "執行配置詳情：{name}",
-      "subtitle": "狀態概覽、模型資產、執行歷史（啟動 / 停止 / 健康巡檢）、節點級指令碼日誌、結構化資料與容器清單",
+      "subtitle": "狀態概覽、模型資產、執行歷史（啟動 / 停止 / 健康巡檢）、節點級指令碼記錄、結構化資料與容器清單",
       "runConfigId": "執行配置 ID",
       "paramsConfig": "引數配置（{count}）",
       "modelCard": "模型卡片",
@@ -872,10 +872,10 @@
       "modelPath": "模型路徑",
       "cardDefaultWeight": "卡片預設權重：{weight}",
       "overridden": "已覆蓋",
-      "images": "映象",
+      "images": "映像檔",
       "imageSourceCard": "卡片宣告",
       "imageSourceOverride": "執行配置覆蓋",
-      "noImages": "未宣告映象",
+      "noImages": "未宣告映像檔",
       "nodes": "節點",
       "deletedNode": "節點已刪除",
       "missingNodeHint": "該執行配置引用的節點已被刪除，請編輯執行配置並重新選擇節點",
@@ -887,7 +887,7 @@
       "autoRestart": "自動重啟策略",
       "autoRestartOff": "never（未開啟）",
       "autoRestartOn": "unless-stop（連續探活失敗 {count} 次後重啟）",
-      "autoRestartConsecutiveFailures": "當前連續探活失敗 {count}/{threshold} 次",
+      "autoRestartConsecutiveFailures": "目前連續探活失敗 {count}/{threshold} 次",
       "autoRestarting": "自動重啟中 · {phase} · 第 {attempts} 次",
       "autoRestartNextAt": "下次嘗試：",
       "autoRestartPhaseStopping": "停止清理中",
@@ -905,7 +905,7 @@
       "registerVrouter": "註冊到統一閘道器",
       "openaiEndpoint": "OpenAI 端點",
       "modelName": "模型名",
-      "authDisabled": "未啟用鑑權",
+      "authDisabled": "未啟用驗證",
       "portPrefix": "埠 / 字首",
       "vrouterStatus": "統一閘道器狀態",
       "vrouterModelId": "統一閘道器模型 ID",
@@ -914,10 +914,10 @@
       "node": "節點",
       "port": "埠",
       "noAddress": "暫無訪問地址",
-      "comfyuiHint": "在瀏覽器中開啟上述訪問地址即可進入 ComfyUI Web UI；跨網段訪問可開啟下方本地反代。"
+      "comfyuiHint": "在瀏覽器中開啟上述訪問地址即可進入 ComfyUI Web UI；跨網段訪問可開啟下方本機反向代理。"
     },
     "proxy": {
-      "title": "本地反代",
+      "title": "本機反向代理",
       "on": "開",
       "off": "關",
       "listening": "監聽 {port}",
@@ -925,7 +925,7 @@
       "portSettings": "埠設定",
       "expectedPort": "期望埠：",
       "forwardTarget": "轉發目標：",
-      "accessUrl": "反代訪問地址：",
+      "accessUrl": "反向代理訪問地址：",
       "auto": "自動"
     },
     "metrics": {
@@ -937,7 +937,7 @@
       "historyNotRunningEmpty": "推理服務未執行，指標儲存中暫無資料",
       "historyUnreachable": "指標目標不可達（服務可能已停止或正在啟動），展示歷史指標（最近取樣 {time}）",
       "historyUnreachableEmpty": "指標目標不可達（服務可能已停止或正在啟動），指標儲存中暫無資料",
-      "unsupportedEngine": "當前推理引擎（{engine}）暫不支援指標採集",
+      "unsupportedEngine": "目前推理引擎（{engine}）暫不支援指標採集",
       "engineUnknown": "未能識別推理引擎，暫不支援指標採集（可在卡片 start 階段回傳 inference_engine）"
     },
     "tabs": {
@@ -996,7 +996,7 @@
       "resultSummary": "結果摘要",
       "resultSummaryWith": "結果摘要 · {summary}",
       "nodeScriptsAndData": "節點指令碼（{count}）與結構化資料",
-      "noStageLogs": "該階段暫無指令碼日誌",
+      "noStageLogs": "該階段暫無指令碼記錄",
       "outputTruncated": "輸出已截斷（原始 stdout {stdout} / stderr {stderr}）",
       "globalObjects": "全域性物件（階段內跨節點合併）",
       "globalTitle": "[{stage}]（{count} 個節點）",
@@ -1007,7 +1007,7 @@
       "selectRunHint": "請從左側選擇一條執行記錄檢視步驟時間線"
     },
     "containers": {
-      "viewLogs": "檢視日誌",
+      "viewLogs": "檢視記錄",
       "empty": "暫無容器清單（啟動成功後由指令碼彙報）"
     },
     "columns": {
@@ -1021,14 +1021,14 @@
       "scheduledTime": "排程時間",
       "lastFailure": "最近失敗",
       "containerName": "容器名",
-      "image": "映象",
+      "image": "映像檔",
       "sourceStage": "來源階段",
       "updatedAt": "更新時間",
       "action": "操作"
     },
     "logDrawer": {
-      "title": "容器日誌：{title}",
-      "waiting": "（等待日誌…）",
+      "title": "容器記錄：{title}",
+      "waiting": "（等待記錄…）",
       "resume": "繼續跟隨",
       "pause": "暫停",
       "clear": "清空",
@@ -1038,7 +1038,7 @@
       "following": "跟隨中"
     },
     "proxyModal": {
-      "title": "本地反代埠設定",
+      "title": "本機反向代理埠設定",
       "mappedPort": "對映埠",
       "portPlaceholder": "留空 = 自動分配"
     },
@@ -1050,31 +1050,31 @@
       "historyLength": "History 長度",
       "start": "開始",
       "close": "結束",
-      "pendingActivities": "當前 / 待執行活動（{count}）",
-      "noPending": "無當前 / 待執行活動（工作流可能已結束）",
+      "pendingActivities": "目前 / 待執行活動（{count}）",
+      "noPending": "無目前 / 待執行活動（工作流可能已結束）",
       "noData": "無資料"
     },
     "configModal": {
       "title": "引數配置（只讀審查）",
       "columns": {
         "name": "引數名",
-        "value": "當前值"
+        "value": "目前值"
       },
       "rawJson": "原始 JSON",
-      "hint": "僅展示本次執行實際注入指令碼的引數值；修改引數請到執行配置列表的「編輯」（僅未啟動態）。",
+      "hint": "僅展示本次執行實際注入指令碼的引數值；修改引數請到執行配置清單的「編輯」（僅未啟動態）。",
       "empty": "該執行配置未設定自定義引數"
     },
     "msg": {
       "registered": "已註冊到統一閘道器",
       "registerIncomplete": "註冊未完成（{state}）：{error}",
-      "proxyEnabled": "本地反代已開啟",
-      "proxyDisabled": "本地反代已關閉",
+      "proxyEnabled": "本機反向代理已開啟",
+      "proxyDisabled": "本機反向代理已關閉",
       "proxyPortSaved": "埠設定已儲存"
     }
   },
   "settings": {
     "title": "系統設定",
-    "subtitle": "服務健康、平臺接入、V-Scheduler 模型倉庫 / NFS 資訊與執行歷史保留策略",
+    "subtitle": "服務健康、平臺接入、V-Scheduler 模型儲存庫 / NFS 資訊與執行歷史保留策略",
     "notAvailable": "未獲取",
     "none": "（無）",
     "health": {
@@ -1092,20 +1092,20 @@
       "healthKeep": "健康巡檢保留最近",
       "runKeep": "啟動 / 停止保留最近",
       "timesLimit": "次（上限 {max}）",
-      "hint": "超出保留數的執行記錄及其日誌 / 結構化資料會被自動清理"
+      "hint": "超出保留數的執行記錄及其記錄 / 結構化資料會被自動清理"
     },
     "vrouter": {
       "title": "統一閘道器（V-Scheduler）",
       "installed": "已安裝",
       "reachable": "可達",
-      "credential": "註冊憑據",
+      "credential": "註冊憑證",
       "credentialReady": "已就緒",
       "credentialMissing": "缺失",
       "registeredCount": "已註冊執行配置",
       "message": "說明"
     },
     "hub": {
-      "title": "V-Scheduler 模型倉庫共享目錄",
+      "title": "V-Scheduler 模型儲存庫共用目錄",
       "dir": "目錄",
       "exists": "存在",
       "hfCount": "HF 模型數",
@@ -1113,9 +1113,9 @@
       "readyModels": "已就緒模型"
     },
     "nfs": {
-      "title": "模型倉庫 / NFS 解析",
+      "title": "模型儲存庫 / NFS 解析",
       "configName": "配置名",
-      "hostPath": "宿主機路徑",
+      "hostPath": "主機路徑",
       "volume": "儲存空間",
       "volumeUuid": "儲存空間 UUID",
       "server": "NFS 服務端",
@@ -1129,22 +1129,22 @@
     "msg": {
       "settingsLoadFailed": "保留策略讀取失敗：",
       "settingsSaved": "保留策略已儲存",
-      "hubLoadFailed": "模型倉庫資訊獲取失敗："
+      "hubLoadFailed": "模型儲存庫資訊獲取失敗："
     }
   },
   "fileOverride": {
     "title": "卡片檔案 Override：{name}",
     "hint": "只允許覆蓋模型卡片 scripts/ 下的文字指令碼；原始卡片不會被修改。每個執行配置獨立維護，最多 {max} 個檔案；切換卡片版本會清除全部 override。",
-    "runningHint": "該執行配置當前處於活躍狀態。儲存後不會立即修改執行中的節點檔案，將在下一次啟動時生效。",
+    "runningHint": "該執行配置目前處於活躍狀態。儲存後不會立即修改執行中的節點檔案，將在下一次啟動時生效。",
     "files": "指令碼檔案（已覆蓋 {overridden} / {total}）",
     "empty": "模型卡片沒有可覆蓋的 scripts 檔案",
     "overridden": "已覆蓋",
     "editing": "正在編輯該執行配置的 override",
-    "copyHint": "儲存後將從原始指令碼複製一份 override，僅屬於當前執行配置",
+    "copyHint": "儲存後將從原始指令碼複製一份 override，僅屬於目前執行配置",
     "create": "建立 Override",
     "restoreOriginal": "刪除並恢復原始",
     "viewOriginal": "檢視卡片原始內容",
-    "size": "當前 {size} / 上限 {max}",
+    "size": "目前 {size} / 上限 {max}",
     "unsaved": "未儲存",
     "selectFile": "請選擇一個指令碼檔案",
     "delete": {
@@ -1228,7 +1228,7 @@
       "tempGpu": "GPU",
       "tempMem": "視訊記憶體",
       "power": "功耗",
-      "powerCurrent": "當前",
+      "powerCurrent": "目前",
       "powerLimit": "上限",
       "clocks": "時鐘",
       "clocksGraphics": "圖形",
