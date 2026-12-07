@@ -19,7 +19,7 @@ routers:
     embed: true
   - id: inference
     kind: page
-    title: {zh-CN: 推理部署, en: Inference Deployments, zh-TW: 推論部署, ja: 推論デプロイ, ko: 추론 배포, ru: Развёртывания инференса, fr: Déploiements d’inférence}
+    title: {zh-CN: 推理部署, en: Inference Deployments, zh-TW: 推理部署, ja: 推論デプロイ, ko: 추론 배포, ru: Развёртывания инференса, fr: Déploiements d’inférence}
     icon: lucide:server
     iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=inference
     order: 217
@@ -27,7 +27,7 @@ routers:
     embed: true
   - id: playground
     kind: page
-    title: {zh-CN: 试聊, en: Playground, zh-TW: 試聊, ja: チャット試用, ko: 채팅 테스트, ru: Тестовый чат, fr: Essai de chat}
+    title: {zh-CN: 试聊, en: Playground, zh-TW: 對話測試, ja: チャット試用, ko: 채팅 테스트, ru: Тестовый чат, fr: Essai de chat}
     icon: lucide:message-square
     iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=playground
     order: 218
@@ -43,7 +43,7 @@ routers:
     embed: true
   - id: image-hub
     kind: page
-    title: {zh-CN: 镜像仓库, en: Image Registry, zh-TW: 映像倉庫, ja: イメージレジストリ, ko: 이미지 레지스트리, ru: Реестр образов, fr: Registre d’images}
+    title: {zh-CN: 镜像仓库, en: Image Registry, zh-TW: 容器映像檔儲存庫, ja: イメージレジストリ, ko: 이미지 레지스트리, ru: Реестр образов, fr: Registre d’images}
     icon: lucide:container
     iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=image-hub
     order: 220
@@ -51,7 +51,7 @@ routers:
     embed: true
   - id: resources
     kind: page
-    title: {zh-CN: 资源与任务, en: Resources & Tasks, zh-TW: 資源與任務, ja: リソースとタスク, ko: 리소스 및 작업, ru: Ресурсы и задачи, fr: Ressources et tâches}
+    title: {zh-CN: 资源与任务, en: Resources & Tasks, zh-TW: 資源與工作, ja: リソースとタスク, ko: 리소스 및 작업, ru: Ресурсы и задачи, fr: Ressources et tâches}
     icon: lucide:list
     iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=resources
     order: 221
@@ -59,7 +59,7 @@ routers:
     embed: true
   - id: auto
     kind: page
-    title: {zh-CN: Auto 自动选型, en: Auto Routing, zh-TW: Auto 自動選型, ja: 自動ルーティング, ko: 자동 라우팅, ru: Автоматическая маршрутизация, fr: Routage automatique}
+    title: {zh-CN: Auto 自动选型, en: Auto Routing, zh-TW: 自動選擇模型, ja: 自動ルーティング, ko: 자동 라우팅, ru: Автоматическая маршрутизация, fr: Routage automatique}
     icon: lucide:route
     iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=auto
     order: 222
@@ -75,7 +75,7 @@ routers:
     embed: true
   - id: logs
     kind: page
-    title: {zh-CN: 诊断日志, en: Diagnostics, zh-TW: 診斷日誌, ja: 診断ログ, ko: 진단 로그, ru: Журнал диагностики, fr: Journaux de diagnostic}
+    title: {zh-CN: 诊断日志, en: Diagnostics, zh-TW: 診斷記錄, ja: 診断ログ, ko: 진단 로그, ru: Журнал диагностики, fr: Journaux de diagnostic}
     icon: lucide:file-text
     iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=logs
     order: 225
