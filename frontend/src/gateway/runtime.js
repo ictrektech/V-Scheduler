@@ -681,14 +681,15 @@ const app = {
       const result = await this.api("GET", "/api/v1/model-speed?" + params);
       if (this.speedRequest !== request || !dialog.open) return;
       const points = result.points || [];
-      VRouterI18n.bind($("modelSpeedBody"), "innerHTML", () => this.renderModelSpeed(points, upstream === "auto"));
+      VRouterI18n.bind($("modelSpeedBody"), "innerHTML", () =>
+        this.renderModelSpeed(points, upstream === "auto", result.throughput_by_concurrency || []));
     } catch (error) {
       if (this.speedRequest === request && dialog.open) {
         $("modelSpeedBody").innerHTML = `<p role="alert">${esc(userErrorMessage(error))}</p>`;
       }
     }
   },
-  renderModelSpeed(points, auto) {
+  renderModelSpeed(points, auto, throughput) {
     const t = VRouterI18n.t;
     if (!points.length) return `<p class="empty">${t("暂无可测量的流式调用。发起一次流式请求后再查看。")}</p>`;
     const fmt = value => Number.isFinite(value) ? new Intl.NumberFormat(VRouterI18n.locale, {maximumFractionDigits: 2}).format(value) : "—";
@@ -713,7 +714,14 @@ const app = {
         <div class="speed-call-axis"><span>${points.length > 1 ? 1 : ""}</span><span>${t("调用序号")}${points.length === 1 ? " 1" : ""}</span><span>${points.length > 1 ? points.length : ""}</span></div>
       ` : `<p class="empty">${t("暂无此指标的数据。")}</p>`}</section>`;
     };
-    return chart("tokens_per_second", "生成速度", "token/s", "speed-tps")
+    const aggregate = `<section class="speed-graph"><h4>${t("各并发档的总吞吐速度")}</h4>${
+      throughput.length ? `<div class="speed-rows">${table(
+        [...(auto ? [t("实际模型")] : []), t("并发数"), t("总吞吐速度") + " (token/s)", t("观测时长") + " (s)"],
+        throughput.map(row => [...(auto ? [esc(source(row))] : []), fmt(row.concurrency),
+          fmt(row.aggregate_tokens_per_second), fmt(row.observed_seconds)])
+      )}</div>` : `<p class="empty">${t("暂无可计算总吞吐速度的新样本。")}</p>`
+    }</section>`;
+    return aggregate + chart("tokens_per_second", "生成速度", "token/s", "speed-tps")
       + chart("ttft_ms", "首 Token 等待", "ms", "speed-ttft")
       + `<details class="speed-details"><summary>${t("逐次调用数据")} · ${points.length}</summary><div class="speed-rows">${table(
         [t("调用序号"), t("完成时间"), ...(auto ? [t("实际模型")] : []), t("输出 Token"), "token/s", t("首 Token 等待") + " (ms)"],

@@ -29,8 +29,8 @@ configs:
     type: boolean
     title: {zh-CN: ModelInfer 本机免密访问, en: ModelInfer local host access}
     description:
-      zh-CN: 启用容器的特权模式。仅在需要添加当前宿主机时开启，并将 PID 模式设为 host。
-      en: Enable privileged container execution. Enable this and set PID mode to host to add the current host.
+      zh-CN: 管理本机推理镜像或在本机部署推理服务时开启，同时将 PID 模式设为 host。此设置会启用容器特权模式。
+      en: To manage inference images or deploy inference services on this host, enable this and set PID mode to host. This enables privileged container execution.
     default: false
 
   - name: SCHEDULER_MODELINFER_PID_MODE

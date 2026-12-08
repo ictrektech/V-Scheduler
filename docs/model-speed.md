@@ -7,6 +7,8 @@
 - 正常结束且观察到输出的流式调用才进入图表。缺少输出 token 数、输出不超过 1 token、或全部输出在同一批次到达时，生成速度留空，但仍可记录首 Token 等待。OpenAI 兼容上游支持时，调用端可传 `stream_options: {"include_usage":true}`；内置 Ollama 的流式 Chat Completions 试聊会请求该字段。
 - 非流式响应、失败或中断的流，以及没有独立计时的旧记录不补成 0；历史用量仍照常保留。每个模型与上游组合最多返回最近 200 次可测量调用，从旧到新排列。已写入原用量日志的样本在重启后保留。
 
+「各并发档的总吞吐速度」在图表上方单独列出。每行显示一个并发数、同一模型与上游的总 token/s 和有效观测时长。以已完成流的首末输出片段作为生成时段，对重叠时段累加各流的估算速率，再按该并发档的时长加权平均。Auto 中按实际模型和上游分别显示。只统计最近记录中有时间和有速率的区间，含缺失速率流的重叠区间不计入。旧记录没有末段时间，只保留逐次调用指标。
+
 ### 读取趋势 API
 
 `GET /api/v1/model-speed?upstream_id=UPSTREAM_ID&model=MODEL_ID` 无请求体。两个查询参数均为非空字符串，需 URL 编码，无默认值；`upstream_id` 取自 `GET /api/v1/models` 的 `upstream_id`，`model` 可用 `id` 或 `qualified`。Auto 用 `upstream_id=auto&model=auto`。不支持分页、排序参数或额外筛选；重复参数取首值。VOS 应用内同源前缀为 `/api/com.ictrek.v-scheduler`，容器直连为 `http://v-scheduler:8080`，宿主机直连默认 `http://VOS_HOST:22888`。使用 VOS 应用登录得到的访问令牌（`Authorization: Bearer`），或启用校验后配置的网关管理 Key（Bearer 或 `X-API-Key`）；个人、模型及应用推理 Key 无权读取。只返回当前身份可见模型的数据；Auto 隐藏不可见的实际目标，不返回调用者、请求或响应正文。
@@ -27,11 +29,14 @@ curl -fsS -G "$GATEWAY/api/v1/model-speed" \
 | output_tokens | 正整数或 null | 上游报告的输出 token；没有有效数据时为 null |
 | generation_ms | 正数或 null，毫秒 | 末个与首个输出片段的时间差；同一批次无法测量时为 null |
 | tokens_per_second | 正数或 null，token/s | 按上述公式计算；缺计数、计数小于 2 或无法测量生成时段时为 null |
+| last_output_at | RFC3339 UTC 字符串或 null | 末个输出片段时间，旧记录为 null |
 | ttft_ms | 非负数，毫秒 | 首个输出片段等待时间 |
 
-成功示例：`{"limit":200,"points":[{"time":"2026-11-11T08:00:00Z","upstream_id":"my-upstream","model":"my-model","output_tokens":41,"generation_ms":800,"tokens_per_second":50,"ttft_ms":320}]}`。没有样本时仍为 200：`{"limit":200,"points":[]}`。
+`throughput_by_concurrency` 为数组，可为空。条目有 `upstream_id`、`model`（字符串），`concurrency`（正整数），`aggregate_tokens_per_second`（正数，token/s）和 `observed_seconds`（正数，秒），按上游、模型、并发数排序。
 
-错误为 JSON：顶层 `code`（稳定错误码）、`category="v-scheduler"`、`version="1"`、`data={}`、`msg`（诊断文字）、`request_id`（请求标识，与响应头 `X-Request-ID` 相同）；`error` 含 `code`、`message`（同 msg）、`type`（400 为 invalid_request_error、401 为 authentication_error、403 为 permission_error、其他为 api_error）。401 另带 `WWW-Authenticate: Bearer`。 400 `INVALID_REQUEST` 补齐查询参数；401 `UNAUTHENTICATED` 重新登录或核对网关 Key；403 `FORBIDDEN` 换用管理身份；404 `NOT_FOUND` 核对模型/上游及可见性；405 `METHOD_NOT_ALLOWED` 改用 GET；503 `TEMPORARILY_UNAVAILABLE`（身份服务暂不可用）待身份服务恢复后重试。应用内可在「API 文档 → 模型与网关 API → 模型速度趋势」展开完整契约。既有 `GET /api/v1/usage` 的 recent 条目可附加 `ttft_ms`、`generation_ms`、`speed_completed_at`，不可测量时为 null，升级前历史记录可省略。
+成功示例：`{"limit":200,"throughput_by_concurrency":[],"points":[{"time":"2026-11-11T08:00:00Z","upstream_id":"my-upstream","model":"my-model","output_tokens":41,"generation_ms":800,"tokens_per_second":50,"ttft_ms":320,"last_output_at":null}]}`。没有样本时仍为 200：`{"limit":200,"points":[],"throughput_by_concurrency":[]}`。
+
+错误为 JSON：顶层 `code`（稳定错误码）、`category="v-scheduler"`、`version="1"`、`data={}`、`msg`（诊断文字）、`request_id`（请求标识，与响应头 `X-Request-ID` 相同）；`error` 含 `code`、`message`（同 msg）、`type`（400 为 invalid_request_error、401 为 authentication_error、403 为 permission_error、其他为 api_error）。401 另带 `WWW-Authenticate: Bearer`。 400 `INVALID_REQUEST` 补齐查询参数；401 `UNAUTHENTICATED` 重新登录或核对网关 Key；403 `FORBIDDEN` 换用管理身份；404 `NOT_FOUND` 核对模型/上游及可见性；405 `METHOD_NOT_ALLOWED` 改用 GET；503 `TEMPORARILY_UNAVAILABLE`（身份服务暂不可用）待身份服务恢复后重试。应用内可在「API 文档 → 模型与网关 API → 模型速度趋势」展开完整契约。既有 `GET /api/v1/usage` 的 recent 条目可附加 `ttft_ms`、`generation_ms`、`speed_completed_at` 和 `speed_last_output_at`，不可测量时为 null，升级前历史记录可省略。
 
 ---
 
@@ -43,6 +48,8 @@ Open Models & Upstreams, expand a source and choose Speed trends on a model row.
 - Generation speed: `(upstream-reported output tokens − 1) ÷ (last output fragment time − first output fragment time, in seconds)`. It excludes the first token and the wait for it. This is a gateway-observed estimate, not engine decode timing; network buffering and batching can affect it. Both metrics exclude Scheduler queueing and permit release.
 - Only successfully completed streams with observed output appear. If usage is missing, the output count is at most 1, or all output arrives in one batch, the TPS point is absent while first-token wait can still be shown. For compatible OpenAI-style upstreams, callers can request `stream_options: {"include_usage":true}`. Streaming Chat Completions in the built-in Ollama Playground requests it.
 - Non-streaming responses, failed/cancelled streams, and older records without the required timestamps are not plotted as zero. Existing usage history is preserved. The latest 200 measurable calls per model/upstream are returned from oldest to newest. Samples written to the existing usage log survive restart.
+
+**Aggregate throughput by concurrency** is a separate table above the charts. Each row shows the total tokens/s and observed duration for one concurrency level of one upstream/model pair. For overlapping generation windows from completed streams, add their estimated generation rates and weight the result by the duration at that concurrency. Auto groups the results by resolved model and upstream. Intervals with a missing stream rate are skipped. Older records without the last-output timestamp remain in the per-call history.
 
 ### Trend API
 
@@ -64,8 +71,11 @@ curl -fsS -G "$GATEWAY/api/v1/model-speed" \
 | output_tokens | positive integer or null | Upstream-reported output tokens; null when unavailable |
 | generation_ms | positive number or null, ms | Last-to-first output fragment interval; null when output arrives in one batch |
 | tokens_per_second | positive number or null, tokens/s | Estimated generation rate; null if usage is missing, count is below 2, or the interval is unmeasurable |
+| last_output_at | RFC3339 UTC string or null | Last observed output fragment; null in legacy data |
 | ttft_ms | nonnegative number, ms | Wait for the first output fragment |
 
-Success: `{"limit":200,"points":[{"time":"2026-11-11T08:00:00Z","upstream_id":"my-upstream","model":"my-model","output_tokens":41,"generation_ms":800,"tokens_per_second":50,"ttft_ms":320}]}`. No samples is still 200: `{"limit":200,"points":[]}`.
+`throughput_by_concurrency` is an array, possibly empty. Entries contain `upstream_id` and `model` (strings), `concurrency` (positive integer), `aggregate_tokens_per_second` (positive number, tokens/s), and `observed_seconds` (positive number, seconds). Entries are ordered by upstream, model and concurrency.
 
-Errors are JSON with top-level `code` (stable code), `category="v-scheduler"`, `version="1"`, `data={}`, `msg` (diagnostic text), and `request_id` (also sent in `X-Request-ID`). The nested `error` has `code`, `message` (same as msg), and `type`: invalid_request_error (400), authentication_error (401), permission_error (403), or api_error (other statuses). HTTP 401 also sets `WWW-Authenticate: Bearer`.  400 `INVALID_REQUEST` (supply both query parameters), 401 `UNAUTHENTICATED` (sign in or check the gateway Key), 403 `FORBIDDEN` (use a management identity), 404 `NOT_FOUND` (check the model, upstream and visibility), 405 `METHOD_NOT_ALLOWED` (use GET), 503 `TEMPORARILY_UNAVAILABLE` (identity service unavailable; retry after it recovers). Expand Model speed trends under API Documentation → Model and gateway API for the contract. The existing `GET /api/v1/usage` recent records can also carry `ttft_ms`, `generation_ms` and `speed_completed_at`, null when unmeasurable and optionally absent from old records.
+Success: `{"limit":200,"throughput_by_concurrency":[],"points":[{"time":"2026-11-11T08:00:00Z","upstream_id":"my-upstream","model":"my-model","output_tokens":41,"generation_ms":800,"tokens_per_second":50,"ttft_ms":320,"last_output_at":null}]}`. No samples is still 200: `{"limit":200,"points":[],"throughput_by_concurrency":[]}`.
+
+Errors are JSON with top-level `code` (stable code), `category="v-scheduler"`, `version="1"`, `data={}`, `msg` (diagnostic text), and `request_id` (also sent in `X-Request-ID`). The nested `error` has `code`, `message` (same as msg), and `type`: invalid_request_error (400), authentication_error (401), permission_error (403), or api_error (other statuses). HTTP 401 also sets `WWW-Authenticate: Bearer`.  400 `INVALID_REQUEST` (supply both query parameters), 401 `UNAUTHENTICATED` (sign in or check the gateway Key), 403 `FORBIDDEN` (use a management identity), 404 `NOT_FOUND` (check the model, upstream and visibility), 405 `METHOD_NOT_ALLOWED` (use GET), 503 `TEMPORARILY_UNAVAILABLE` (identity service unavailable; retry after it recovers). Expand Model speed trends under API Documentation → Model and gateway API for the contract. The existing `GET /api/v1/usage` recent records can also carry `ttft_ms`, `generation_ms`, `speed_completed_at` and `speed_last_output_at`, null when unmeasurable and optionally absent from old records.

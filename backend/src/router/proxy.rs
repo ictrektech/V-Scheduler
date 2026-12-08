@@ -19,6 +19,7 @@ pub(super) struct Exchange {
     ttft_ms: Option<f64>,
     generation_ms: Option<f64>,
     speed_completed_at: Option<DateTime<Utc>>,
+    speed_last_output_at: Option<DateTime<Utc>>,
     pub status: u16,
     stream: bool,
     _slot: Option<tokio::sync::OwnedSemaphorePermit>,
@@ -38,7 +39,10 @@ impl Exchange {
         if let (Some(start), Some(first), Some(last)) =
             (self.speed_started, decoder.first_output, decoder.last_output)
         {
-            self.speed_completed_at = Some(Utc::now());
+            let completed = Utc::now();
+            self.speed_completed_at = Some(completed);
+            self.speed_last_output_at = chrono::TimeDelta::from_std(last.elapsed())
+                .ok().and_then(|offset| completed.checked_sub_signed(offset));
             self.ttft_ms = Some(first.duration_since(start).as_secs_f64() * 1000.0);
             let elapsed = last.duration_since(first).as_secs_f64() * 1000.0;
             self.generation_ms = (elapsed > 0.0).then_some(elapsed);
@@ -60,7 +64,7 @@ impl Drop for Exchange {
             .as_i64()
             .or(self.usage["output_tokens"].as_i64())
             .unwrap_or(0);
-        self.g.usage.lock().unwrap().record(json!({"time":Utc::now(),"user":if self.id.admin{"gateway-admin"}else{&self.id.username},"model":self.model,"native_id":self.native,"upstream_id":self.u.id,"upstream_name":self.u.name,"endpoint":self.path.trim_start_matches('/'),"status":self.status,"latency_ms":self.start.elapsed().as_millis()as u64,"stream":self.stream,"usage_reported":self.usage.is_object(),"input_tokens":input,"output_tokens":output,"total_tokens":self.usage["total_tokens"].as_i64().unwrap_or(input+output),"cached_tokens":self.usage["prompt_tokens_details"]["cached_tokens"].as_i64().unwrap_or(0),"reasoning_tokens":self.usage["completion_tokens_details"]["reasoning_tokens"].as_i64().unwrap_or(0),"auto_routing":self.auto_decision,"ttft_ms":self.ttft_ms,"generation_ms":self.generation_ms,"speed_completed_at":self.speed_completed_at}));
+        self.g.usage.lock().unwrap().record(json!({"time":Utc::now(),"user":if self.id.admin{"gateway-admin"}else{&self.id.username},"model":self.model,"native_id":self.native,"upstream_id":self.u.id,"upstream_name":self.u.name,"endpoint":self.path.trim_start_matches('/'),"status":self.status,"latency_ms":self.start.elapsed().as_millis()as u64,"stream":self.stream,"usage_reported":self.usage.is_object(),"input_tokens":input,"output_tokens":output,"total_tokens":self.usage["total_tokens"].as_i64().unwrap_or(input+output),"cached_tokens":self.usage["prompt_tokens_details"]["cached_tokens"].as_i64().unwrap_or(0),"reasoning_tokens":self.usage["completion_tokens_details"]["reasoning_tokens"].as_i64().unwrap_or(0),"auto_routing":self.auto_decision,"ttft_ms":self.ttft_ms,"generation_ms":self.generation_ms,"speed_completed_at":self.speed_completed_at,"speed_last_output_at":self.speed_last_output_at}));
     }
 }
 fn clean_headers(headers: &HeaderMap) -> HeaderMap {
@@ -682,6 +686,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         ttft_ms: None,
         generation_ms: None,
         speed_completed_at: None,
+        speed_last_output_at: None,
         status: 499,
         stream: value["stream"] == true,
         _slot: slot,

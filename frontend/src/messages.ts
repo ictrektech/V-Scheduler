@@ -1088,7 +1088,7 @@ export const messages:Record<string,[string,string]>={
 "请先在节点管理中登记目标节点。":["Add a target in Node Management first.", "請先在節點管理中登記目標節點。"],
 "主节点（本机）":["Primary node (this host)", "主節點（本機）"],
 "主节点推理服务尚未就绪。":["Inference on the primary node is not ready.", "主節點推理服務尚未就緒。"],
-"请在 VOS 的 V-Scheduler 应用配置中开启「ModelInfer 本机免密访问」，将「ModelInfer 宿主机 PID 模式」设为 host，应用配置后刷新。":["In the V-Scheduler app configuration in VOS, enable ModelInfer local host access and set ModelInfer host PID mode to host. Apply the configuration, then refresh.", "請在 VOS 的 V-Scheduler 應用程式設定中啟用「ModelInfer 本機免密存取」，將「ModelInfer 宿主機 PID 模式」設為 host，套用後重新整理。"],
+"在 VOS 应用商店安装或升级 V-Scheduler 时，开启「ModelInfer 本机免密访问」，将「ModelInfer 宿主机 PID 模式」设为 host。完成后刷新。":["When installing or upgrading V-Scheduler in the VOS App Store, enable ModelInfer local host access and set ModelInfer host PID mode to host. Refresh when complete.", "在 VOS 應用程式商店安裝或升級 V-Scheduler 時，啟用「ModelInfer 本機免密存取」，將「ModelInfer 宿主機 PID 模式」設為 host。完成後重新整理。"],
 "主节点的宿主机执行权限未开启。":["Host execution is disabled for the primary node.", "主節點的主機執行權限未開啟。"],
 "暂不可操作":["Unavailable", "暫不可操作"],
 "推理镜像":["Inference images", "推理映像"],

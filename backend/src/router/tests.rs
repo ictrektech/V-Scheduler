@@ -2647,7 +2647,12 @@ async fn model_speed_measures_first_and_last_payload_separately_and_filters_fail
     assert!(generation >= 10.0);
     assert!((points[0]["tokens_per_second"].as_f64().unwrap() - 4000.0 / generation).abs() < 1e-8);
     assert!(points[1]["tokens_per_second"].is_null() && points[1]["ttft_ms"].is_number());
+    assert!(points.iter().all(|point| point["last_output_at"].is_string()));
     assert!(points.iter().all(|point| point.get("user").is_none()));
+    let throughput = data["throughput_by_concurrency"].as_array().unwrap();
+    assert_eq!(throughput.len(), 1);
+    assert_eq!(throughput[0]["concurrency"], 1);
+    assert!((throughput[0]["aggregate_tokens_per_second"].as_f64().unwrap() - 4000.0 / generation).abs() < 1e-8);
     let private = Request::builder().uri("/api/v1/model-speed?upstream_id=other&model=echo").body(Body::empty()).unwrap();
     assert_eq!(manage::handle(&g, &identity, private).await.unwrap_err().status, StatusCode::NOT_FOUND);
     let restored = usage::Usage::open(&root.join("usage.jsonl")).unwrap();
@@ -2665,6 +2670,11 @@ async fn model_speed_measures_first_and_last_payload_separately_and_filters_fail
             }
         }
     }
+    let actual_rate = persisted["throughput_by_concurrency"][0]["aggregate_tokens_per_second"].as_f64().unwrap();
+    let expected_rate = expected["throughput_by_concurrency"][0]["aggregate_tokens_per_second"].as_f64().unwrap();
+    assert!((actual_rate - expected_rate).abs() <= 4.0 * f64::EPSILON * actual_rate.max(expected_rate));
+    persisted["throughput_by_concurrency"][0]["aggregate_tokens_per_second"] =
+        expected["throughput_by_concurrency"][0]["aggregate_tokens_per_second"].clone();
     assert_eq!(persisted, expected);
     task.abort();
     std::fs::remove_dir_all(root).unwrap();

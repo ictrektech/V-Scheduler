@@ -195,12 +195,12 @@ onUnmounted(() => clearInterval(timer))
   <p v-if="catalogError" class="error" role="alert">{{catalogError}}</p>
   <p v-if="nodeError" class="error" role="alert">{{nodeError}}</p>
   <p v-if="notice" role="status">{{notice}}</p>
-  <p v-if="canManage && !loading && primaryUnavailable()" role="status">{{t('请在 VOS 的 V-Scheduler 应用配置中开启「ModelInfer 本机免密访问」，将「ModelInfer 宿主机 PID 模式」设为 host，应用配置后刷新。')}}</p>
+  <p v-if="canManage && !loading && primaryUnavailable()" role="status">{{t('在 VOS 应用商店安装或升级 V-Scheduler 时，开启「ModelInfer 本机免密访问」，将「ModelInfer 宿主机 PID 模式」设为 host。完成后刷新。')}}</p>
   <div v-if="images.length" class="table-wrap">
    <table>
     <thead><tr><th>{{t('镜像地址')}}</th><th>{{t('最近更新')}}</th><th v-if="canManage">{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>
     <tbody>
-     <tr v-for="image in images" :key="image.column">
+     <tr v-for="image in images" :key="image.column + ':' + image.tag">
       <td><code>{{image.image_ref}}</code></td>
       <td><time :datetime="`${image.date.slice(0,4)}-${image.date.slice(4,6)}-${image.date.slice(6)}`">{{image.date}}</time></td>
       <td v-if="canManage" aria-live="polite">

@@ -11,6 +11,92 @@ struct Aggregate {
 }
 pub(super) const SPEED_LIMIT: usize = 200;
 
+#[derive(Default)]
+struct StreamChange {
+    streams: i32,
+    unknown_rates: i32,
+    rate: f64,
+}
+
+fn throughput_by_concurrency(points: &[&Value]) -> Vec<Value> {
+    let mut models = BTreeMap::<_, BTreeMap<i64, StreamChange>>::new();
+    for point in points {
+        let Some(end) = DateTime::parse_from_rfc3339(text(point, "last_output_at")).ok() else { continue };
+        let Some(duration_ms) = point["generation_ms"].as_f64() else { continue };
+        let duration = (duration_ms * 1000.0).round() as i64;
+        if duration <= 0 { continue; }
+        let end = end.timestamp_micros();
+        let Some(start) = end.checked_sub(duration) else { continue };
+        let rate = point["tokens_per_second"].as_f64();
+        let events = models.entry((text(point, "upstream_id"), text(point, "model"))).or_default();
+        for (time, delta) in [(start, 1), (end, -1)] {
+            let change = events.entry(time).or_default();
+            change.streams += delta;
+            change.unknown_rates += delta * i32::from(rate.is_none());
+            change.rate += f64::from(delta) * rate.unwrap_or_default();
+        }
+    }
+
+    let mut groups = Vec::new();
+    for ((upstream, model), events) in models {
+        let mut active = StreamChange::default();
+        let mut previous = None;
+        let mut totals = BTreeMap::<i32, (f64, f64)>::new();
+        for (time, change) in events {
+            if let Some(previous) = previous
+                && active.streams > 0
+                && active.unknown_rates == 0
+            {
+                let seconds = (time - previous) as f64 / 1_000_000.0;
+                let (duration, tokens) = totals.entry(active.streams).or_default();
+                *duration += seconds;
+                *tokens += seconds * active.rate;
+            }
+            active.streams += change.streams;
+            active.unknown_rates += change.unknown_rates;
+            active.rate = if active.streams > 0 { active.rate + change.rate } else { 0.0 };
+            previous = Some(time);
+        }
+        groups.extend(totals.into_iter().map(|(count, (seconds, tokens))| json!({
+            "upstream_id":upstream,"model":model,"concurrency":count,
+            "aggregate_tokens_per_second":tokens / seconds,"observed_seconds":seconds
+        })));
+    }
+    groups
+}
+
+#[cfg(test)]
+mod throughput_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_throughput_separate_by_concurrency_and_upstream() {
+        let sample = |second, rate, upstream| json!({
+            "model":"example","upstream_id":upstream,"tokens_per_second":rate,"generation_ms":1000,
+            "last_output_at":format!("2026-12-08T00:00:{second:02}Z")
+        });
+        let mut samples = vec![sample(1, 80.0, "a"), sample(1, 9.0, "b")];
+        samples.extend((0..4).map(|_| sample(2, 40.0, "a")));
+        samples.extend((0..8).map(|_| sample(3, 27.5, "a")));
+        let mut unavailable = sample(4, 1.0, "a");
+        unavailable["tokens_per_second"] = Value::Null;
+        samples.extend([unavailable, sample(4, 50.0, "a")]);
+        let mut legacy = sample(2, 50.0, "a");
+        legacy["last_output_at"] = Value::Null;
+        samples.push(legacy);
+
+        let results = throughput_by_concurrency(&samples.iter().collect::<Vec<_>>());
+        let expected = [("a", 1, 80.0), ("a", 4, 160.0), ("a", 8, 220.0), ("b", 1, 9.0)];
+        assert_eq!(results.len(), expected.len());
+        for (result, (upstream, concurrency, rate)) in results.iter().zip(expected) {
+            assert_eq!(result["upstream_id"], upstream);
+            assert_eq!(result["concurrency"], concurrency);
+            assert_eq!(result["aggregate_tokens_per_second"], rate);
+            assert_eq!(result["observed_seconds"], 1.0);
+        }
+    }
+}
+
 pub(super) struct Usage {
     root: PathBuf,
     since: DateTime<Utc>,
@@ -217,7 +303,8 @@ impl Usage {
             .map(|(n, ms)| (n - 1) as f64 * 1000.0 / ms).filter(|n| n.is_finite());
         let at = DateTime::parse_from_rfc3339(text(record, "speed_completed_at")).map(|v| v.with_timezone(&Utc)).unwrap_or(at);
         let point = json!({"time":at,"model":model,"upstream_id":upstream,
-            "output_tokens":tokens,"generation_ms":elapsed,"tokens_per_second":rate,"ttft_ms":ttft});
+            "output_tokens":tokens,"generation_ms":elapsed,"tokens_per_second":rate,"ttft_ms":ttft,
+            "last_output_at":record["speed_last_output_at"]});
         let insert = |series: &mut VecDeque<Value>, point| {
             let index = series.partition_point(|previous|
                 DateTime::parse_from_rfc3339(text(previous, "time")).is_ok_and(|v| v <= at));
@@ -235,7 +322,7 @@ impl Usage {
         } else {
             self.speed.get(&(upstream.into(), model.into())).into_iter().flatten().collect()
         };
-        json!({"points":points,"limit":SPEED_LIMIT})
+        json!({"throughput_by_concurrency":throughput_by_concurrency(&points),"points":points,"limit":SPEED_LIMIT})
     }
     pub fn record(&mut self, record: Value) {
         if !self.root.as_os_str().is_empty()

@@ -1,5 +1,10 @@
 use super::*;
-use std::{os::unix::fs::PermissionsExt, sync::OnceLock, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    os::unix::fs::PermissionsExt,
+    sync::OnceLock,
+    time::Duration,
+};
 
 const FEISHU: &str = "https://open.feishu.cn/open-apis";
 const SPREADSHEET: &str = "Htotsn3oahO1zxt73YMcaB1zn8e";
@@ -76,6 +81,12 @@ pub(super) struct Entry {
     pub repository: String,
     pub tag: String,
     date: String,
+}
+
+#[derive(Default, PartialEq, Eq, Debug)]
+struct LatestTags {
+    date: String,
+    tags: BTreeSet<String>,
 }
 
 pub(super) async fn entries() -> Api<Vec<Entry>> {
@@ -173,20 +184,33 @@ async fn fetch_entries() -> Api<Vec<Entry>> {
             feishu_json(client().get(format!("{base}/{id}!A{start}:{columns}{end}")).bearer_auth(token))
         })
         .buffered(4);
-    let mut entries = std::collections::BTreeMap::new();
+    let mut latest = BTreeMap::new();
     while let Some(values) = pages.try_next().await? {
         let rows = values["data"]["valueRange"]["values"]
             .as_array()
             .ok_or(UNAVAILABLE)?;
-        collect_rows(rows, &repositories, &mut entries);
+        collect_rows(rows, &repositories, &mut latest);
     }
-    Ok(entries.into_values().collect())
+    let mut entries = Vec::new();
+    for (index, repository) in repositories {
+        if let Some(LatestTags { date, tags }) = latest.remove(&index) {
+            let column = column_name((index + 1) as u64);
+            entries.extend(tags.into_iter().map(|tag| Entry {
+                image_ref: format!("{repository}:{tag}"),
+                column: column.clone(),
+                repository: repository.clone(),
+                tag,
+                date: date.clone(),
+            }));
+        }
+    }
+    Ok(entries)
 }
 
 fn collect_rows(
     rows: &[Value],
     repositories: &[(usize, String)],
-    entries: &mut std::collections::BTreeMap<usize, Entry>,
+    latest: &mut BTreeMap<usize, LatestTags>,
 ) {
     for row in rows.iter().filter_map(Value::as_array) {
         let Some(date) = row
@@ -203,17 +227,16 @@ fn collect_rows(
             let Some(tag) = row.get(*index).and_then(cell_text).filter(|tag| !tag.is_empty()) else {
                 continue;
             };
-            let image_ref = format!("{repository}:{tag}");
-            if valid_image_ref(&image_ref) && !tag.contains([':', '@'])
-                && entries.get(index).is_none_or(|saved| saved.date <= date)
-            {
-                entries.insert(*index, Entry {
-                    image_ref,
-                    column: column_name((*index + 1) as u64),
-                    repository: repository.clone(),
-                    tag,
-                    date: date.clone(),
-                });
+            if tag.contains([':', '@']) || !valid_image_ref(&format!("{repository}:{tag}")) {
+                continue;
+            }
+            let saved = latest.entry(*index).or_default();
+            if date > saved.date {
+                saved.date.clone_from(&date);
+                saved.tags.clear();
+            }
+            if date == saved.date {
+                saved.tags.insert(tag);
             }
         }
     }
@@ -231,38 +254,33 @@ mod tests {
             (2, repo),
             (26, "registry.example/team/third".to_owned()),
         ];
-        let mut entries = std::collections::BTreeMap::new();
+        let mut entries = BTreeMap::new();
         assert_eq!(
             cell_text(&json!([{"type":"url","text":"registry.example/team/vllm"}])).as_deref(),
             Some("registry.example/team/vllm")
         );
-        collect_rows(
-            &[
-                json!([20261203, "thor", null]),
-                json!([20261202, "stale", "gb10"]),
-            ],
-            &repositories,
-            &mut entries,
-        );
-        assert_eq!(entries[&1].image_ref, "registry.example/team/vllm:thor");
-        assert_eq!(entries[&1].column, "B");
-        assert_eq!(entries[&2].image_ref, "registry.example/team/vllm:gb10");
-        assert_eq!(entries[&2].column, "C");
-        assert_eq!(entries[&2].date, "20261202");
+        let mut rows = [
+            json!([20261203, "thor", null]),
+            json!([20261202, "stale", "gb10"]),
+            json!([20261206, "invalid/tag", null]),
+            json!([20261204, " first ", " "]),
+            json!([20261202, "older", null]),
+            json!([20261204, "last", null]),
+            json!([20261204, "first", null]),
+            json!([20261232, "invalid-date", null]),
+        ];
         assert_eq!(column_name(27), "AA");
+        collect_rows(&rows[..4], &repositories, &mut entries);
+        collect_rows(&rows[4..], &repositories, &mut entries);
         assert_eq!(entries.len(), 2);
-        collect_rows(
-            &[
-                json!([20261206, "invalid/tag", null]),
-                json!([20261204, "first", " "]),
-                json!([20261202, "older", null]),
-                json!([20261204, "last", null]),
-            ],
-            &repositories,
-            &mut entries,
-        );
-        assert_eq!(entries[&1].tag, "last");
         assert_eq!(entries[&1].date, "20261204");
-        assert_eq!(entries[&2].tag, "gb10");
+        assert_eq!(entries[&1].tags, BTreeSet::from(["first".into(), "last".into()]));
+        assert_eq!(entries[&2].date, "20261202");
+        assert_eq!(entries[&2].tags, BTreeSet::from(["gb10".into()]));
+
+        rows.reverse();
+        let mut reversed = BTreeMap::new();
+        collect_rows(&rows, &repositories, &mut reversed);
+        assert_eq!(entries, reversed);
     }
 }

@@ -1842,6 +1842,14 @@
                   ],
                   "format": "date-time",
                   "description": "Stream completion time for measured calls; may be omitted on old records."
+                },
+                "speed_last_output_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "UTC time of the final observed output fragment, or null for historical records."
                 }
               },
               "required": [],
@@ -4294,6 +4302,14 @@
             "type": "number",
             "minimum": 0,
             "description": "Dispatch-to-first-fragment wait in ms."
+          },
+          "last_output_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "UTC time of the final observed output fragment, or null for historical records."
           }
         },
         "required": [
@@ -4303,7 +4319,8 @@
           "output_tokens",
           "generation_ms",
           "tokens_per_second",
-          "ttft_ms"
+          "ttft_ms",
+          "last_output_at"
         ],
         "additionalProperties": false
       },
@@ -4320,11 +4337,54 @@
           "limit": {
             "type": "integer",
             "const": 200
+          },
+          "throughput_by_concurrency": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelConcurrencyThroughput"
+            }
           }
         },
         "required": [
           "points",
-          "limit"
+          "limit",
+          "throughput_by_concurrency"
+        ],
+        "additionalProperties": false
+      },
+      "ModelConcurrencyThroughput": {
+        "type": "object",
+        "properties": {
+          "upstream_id": {
+            "type": "string",
+            "description": "Actual upstream ID."
+          },
+          "model": {
+            "type": "string",
+            "description": "Actual native model ID."
+          },
+          "concurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Simultaneously generating streams."
+          },
+          "aggregate_tokens_per_second": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Estimated aggregate output tokens per second, weighted by measured duration."
+          },
+          "observed_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Measured duration of this concurrency level, in seconds."
+          }
+        },
+        "required": [
+          "upstream_id",
+          "model",
+          "concurrency",
+          "aggregate_tokens_per_second",
+          "observed_seconds"
         ],
         "additionalProperties": false
       }
@@ -22317,7 +22377,7 @@
     "/api/v1/model-speed": {
       "get": {
         "summary": "Model speed trends",
-        "description": "Open Models & Upstreams, expand a source and choose Speed trends on a model row. Both charts space calls equally by number, starting at 1 in completion order. Completion times are available in tooltips and the per-call table. Their vertical axes show generation speed (tokens/s) and time to first token (ms) separately. Hover over a point or expand Per-call data for details. Reopen to refresh. The Auto view lists the resolved model and upstream; the same point also appears under the resolved model.\n\n- Time to first token: from gateway dispatch to the first streamed output fragment. Text, reasoning and tool output count; role declarations, empty fragments, heartbeats, usage and termination markers do not.\n- Generation speed: `(upstream-reported output tokens − 1) ÷ (last output fragment time − first output fragment time, in seconds)`. It excludes the first token and the wait for it. This is a gateway-observed estimate, not engine decode timing; network buffering and batching can affect it. Both metrics exclude Scheduler queueing and permit release.\n- Only successfully completed streams with observed output appear. If usage is missing, the output count is at most 1, or all output arrives in one batch, the TPS point is absent while first-token wait can still be shown. For compatible OpenAI-style upstreams, callers can request `stream_options: {\"include_usage\":true}`. Streaming Chat Completions in the built-in Ollama Playground requests it.\n- Non-streaming responses, failed/cancelled streams, and older records without the required timestamps are not plotted as zero. Existing usage history is preserved. The latest 200 measurable calls per model/upstream are returned from oldest to newest. Samples written to the existing usage log survive restart.\n\n`GET /api/v1/model-speed?upstream_id=UPSTREAM_ID&model=MODEL_ID` takes no request body. Both query parameters are required nonempty URL-encoded strings without defaults. Use `upstream_id` from `GET /api/v1/models` and its `id` or `qualified` as `model`. For Auto, use `upstream_id=auto&model=auto`. Duplicate parameters use the first value. No pagination, custom sorting, or additional filters. Use the VOS same-origin prefix `/api/com.ictrek.v-scheduler`, internal base `http://v-scheduler:8080`, or host base `http://VOS_HOST:22888` by default. Authenticate using a VOS app login token (Authorization: Bearer) or the configured management gateway Key when key checking is enabled (Bearer or X-API-Key). Personal, model and application inference keys cannot read this endpoint. Results are scoped to visible models; Auto omits invisible resolved targets. No caller identity or request/response content is returned.\n\n200 returns `application/json` and `Cache-Control: private, no-store`. The response always has `limit` (integer 200) and `points` (possibly empty array). Each point has all these fields:\n\nSuccess: `{\"limit\":200,\"points\":[{\"time\":\"2026-11-11T08:00:00Z\",\"upstream_id\":\"my-upstream\",\"model\":\"my-model\",\"output_tokens\":41,\"generation_ms\":800,\"tokens_per_second\":50,\"ttft_ms\":320}]}`. No samples is still 200: `{\"limit\":200,\"points\":[]}`.\n\nErrors are JSON with top-level `code` (stable code), `category=\"v-scheduler\"`, `version=\"1\"`, `data={}`, `msg` (diagnostic text), and `request_id` (also sent in `X-Request-ID`). The nested `error` has `code`, `message` (same as msg), and `type`: invalid_request_error (400), authentication_error (401), permission_error (403), or api_error (other statuses). HTTP 401 also sets `WWW-Authenticate: Bearer`.  400 `INVALID_REQUEST` (supply both query parameters), 401 `UNAUTHENTICATED` (sign in or check the gateway Key), 403 `FORBIDDEN` (use a management identity), 404 `NOT_FOUND` (check the model, upstream and visibility), 405 `METHOD_NOT_ALLOWED` (use GET), 503 `TEMPORARILY_UNAVAILABLE` (identity service unavailable; retry after it recovers). Expand Model speed trends under API Documentation → Model and gateway API for the contract. The existing `GET /api/v1/usage` recent records can also carry `ttft_ms`, `generation_ms` and `speed_completed_at`, null when unmeasurable and optionally absent from old records.",
+        "description": "Open Models & Upstreams, expand a source and choose Speed trends on a model row. Both charts space calls equally by number, starting at 1 in completion order. Completion times are available in tooltips and the per-call table. Their vertical axes show generation speed (tokens/s) and time to first token (ms) separately. Hover over a point or expand Per-call data for details. Reopen to refresh. The Auto view lists the resolved model and upstream; the same point also appears under the resolved model.\n\nAggregate throughput by concurrency is a separate table. For each actual upstream and native model, it reports the time-weighted sum of the generation rates of streams whose measured first-to-last output windows overlap at that concurrency. It uses the returned sample set only, omits intervals with missing rates, and excludes historical records without a last-output timestamp. It is an observed estimate from completed streams and excludes queueing and first-token wait.\n\n- Time to first token: from gateway dispatch to the first streamed output fragment. Text, reasoning and tool output count; role declarations, empty fragments, heartbeats, usage and termination markers do not.\n- Generation speed: `(upstream-reported output tokens − 1) ÷ (last output fragment time − first output fragment time, in seconds)`. It excludes the first token and the wait for it. This is a gateway-observed estimate, not engine decode timing; network buffering and batching can affect it. Both metrics exclude Scheduler queueing and permit release.\n- Only successfully completed streams with observed output appear. If usage is missing, the output count is at most 1, or all output arrives in one batch, the TPS point is absent while first-token wait can still be shown. For compatible OpenAI-style upstreams, callers can request `stream_options: {\"include_usage\":true}`. Streaming Chat Completions in the built-in Ollama Playground requests it.\n- Non-streaming responses, failed/cancelled streams, and older records without the required timestamps are not plotted as zero. Existing usage history is preserved. The latest 200 measurable calls per model/upstream are returned from oldest to newest. Samples written to the existing usage log survive restart.\n\n`GET /api/v1/model-speed?upstream_id=UPSTREAM_ID&model=MODEL_ID` takes no request body. Both query parameters are required nonempty URL-encoded strings without defaults. Use `upstream_id` from `GET /api/v1/models` and its `id` or `qualified` as `model`. For Auto, use `upstream_id=auto&model=auto`. Duplicate parameters use the first value. No pagination, custom sorting, or additional filters. Use the VOS same-origin prefix `/api/com.ictrek.v-scheduler`, internal base `http://v-scheduler:8080`, or host base `http://VOS_HOST:22888` by default. Authenticate using a VOS app login token (Authorization: Bearer) or the configured management gateway Key when key checking is enabled (Bearer or X-API-Key). Personal, model and application inference keys cannot read this endpoint. Results are scoped to visible models; Auto omits invisible resolved targets. No caller identity or request/response content is returned.\n\n200 returns `application/json` and `Cache-Control: private, no-store`. The response always has `limit` (integer 200) and `points` (possibly empty array). Each point has all these fields:\n\nSuccess: `{\"limit\":200,\"throughput_by_concurrency\":[],\"points\":[{\"time\":\"2026-11-11T08:00:00Z\",\"upstream_id\":\"my-upstream\",\"model\":\"my-model\",\"output_tokens\":41,\"generation_ms\":800,\"tokens_per_second\":50,\"ttft_ms\":320,\"last_output_at\":null}]}`. No samples is still 200: `{\"limit\":200,\"points\":[],\"throughput_by_concurrency\":[]}`.\n\nErrors are JSON with top-level `code` (stable code), `category=\"v-scheduler\"`, `version=\"1\"`, `data={}`, `msg` (diagnostic text), and `request_id` (also sent in `X-Request-ID`). The nested `error` has `code`, `message` (same as msg), and `type`: invalid_request_error (400), authentication_error (401), permission_error (403), or api_error (other statuses). HTTP 401 also sets `WWW-Authenticate: Bearer`.  400 `INVALID_REQUEST` (supply both query parameters), 401 `UNAUTHENTICATED` (sign in or check the gateway Key), 403 `FORBIDDEN` (use a management identity), 404 `NOT_FOUND` (check the model, upstream and visibility), 405 `METHOD_NOT_ALLOWED` (use GET), 503 `TEMPORARILY_UNAVAILABLE` (identity service unavailable; retry after it recovers). Expand Model speed trends under API Documentation → Model and gateway API for the contract. The existing `GET /api/v1/usage` recent records can also carry `ttft_ms`, `generation_ms` and `speed_completed_at`, `speed_last_output_at`, null when unmeasurable and optionally absent from old records.",
         "parameters": [
           {
             "name": "upstream_id",

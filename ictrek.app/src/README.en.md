@@ -79,7 +79,7 @@ The inference runtime starts automatically after VOS confirms that legacy ModelI
 
 Inference deployments keeps its tabs visible while their runtimes start or reconnect. The content area shows the reason and retries automatically. Select Retry connection to retry immediately without reloading. Runtime health API contracts stay the same.
 
-Open **Inference deployments → Inference images** and choose **Refresh** to read the current Feishu `infer_images` catalog. Release images provide the read-only configuration. Administrators select a node to check its green **Ready** marker, monitor progress, resume or restart a pull, and remove an unused image. See **API Documentation → Scheduler management API** for integration.
+Open **Inference deployments → Inference images** and choose **Refresh** to read the current Feishu `infer_images` catalog. Release images provide the read-only configuration. Administrators select a node to check its green **Ready** marker, monitor progress, resume or restart a pull, and remove an unused image. See **API Documentation → Scheduler management API** for integration. The app keeps each distinct tag on the latest date with a valid tag in each column. To manage images on **Primary node (this host)**, enable **ModelInfer local host access** and set **ModelInfer host PID mode** to `host` in the VOS App Store install or upgrade wizard.
 
 ## Docker aliases and host ports
 
