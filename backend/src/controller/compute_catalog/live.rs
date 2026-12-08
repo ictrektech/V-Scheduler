@@ -148,7 +148,7 @@ async fn fetch_entries() -> Api<Vec<Entry>> {
             .bearer_auth(token),
     )
     .await?;
-    let mut pending: Vec<(usize, String)> = header["data"]["valueRange"]["values"][0]
+    let repositories: Vec<(usize, String)> = header["data"]["valueRange"]["values"][0]
         .as_array()
         .ok_or(UNAVAILABLE)?
         .iter()
@@ -164,31 +164,29 @@ async fn fetch_entries() -> Api<Vec<Entry>> {
         })
         .collect();
 
-    let mut entries = Vec::new();
-    for start in (2..=row_count).step_by(48) {
-        if pending.is_empty() {
-            break;
-        }
-        let end = (start + 47).min(row_count);
-        let values = feishu_json(
-            client()
-                .get(format!("{base}/{id}!A{start}:{columns}{end}"))
-                .bearer_auth(token),
-        )
-        .await?;
+    let Some((last_column, _)) = repositories.last() else { return Ok(Vec::new()) };
+    let columns = column_name((*last_column + 1) as u64);
+    use futures_util::{StreamExt, TryStreamExt, stream};
+    let mut pages = stream::iter((2..=row_count).step_by(48))
+        .map(|start| {
+            let end = (start + 47).min(row_count);
+            feishu_json(client().get(format!("{base}/{id}!A{start}:{columns}{end}")).bearer_auth(token))
+        })
+        .buffered(4);
+    let mut entries = std::collections::BTreeMap::new();
+    while let Some(values) = pages.try_next().await? {
         let rows = values["data"]["valueRange"]["values"]
             .as_array()
             .ok_or(UNAVAILABLE)?;
-        collect_rows(rows, &mut pending, &mut entries);
+        collect_rows(rows, &repositories, &mut entries);
     }
-    entries.sort_by_key(|(index, _)| *index);
-    Ok(entries.into_iter().map(|(_, entry)| entry).collect())
+    Ok(entries.into_values().collect())
 }
 
 fn collect_rows(
     rows: &[Value],
-    pending: &mut Vec<(usize, String)>,
-    entries: &mut Vec<(usize, Entry)>,
+    repositories: &[(usize, String)],
+    entries: &mut std::collections::BTreeMap<usize, Entry>,
 ) {
     for row in rows.iter().filter_map(Value::as_array) {
         let Some(date) = row
@@ -198,29 +196,26 @@ fn collect_rows(
         else {
             continue;
         };
-        pending.retain(|(index, repository)| {
-            let Some(tag) = row
-                .get(*index)
-                .and_then(cell_text)
-                .filter(|tag| !tag.is_empty())
-            else {
-                return true;
+        if chrono::NaiveDate::parse_from_str(&date, "%Y%m%d").is_err() {
+            continue;
+        }
+        for (index, repository) in repositories {
+            let Some(tag) = row.get(*index).and_then(cell_text).filter(|tag| !tag.is_empty()) else {
+                continue;
             };
             let image_ref = format!("{repository}:{tag}");
-            if valid_image_ref(&image_ref) && !tag.contains([':', '@']) {
-                entries.push((
-                    *index,
-                    Entry {
-                        image_ref,
-                        column: column_name((*index + 1) as u64),
-                        repository: repository.clone(),
-                        tag,
-                        date: date.clone(),
-                    },
-                ));
+            if valid_image_ref(&image_ref) && !tag.contains([':', '@'])
+                && entries.get(index).is_none_or(|saved| saved.date <= date)
+            {
+                entries.insert(*index, Entry {
+                    image_ref,
+                    column: column_name((*index + 1) as u64),
+                    repository: repository.clone(),
+                    tag,
+                    date: date.clone(),
+                });
             }
-            false
-        });
+        }
     }
 }
 
@@ -231,12 +226,12 @@ mod tests {
     #[test]
     fn repeated_repository_columns_choose_tags_independently() {
         let repo = "registry.example/team/vllm".to_owned();
-        let mut pending = vec![
+        let repositories = vec![
             (1, repo.clone()),
             (2, repo),
             (26, "registry.example/team/third".to_owned()),
         ];
-        let mut entries = Vec::new();
+        let mut entries = std::collections::BTreeMap::new();
         assert_eq!(
             cell_text(&json!([{"type":"url","text":"registry.example/team/vllm"}])).as_deref(),
             Some("registry.example/team/vllm")
@@ -246,15 +241,28 @@ mod tests {
                 json!([20261203, "thor", null]),
                 json!([20261202, "stale", "gb10"]),
             ],
-            &mut pending,
+            &repositories,
             &mut entries,
         );
-        assert_eq!(entries[0].1.image_ref, "registry.example/team/vllm:thor");
-        assert_eq!(entries[0].1.column, "B");
-        assert_eq!(entries[1].1.image_ref, "registry.example/team/vllm:gb10");
-        assert_eq!(entries[1].1.column, "C");
-        assert_eq!(entries[1].1.date, "20261202");
+        assert_eq!(entries[&1].image_ref, "registry.example/team/vllm:thor");
+        assert_eq!(entries[&1].column, "B");
+        assert_eq!(entries[&2].image_ref, "registry.example/team/vllm:gb10");
+        assert_eq!(entries[&2].column, "C");
+        assert_eq!(entries[&2].date, "20261202");
         assert_eq!(column_name(27), "AA");
-        assert_eq!(pending.len(), 1);
+        assert_eq!(entries.len(), 2);
+        collect_rows(
+            &[
+                json!([20261206, "invalid/tag", null]),
+                json!([20261204, "first", " "]),
+                json!([20261202, "older", null]),
+                json!([20261204, "last", null]),
+            ],
+            &repositories,
+            &mut entries,
+        );
+        assert_eq!(entries[&1].tag, "last");
+        assert_eq!(entries[&1].date, "20261204");
+        assert_eq!(entries[&2].tag, "gb10");
     }
 }

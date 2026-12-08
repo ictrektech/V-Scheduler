@@ -2253,9 +2253,9 @@
           "zh-CN": "在线推理镜像目录",
           "en": "Live inference image catalog"
         },
-        "description": "Signed-in VOS users. Read infer_images live using the image-provided read-only Feishu configuration or an existing app-private override. Each spreadsheet column independently selects the first non-empty tag on a dated row and retains repeated repository names in column order. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
+        "description": "Signed-in VOS users. Read infer_images live using the image-provided read-only Feishu configuration or an existing app-private override. Each column selects the valid tag on the latest recorded date, regardless of row order. The lower row wins on equal dates. Repeated repository columns remain independent. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
         "x-description": {
-          "zh-CN": "登录 VOS 后，通过正式镜像内置的只读配置或原有应用私有配置实时读取 infer_images。每列独立选取日期行中的第一个非空标签，保留同名列及原顺序。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
+          "zh-CN": "登录 VOS 后，通过正式镜像内置的只读配置或原有应用私有配置实时读取 infer_images。每列独立选取有有效标签的最新日期。同一天多条记录取靠下的一条，保留同名列及原顺序。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
         },
         "security": [
           {
@@ -2474,7 +2474,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "ID from GET /managed-nodes / 由节点清单返回的 ID",
+            "description": "primary for this host or a node ID from GET /managed-nodes. The primary target requires ModelInfer local host access and host PID mode in VOS. / 本机使用 primary，其余使用节点清单中的 ID。本机需开启 ModelInfer 本机免密访问并将 PID 模式设为 host。",
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9-]{1,64}$"
@@ -2710,7 +2710,7 @@
             }
           },
           "409": {
-            "description": "INFERENCE_NODE_IMAGES_BUSY: operation already running or queue full / 操作进行中或队列已满",
+            "description": "INFERENCE_NODE_IMAGES_BUSY: operation already running or queue full. INFERENCE_PRIMARY_HOST_ACCESS_DISABLED: enable local host access and host PID mode in VOS. / 操作进行中或队列已满，或本机宿主机权限未开启。",
             "content": {
               "application/json": {
                 "schema": {

@@ -24,8 +24,8 @@ const nodes = ref<Node[]>([])
 const nodeId = ref('')
 const primaryId = ref<string | null>(null)
 const primaryAccess = ref(false)
-const primaryView = '@primary'
-const primaryUnavailable = () => nodeId.value === primaryView || (nodeId.value === primaryId.value && !primaryAccess.value)
+const primaryView = 'primary'
+const primaryUnavailable = () => nodeId.value === primaryView && !primaryAccess.value
 const canManage = ref(false)
 const loading = ref(false)
 const checking = ref(false)
@@ -44,6 +44,7 @@ function describe(reason: unknown) {
   INFERENCE_IMAGE_CATALOG_UNAVAILABLE: '暂时无法读取飞书推理镜像目录。',
   INFERENCE_IMAGE_NOT_IN_CATALOG: '镜像版本已变更，请刷新目录。',
   INFERENCE_NODE_IMAGES_BUSY: '所选节点正在处理镜像，请稍后再试。',
+  INFERENCE_PRIMARY_HOST_ACCESS_DISABLED: '主节点的宿主机执行权限未开启。',
   INFERENCE_NODE_IMAGES_UNAVAILABLE: '暂时无法读取所选节点的镜像状态。',
  } as Record<string, string>)[code ?? ''] ?? '操作未完成，请刷新后重试。')
 }
@@ -64,7 +65,7 @@ async function load() {
     nodes.value = inventory.items
     primaryId.value = inventory.primary_node_id ?? nodes.value.find(node => node.access_mode === 'local')?.id ?? null
     primaryAccess.value = inventory.primary_host_access ?? !!primaryId.value
-    if (!nodes.value.some(node => node.id === nodeId.value)) nodeId.value = primaryId.value ?? primaryView
+    if (nodeId.value !== primaryView && !nodes.value.some(node => node.id === nodeId.value)) nodeId.value = primaryView
    } catch (error) {
     nodeError.value = describe(error)
    }
@@ -185,7 +186,7 @@ onUnmounted(() => clearInterval(timer))
   <div class="catalog-toolbar">
    <label v-if="canManage">{{t('目标节点')}}
     <select v-model="nodeId">
-     <option :value="primaryId ?? primaryView">{{t('主节点（本机）')}}</option>
+     <option :value="primaryView">{{t('主节点（本机）')}}</option>
      <option v-for="node in nodes.filter(node => node.access_mode !== 'local' && node.id !== primaryId)" :key="node.id" :value="node.id">{{node.name}}{{node.profile ? ' · ' + node.profile : ''}}</option>
     </select>
    </label>
@@ -194,7 +195,7 @@ onUnmounted(() => clearInterval(timer))
   <p v-if="catalogError" class="error" role="alert">{{catalogError}}</p>
   <p v-if="nodeError" class="error" role="alert">{{nodeError}}</p>
   <p v-if="notice" role="status">{{notice}}</p>
-  <p v-if="canManage && !loading && primaryUnavailable()" role="status">{{t(primaryAccess ? '主节点推理服务尚未就绪。' : '主节点的宿主机执行权限未开启。')}}</p>
+  <p v-if="canManage && !loading && primaryUnavailable()" role="status">{{t('请在 VOS 的 V-Scheduler 应用配置中开启「ModelInfer 本机免密访问」，将「ModelInfer 宿主机 PID 模式」设为 host，应用配置后刷新。')}}</p>
   <div v-if="images.length" class="table-wrap">
    <table>
     <thead><tr><th>{{t('镜像地址')}}</th><th>{{t('最近更新')}}</th><th v-if="canManage">{{t('状态')}}</th><th>{{t('操作')}}</th></tr></thead>

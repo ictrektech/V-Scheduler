@@ -282,6 +282,7 @@ pub(super) async fn node_images(
         .map_err(|_| Error(StatusCode::BAD_GATEWAY, "INFERENCE_NODE_IMAGES_FAILED"))?;
     if !status.is_success() || body["code"].as_i64().is_some_and(|code| code != 0) {
         return Err(match body["msg"].as_str() {
+            Some("inference_primary_host_access_disabled") => Error(StatusCode::CONFLICT, "INFERENCE_PRIMARY_HOST_ACCESS_DISABLED"),
             Some("inference_node_images_busy") => Error(StatusCode::CONFLICT, "INFERENCE_NODE_IMAGES_BUSY"),
             Some("inference_node_images_unavailable") => Error(StatusCode::BAD_GATEWAY, "INFERENCE_NODE_IMAGES_UNAVAILABLE"),
             _ if body["code"] == 20702 => Error(StatusCode::NOT_FOUND, "NODE_NOT_FOUND"),

@@ -89,8 +89,17 @@ pub(super) async fn handle(
             "invalid_inference_image",
         ));
     }
-    let node = nodes::get_node(&app.db, &id).await?;
-    let target = nodes::ssh_target_of(&node);
+    let (id, target, arch) = if id == "primary" {
+        (id, SshTarget::local("localhost"), std::env::consts::ARCH.to_owned())
+    } else {
+        let node = nodes::get_node(&app.db, &id).await?;
+        let target = nodes::ssh_target_of(&node);
+        let id = if target.is_local() { "primary".to_owned() } else { id };
+        (id, target, node.arch)
+    };
+    if target.is_local() && !modelinfer::ssh::local_host_access_enabled() {
+        return Err(ModelinferError::new(codes::SSH_COMMAND_FAILED, "inference_primary_host_access_disabled"));
+    }
     if status {
         let mut items = Vec::with_capacity(input.images.len());
         let mut inspect = Vec::new();
@@ -210,7 +219,7 @@ pub(super) async fn handle(
                 let repository =
                     application_backend::image_repository(&image).expect("validated image");
                 image_delivery::prepare_resumable(
-                    &app.ssh, &target, &image, repository, &node.arch, &id, report,
+                    &app.ssh, &target, &image, repository, &arch, &id, report,
                 )
                 .await
                 .map_err(|_| "NODE_IMAGE_PULL_FAILED")?;
