@@ -313,6 +313,10 @@ pub(super) fn approval(
     } {
         return Ok(None);
     }
+    // Discovered ModelInfer deployments already hold their compute resources.
+    if u.source == "modelinfer" && u.owner == "com.ictrek.modelinfer" {
+        return Ok(None);
+    }
     // Valid registration direct inputs are normalized into routing.direct.
     // A leftover policy is unbound/invalid and must never bypass admission.
     if u.source == "registered" && declared["mode"] == "direct" {
@@ -549,8 +553,11 @@ pub(super) fn validate(
             if current.is_null() {
                 continue;
             }
+            let fallback = (u.source == "v-scheduler" && key == "max_output_tokens")
+                .then(|| p["limits"]["max_tokens"].as_f64()).flatten();
             let limit = p["limits"][key]
                 .as_f64()
+                .or(fallback)
                 .filter(|n| *n >= 0.0)
                 .ok_or_else(|| {
                     Failure::new(

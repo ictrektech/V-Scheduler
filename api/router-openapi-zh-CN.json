@@ -102,7 +102,7 @@
           "format",
           "efforts"
         ],
-        "description": "描述模型 Chat Completions 支持的思考参数。efforts 须至少含一个非 off 档位。default 若提供，须出现在 efforts 中。",
+        "description": "描述模型 Chat Completions 支持的思考参数。efforts 须至少含一个非 off 档位。default 若提供，须出现在 efforts 中。 内置 Ollama 在模型目录中按后端声明公布思考能力，仅支持开关的模型只提供开启和关闭。Responses 无状态推理走原生接口，使用 reasoning.effort，Chat Completions 使用 reasoning_effort。vLLM 和在线 API 按各模型声明的参数与档位接入。",
         "properties": {
           "format": {
             "type": "string",
@@ -129,6 +129,12 @@
                   "string",
                   "null"
                 ],
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^\\S+$"
+              },
+              "on": {
+                "type": "string",
                 "minLength": 1,
                 "maxLength": 32,
                 "pattern": "^\\S+$"
@@ -175,6 +181,7 @@
             "type": "string",
             "enum": [
               "off",
+              "on",
               "minimal",
               "low",
               "medium",
@@ -17372,7 +17379,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "原生上游直接转发；Model Hub/仅 chat_completions 上游由 Go 转换文本、图片输入、function tools、结构化输出和 SSE，须 store=false 或省略。转换不支持 previous_response_id、background、托管工具或服务端状态，不支持的字段返回 400。显式上游仍按配置转换，使用原生模型名。\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 responses 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
+        "description": "原生上游直接转发；Model Hub/仅 chat_completions 上游由 Go 转换文本、图片输入、function tools、结构化输出和 SSE，须 store=false 或省略。转换不支持 previous_response_id、background、托管工具或服务端状态，不支持的字段返回 400。显式上游仍按配置转换，使用原生模型名。\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 responses 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 内置 Ollama 只支持无状态创建，store/background 省略或为 false，previous_response_id/conversation 省略或为 null。支持 reasoning.effort。Chat Completions 转换仅按模型声明的 openai 思考控制映射档位，无法转换的参数返回 400。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",

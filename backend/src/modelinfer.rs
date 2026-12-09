@@ -2,6 +2,7 @@
 //! deployment lifecycle and cluster orchestration remain owned by ModelInfer.
 use crate::model::{Config, VosEndpoint};
 use anyhow::{Context, ensure};
+use futures_util::{StreamExt, stream};
 use axum::http::HeaderMap;
 use reqwest::Client;
 use serde_json::{Value, json};
@@ -292,7 +293,18 @@ fn service_url(raw: &str) -> Option<String> {
         && url.fragment().is_none())
     .then(|| url.as_str().trim_end_matches('/').to_string())
 }
-/// 运行中的部署 = 已登记模型卡片的可路由实例（目录项，不创建执行器/预算）。
+async fn service_ready(client: &Client, service: &crate::router::ModelinferService) -> bool {
+    let mut request = client.get(format!("{}/models", service.base_url));
+    if !service.api_key.is_empty() {
+        request = request.bearer_auth(&service.api_key);
+    }
+    request
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
+}
+
+/// 只发布部署记录存在且实际能访问的模型。
 async fn services(
     client: &Client,
     source: &VosEndpoint,
@@ -323,8 +335,11 @@ async fn services(
     {
         let id = text(&row["id"], 96).context("missing deployment ID")?;
         ensure!(identifier(id), "invalid deployment identity");
-        let access =
-            crate::vos::get(client, source, &format!("/api/deployments/{id}/access")).await?;
+        let Ok(access) =
+            crate::vos::get(client, source, &format!("/api/deployments/{id}/access")).await
+        else {
+            continue;
+        };
         if access["available"] != true {
             continue;
         }
@@ -344,7 +359,12 @@ async fn services(
             model: model.to_string(),
         });
     }
-    Ok(result)
+    Ok(stream::iter(result)
+        .map(|service| async move { service_ready(client, &service).await.then_some(service) })
+        .buffer_unordered(8)
+        .filter_map(|ready| async move { ready })
+        .collect()
+        .await)
 }
 /// 定期发现 ModelInfer 运行中的部署并发布为网关目录项（无租约、无执行预算）。
 pub async fn sync() {
@@ -358,18 +378,11 @@ pub async fn sync() {
         return;
     };
     let platform = VosEndpoint { url, token };
-    let component = match component(&client, &platform).await {
-        Ok(source) => source,
-        // 平台 / 组件暂时不可用：保留上一次目录，等待下一轮。
-        Err(_) => return,
+    let services = match component(&client, &platform).await {
+        Ok(Some(source)) => services(&client, &source).await.unwrap_or_default(),
+        Ok(None) | Err(_) => Vec::new(),
     };
-    let Some(source) = component else {
-        crate::router::sync_modelinfer(Vec::new());
-        return;
-    };
-    if let Ok(services) = services(&client, &source).await {
-        crate::router::sync_modelinfer(services);
-    }
+    crate::router::sync_modelinfer(services);
 }
 pub async fn refresh(db: &PgPool, headers: &HeaderMap) {
     let fresh:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vrs_observations WHERE id='modelinfer:status' AND observed_at>now()-interval '30 seconds')").fetch_one(db).await.unwrap_or(true);
@@ -452,6 +465,47 @@ mod tests {
             assert_eq!(service_url(raw), None, "{raw}");
         }
     }
+    #[tokio::test]
+    async fn discovery_readiness_follows_upstream_availability() {
+        use axum::{Router, http::StatusCode, routing::get};
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        let ready = Arc::new(AtomicBool::new(true));
+        let upstream = Router::new().route("/v1/models", get({
+            let ready = Arc::clone(&ready);
+            move || {
+                let ready = Arc::clone(&ready);
+                async move {
+                    if ready.load(Ordering::Relaxed) {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    }
+                }
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+        let service = crate::router::ModelinferService {
+            deployment: "fixture".into(),
+            name: "fixture".into(),
+            base_url,
+            api_key: String::new(),
+            model: "fixture-model".into(),
+        };
+        let client = super::client().unwrap();
+
+        assert!(service_ready(&client, &service).await);
+        ready.store(false, Ordering::Relaxed);
+        assert!(!service_ready(&client, &service).await);
+        ready.store(true, Ordering::Relaxed);
+        assert!(service_ready(&client, &service).await);
+        server.abort();
+        let _ = server.await;
+        assert!(!service_ready(&client, &service).await);
+    }
+
     #[test]
     fn source_metrics_redact_labels_and_reject_stale_samples() {
         let now = chrono::Utc::now().timestamp();

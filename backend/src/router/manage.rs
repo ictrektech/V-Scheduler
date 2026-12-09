@@ -710,6 +710,7 @@ async fn enrich_ollama_models(g: &Gateway, u: &Upstream, rows: &mut [Model]) {
             row.kind = old.kind.clone();
             row.capabilities = old.capabilities.clone();
             row.endpoints = old.endpoints.clone();
+            row.reasoning_control = old.reasoning_control.clone();
         }
         let Ok(response)=proxy::outgoing(g,u,axum::http::Method::POST,format!("{native}/api/show"),&HeaderMap::new(),None)
             .json(&json!({"model":row.id})).timeout(Duration::from_secs(5)).send().await else {continue;};
@@ -724,6 +725,9 @@ async fn enrich_ollama_models(g: &Gateway, u: &Upstream, rows: &mut [Model]) {
                 "rerank"=>vec!["rerank".into()],
                 _=>continue,
             };
+        }
+        if u.protocol == "ollama" {
+            row.reasoning_control = registry::ReasoningControl::from_ollama(&value["thinking"]);
         }
         row.capabilities=capabilities;
         row.endpoints.clear();row.kind.clear();

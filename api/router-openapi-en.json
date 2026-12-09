@@ -102,7 +102,7 @@
           "format",
           "efforts"
         ],
-        "description": "Declares the model’s Chat Completions thinking parameters. At least one effort other than off is required. If specified, default must also be present in efforts.",
+        "description": "Declares the model’s Chat Completions thinking parameters. At least one effort other than off is required. If specified, default must also be present in efforts. Built-in Ollama advertises the model’s thinking controls. Models with a switch offer On and Off only. Stateless Responses uses reasoning.effort and Chat Completions uses reasoning_effort. vLLM and online APIs follow the parameters and levels declared for each model.",
         "properties": {
           "format": {
             "type": "string",
@@ -129,6 +129,12 @@
                   "string",
                   "null"
                 ],
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^\\S+$"
+              },
+              "on": {
+                "type": "string",
                 "minLength": 1,
                 "maxLength": 32,
                 "pattern": "^\\S+$"
@@ -175,6 +181,7 @@
             "type": "string",
             "enum": [
               "off",
+              "on",
               "minimal",
               "low",
               "medium",
@@ -17372,7 +17379,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "Native upstreams are forwarded directly. For Model Hub/chat_completions-only upstreams, Go converts text, image input, function tools, structured output and SSE. store must be false or omitted. previous_response_id, background, hosted tools and server-side state are unsupported; unsupported fields return 400. Pinned upstreams still use their configured conversion and native model names.\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent responses allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
+        "description": "Native upstreams are forwarded directly. For Model Hub/chat_completions-only upstreams, Go converts text, image input, function tools, structured output and SSE. store must be false or omitted. previous_response_id, background, hosted tools and server-side state are unsupported; unsupported fields return 400. Pinned upstreams still use their configured conversion and native model names.\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent responses allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. Built-in Ollama supports stateless creation with store/background omitted or false and previous_response_id/conversation omitted or null. It accepts reasoning.effort. Chat Completions conversion maps the model’s declared openai reasoning control and returns 400 for unsupported effort values.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",

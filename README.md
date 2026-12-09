@@ -89,6 +89,10 @@ Image Studio 按节点设置使用目标 Model Hub 或主节点 NFS。共享不�
 
 「添加单个模型」与「编辑元数据」允许填写可选的 Chat Completions 思考控制。模型目录返回 `reasoning_control`，包含 `format`、`efforts` 和可选 `default`。例如 `{"format":"openai","efforts":{"off":"none","high":"high"},"default":"high"}`。各模型填写后端实际支持的档位和发送值；留空时可使用上游目录声明。管理 API 在添加上游的 `models[]` 或 `PATCH /api/v1/models` 接收同一结构。显式传 `null` 可清除当前配置。
 
+内置 Ollama 在模型目录中按后端声明公布思考能力，仅支持开关的模型只提供开启和关闭。Responses 无状态推理走原生接口，使用 reasoning.effort，Chat Completions 使用 reasoning_effort。vLLM 和在线 API 按各模型声明的参数与档位接入。
+
+ModelInfer 后端停止或不可达时，其模型从可调用目录和 Auto 候选中移除，恢复并通过探测后重新加入。
+
 ## 镜像仓库
 
 在「镜像仓库 → 设置 → 上游认证」一次性保存私有仓库的拉取凭据。Scheduler 自动用于 SSH 节点直拉和主节点转传，新部署和重试时即时生效。部署 SSH 应用后端时，Scheduler 优先复用目标节点匹配架构的已有镜像，再尝试直拉。目标直拉失败时，主节点可以下载目标平台的带标签镜像并通过 SSH 导入。镜像准备期间保持 `pending`。应用仍通过既有 API 提供它的 Profile 镜像。 [部署接口](docs/application-backend-deployment.md)

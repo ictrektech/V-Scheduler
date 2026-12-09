@@ -749,7 +749,35 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         lease::approval(&g, &u, &native, method.as_str(), &suffix, is_websocket)?
     };
     let asynchronous = jobs::creation(&u, &suffix, &value, method.as_str());
-    let conversion = if u.converts_chat_endpoint(&suffix)
+    let native_ollama_responses = method == "POST" && suffix == "/responses"
+        && u.protocol == "ollama" && u.source == "v-scheduler" && u.role == "generate";
+    if native_ollama_responses {
+        if !value["store"].is_null() && value["store"] != false
+            || !value["background"].is_null() && value["background"] != false
+            || !value["previous_response_id"].is_null() || !value["conversation"].is_null()
+        {
+            return Err(Failure::new(400, "built-in Ollama supports stateless Responses only"));
+        }
+        value["store"] = json!(false);
+    }
+    if method == "POST" && u.protocol == "ollama"
+        && (suffix == "/chat/completions" || native_ollama_responses)
+    {
+        if let Some(toggle) = value.as_object_mut().and_then(|body| body.remove("enable_thinking")) {
+            let enabled = toggle.as_bool().ok_or_else(|| Failure::new(400, "enable_thinking must be boolean"))?;
+            let effort = json!(if enabled { "medium" } else { "none" });
+            if native_ollama_responses {
+                if value["reasoning"].is_null() {
+                    value["reasoning"] = json!({"effort":effort});
+                } else if value["reasoning"].is_object() && value["reasoning"]["effort"].is_null() {
+                    value["reasoning"]["effort"] = effort;
+                }
+            } else if value["reasoning_effort"].is_null() {
+                value["reasoning_effort"] = effort;
+            }
+        }
+    }
+    let conversion = if !native_ollama_responses && u.converts_chat_endpoint(&suffix)
         && (u.chat_only() || (pinned.is_empty() && method == "POST"))
     {
         suffix.trim_start_matches('/')
@@ -762,7 +790,31 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         exchange.bridge_request = json!({"include_usage":value["stream_options"]["include_usage"]});
         value = anthropic_bridge::request(&value)?;
     } else if !conversion.is_empty() {
+        let mut reasoning = None;
+        if conversion == "responses" {
+            reasoning = value.as_object_mut().and_then(|body| body.remove("reasoning"));
+        }
         value = bridge::request(&value, conversion)?;
+        if let Some(settings) = reasoning.filter(|settings| !settings.is_null()) {
+            bridge::fields(&settings, "effort summary")?;
+            if !settings["summary"].is_null() && settings["summary"] != "auto" {
+                return Err(Failure::new(400, "reasoning summaries require a native Responses upstream"));
+            }
+            if let Some(effort) = settings.get("effort").filter(|effort| !effort.is_null()) {
+                let effort = effort.as_str().ok_or_else(|| Failure::new(400, "reasoning.effort must be text"))?;
+                let registry = g.registry.lock().unwrap();
+                let control = registry.models.get(&u.id).into_iter().flatten()
+                    .find(|model| model.id == native && model.visible(&u, &id))
+                    .and_then(|model| model.reasoning_control.as_ref());
+                if let Some(control) = control {
+                    if let Some(wire) = control.chat_effort(effort)? {
+                        value["reasoning_effort"] = json!(wire);
+                    }
+                } else if !matches!(effort, "none" | "off") {
+                    return Err(Failure::new(400, "selected model does not advertise reasoning effort"));
+                }
+            }
+        }
     }
     // Ollama can spend the entire output budget on implicit thinking before writing an answer.
     // Apply the same default after Messages conversion and honor explicit OpenAI/Ollama controls.
@@ -789,6 +841,11 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             }
         }
         if !value.is_null() {
+            if native_ollama_responses && value["max_output_tokens"].is_null()
+                && !approval.policy["limits"]["max_tokens"].is_null()
+            {
+                value["max_output_tokens"] = approval.policy["limits"]["max_tokens"].clone();
+            }
             lease::validate(approval, &u, &mut value, bytes.len())?;
         } else {
             let mut fields = json!({});

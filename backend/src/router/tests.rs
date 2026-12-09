@@ -1000,6 +1000,63 @@ fn model_limits_reject_unapproved_parameters_dimensions_and_secondary_models() {
     );
 }
 #[tokio::test]
+async fn reasoning_requests_use_native_ollama_or_the_declared_chat_effort() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new()
+        .route("/v1/responses", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["reasoning"], json!({"effort":"medium","summary":"auto"}));
+            assert_eq!(body["store"], false);
+            Json(json!({"object":"response","output":[{"type":"message","content":[{"type":"output_text","text":"native answer"}]}]}))
+        }))
+        .route("/v1/chat/completions", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["reasoning_effort"], "xhigh");
+            Json(json!({"id":"fixture","model":body["model"],"choices":[{"message":{"content":"converted answer"},"finish_reason":"stop"}]}))
+        }));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    let mut ollama = upstream("builtin");
+    ollama.source = "v-scheduler".into();
+    ollama.model_prefix = "v-scheduler/ollama-qa".into();
+    ollama.role = "generate".into();
+    ollama.protocol = "ollama".into();
+    ollama.base_url = format!("http://{address}/v1");
+    let mut chat = upstream("compatible");
+    chat.protocol = "chat_completions".into();
+    chat.base_url = ollama.base_url.clone();
+    let mut declared = model("reasoner");
+    declared.reasoning_control = registry::ReasoningControl::parse(&json!({"format":"openai","efforts":{"medium":"xhigh"}}));
+    {
+        let mut registry = g.registry.lock().unwrap();
+        registry.routing.insert(ollama.id.clone(), registry::Routing { direct: true, ..Default::default() });
+        registry.put(ollama, vec![model("local")]);
+        registry.put(chat, vec![declared]);
+    }
+    for (name, response_text) in [("v-scheduler/ollama-qa/local", "native answer"), ("manual/reasoner", "converted answer")] {
+        let request = axum::http::Request::builder().method("POST").uri("/v1/responses")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({"model":name,"input":"hello","reasoning":{"effort":"medium","summary":"auto"}}).to_string()))
+            .unwrap();
+        let response = proxy::handle(g.clone(), principal("alice"), request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains(response_text));
+    }
+    server.abort();
+}
+
+#[test]
+fn ollama_thinking_metadata_distinguishes_switches_from_depths() {
+    let toggle = registry::ReasoningControl::from_ollama(&json!({"values":[false,true],"default":true})).unwrap();
+    assert_eq!(json!(toggle), json!({"format":"openai","efforts":{"off":"none","on":"medium"},"default":"on"}));
+    let depths = registry::ReasoningControl::from_ollama(&json!({"values":["low","medium","high"],"default":"medium"})).unwrap();
+    assert_eq!(json!(depths), json!({"format":"openai","efforts":{"low":"low","medium":"medium","high":"high"},"default":"medium"}));
+    assert!(registry::ReasoningControl::from_ollama(&json!({"values":[false],"default":false})).is_none());
+    assert!(registry::ReasoningControl::from_ollama(&Value::Null).is_none());
+}
+
+#[tokio::test]
 async fn rust_gateway_handles_native_chat_conversion_and_sse_against_a_real_http_upstream() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

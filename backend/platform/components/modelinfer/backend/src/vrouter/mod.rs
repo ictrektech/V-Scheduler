@@ -208,6 +208,8 @@ pub struct RegistrationOutcome {
 pub trait VrouterClient: Send + Sync {
     /// `GET /healthz` 探活（2xx → true）
     async fn healthz(&self, base_url: &str) -> Result<bool, ModelinferError>;
+    /// Check the deployment endpoint before publishing or renewing it.
+    async fn upstream_ready(&self, base_url: &str, api_key: &str) -> bool;
     /// `POST /api/v1/registrations`
     async fn register(
         &self,
@@ -232,6 +234,7 @@ fn http_err(msg: String) -> ModelinferError {
 /// 生产实现（reqwest）
 pub struct RealVrouterClient {
     client: reqwest::Client,
+    readiness_client: reqwest::Client,
 }
 
 impl Default for RealVrouterClient {
@@ -248,7 +251,13 @@ impl RealVrouterClient {
             .timeout(Duration::from_secs(15))
             .build()
             .unwrap_or_default();
-        Self { client }
+        let readiness_client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(3))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_default();
+        Self { client, readiness_client }
     }
 
     fn bearer(&self, req: reqwest::RequestBuilder, target: &VrouterTarget) -> reqwest::RequestBuilder {
@@ -262,6 +271,19 @@ impl RealVrouterClient {
 
 #[async_trait]
 impl VrouterClient for RealVrouterClient {
+    async fn upstream_ready(&self, base_url: &str, api_key: &str) -> bool {
+        let mut request = self
+            .readiness_client
+            .get(format!("{}/models", base_url.trim_end_matches('/')));
+        if !api_key.is_empty() {
+            request = request.bearer_auth(api_key);
+        }
+        request
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success())
+    }
+
     async fn healthz(&self, base_url: &str) -> Result<bool, ModelinferError> {
         let url = format!("{}/healthz", base_url.trim_end_matches('/'));
         match self.client.get(&url).send().await {
@@ -395,6 +417,7 @@ pub struct MockVrouterClient {
 #[derive(Default)]
 struct MockState {
     healthz_ok: bool,
+    upstream_unavailable: bool,
     register_result: Option<Result<RegistrationOutcome, String>>,
     heartbeat_results: std::collections::VecDeque<HeartbeatOutcome>,
     deregister_error: Option<String>,
@@ -436,6 +459,10 @@ impl MockVrouterClient {
 
 #[async_trait]
 impl VrouterClient for MockVrouterClient {
+    async fn upstream_ready(&self, _base_url: &str, _api_key: &str) -> bool {
+        !self.inner.lock().unwrap().upstream_unavailable
+    }
+
     async fn healthz(&self, base_url: &str) -> Result<bool, ModelinferError> {
         let mut s = self.inner.lock().unwrap();
         s.calls.push(format!("healthz {base_url}"));
@@ -750,6 +777,21 @@ async fn ensure_registered_with(
 
     let ttl = config.normalized_ttl();
     let target = &res.target;
+    let (base_url, model, upstream_key) = match registration_endpoint(db, &d).await {
+        Ok(v) => v,
+        Err(e) => return set_state(db, d, state::ERROR, None, None, None, Some(e.msg)).await,
+    };
+    if !client.upstream_ready(&base_url, &upstream_key).await {
+        let reason = "模型后端不可达，暂停网关注册".to_string();
+        if !d.vrouter_upstream_id.is_empty()
+            && let Err(error) = client.deregister(target, &d.vrouter_upstream_id).await
+        {
+            let message = format!("{reason}，注销失败：{}", error.msg);
+            return set_state(db, d, state::ERROR, None, None, None, Some(message)).await;
+        }
+        clear_registered_at(db, d, state::ERROR, reason).await?;
+        return crate::deployments::get_deployment(db, deployment_id).await;
+    }
 
     // 已注册 → 心跳续约（强制注册时跳过，直接重新提交完整注册以应用最新策略）
     if !force_register && d.vrouter_state == state::REGISTERED && !d.vrouter_upstream_id.is_empty()
@@ -789,10 +831,6 @@ async fn ensure_registered_with(
     }
 
     // 完整注册
-    let (base_url, model, upstream_key) = match registration_endpoint(db, &d).await {
-        Ok(v) => v,
-        Err(e) => return set_state(db, d, state::ERROR, None, None, None, Some(e.msg)).await,
-    };
     let req = build_registration(&d.id, &d.name, &base_url, &model, &upstream_key, ttl);
     match client.register(target, &req).await {
         Ok(outcome) => {
@@ -1260,6 +1298,30 @@ mod tests {
             calls.iter().any(|c| c.starts_with("register") && c.ends_with("direct")),
             "注册请求应默认携带 scheduler.mode=direct：{calls:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn unavailable_backend_is_removed_then_registered_after_recovery() {
+        let db = crate::db::connect("sqlite::memory:").await.unwrap();
+        let id = seed_running(&db).await;
+        let client = MockVrouterClient::new().with_healthz(true);
+        let platform = platform_installed();
+        let (_td, config) = cfg_with_token();
+        let registered = ensure_registered(&db, &platform, &client, &config, &id).await.unwrap();
+        assert_eq!(registered.vrouter_state, state::REGISTERED);
+
+        client.inner.lock().unwrap().upstream_unavailable = true;
+        let offline = ensure_registered(&db, &platform, &client, &config, &id).await.unwrap();
+        assert_eq!(offline.vrouter_state, state::ERROR);
+        assert!(offline.vrouter_upstream_id.is_empty());
+        let calls = client.recorded_calls();
+        assert!(calls.iter().any(|call| call.starts_with("deregister")));
+        assert!(!calls.iter().any(|call| call.starts_with("heartbeat")));
+
+        client.inner.lock().unwrap().upstream_unavailable = false;
+        let recovered = ensure_registered(&db, &platform, &client, &config, &id).await.unwrap();
+        assert_eq!(recovered.vrouter_state, state::REGISTERED);
+        assert_eq!(recovered.vrouter_upstream_id, registered.vrouter_upstream_id);
     }
 
     #[tokio::test]

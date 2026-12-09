@@ -126,7 +126,7 @@ impl ReasoningControl {
         let control: Self = serde_json::from_value(value.clone()).ok()?;
         const FORMATS: &[&str] = &["openai", "deepseek", "openrouter", "together",
             "baseten", "zai", "qwen", "chat-template", "qwen-chat-template", "string-thinking", "ant-ling"];
-        const LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+        const LEVELS: &[&str] = &["off", "on", "minimal", "low", "medium", "high", "xhigh", "max"];
         (FORMATS.contains(&control.format.as_str())
             && control.efforts.keys().any(|level| level != "off")
             && control.efforts.iter().all(|(level, wire)| {
@@ -138,6 +138,32 @@ impl ReasoningControl {
             && control.default_level.as_ref().is_none_or(|level| control.efforts.contains_key(level)))
             .then_some(control)
     }
+    pub fn from_ollama(thinking: &Value) -> Option<Self> {
+        let levels = thinking["values"].as_array()?;
+        fn wire(level: &Value) -> Option<(&str, &str)> {
+            match level.as_bool() {
+                Some(false) => Some(("off", "none")),
+                Some(true) => Some(("on", "medium")),
+                None => level.as_str().map(|value| (value, value)),
+            }
+        }
+        let efforts = levels.iter().filter_map(wire)
+            .filter(|(level, _)| ["off", "on", "minimal", "low", "medium", "high", "xhigh", "max"].contains(level))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let default = wire(&thinking["default"]).map(|(level, _)| level).filter(|level| efforts.contains_key(level));
+        Self::parse(&json!({"format":"openai","efforts":efforts,"default":default}))
+    }
+
+    pub fn chat_effort(&self, effort: &str) -> Api<Option<&str>> {
+        if self.format != "openai" {
+            return Err(Failure::new(400, "model requires provider-specific thinking settings through Chat Completions"));
+        }
+        self.efforts.get(if effort == "none" { "off" } else { effort })
+            .or_else(|| self.efforts.values().find(|value| value.as_deref() == Some(effort)))
+            .map(Option::as_deref)
+            .ok_or_else(|| Failure::new(400, "selected model does not support this reasoning effort"))
+    }
+
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]

@@ -26,6 +26,10 @@ To run a VOS application on another node, choose a compatible registered compute
 
 When adding or editing a model in **Models & Providers**, use **Thinking control** to declare the Chat Completions format and effort values supported by the upstream. A compatible client can read these settings from the optional `reasoning_control` model catalog field.
 
+Built-in Ollama advertises the model’s thinking controls. Models with a switch offer On and Off only. Stateless Responses uses reasoning.effort and Chat Completions uses reasoning_effort. vLLM and online APIs follow the parameters and levels declared for each model.
+
+When a ModelInfer backend stops or becomes unreachable, its models leave the callable catalog and Auto candidates until the backend passes a new readiness check.
+
 ## Image Registry
 
 Private registry images. A VOS administrator saves the registry host and pull credentials in Image Hub → Settings → Upstream authentication. New deployments and retries use them automatically. The SSH node pulls for its architecture first. If that fails, the controller uses the same credentials to obtain the tagged image for the target and transfers it over SSH. Apps submit the published image reference using the existing deployment request and authentication.
