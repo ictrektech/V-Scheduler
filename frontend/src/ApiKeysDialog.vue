@@ -167,7 +167,7 @@ async function copy(value:string){try{await navigator.clipboard.writeText(value)
   <p>{{t('OpenAI 使用 Authorization: Bearer KEY；Anthropic 使用 x-api-key: KEY。')}}</p>
   <template v-if="mode==='personal'||activeModel">
   <h3>{{t(mode==='personal'?'我的 Key':'此模型的 Key')}}</h3><p v-if="!visibleKeys.length&&!locked">{{t('还没有 API Key。')}}</p>
-  <div v-for="key in visibleKeys" :key="key.id" class="key-row"><div><strong>{{key.name}}</strong><code>{{key.prefix}}…</code><small>{{t(key.active?'可用':key.revoked_at?'已撤销':'已过期')}} · {{key.expires_at?new Date(key.expires_at).toLocaleDateString():t('不设到期时间')}}</small><small>{{t('创建时间')}} {{new Date(key.created_at).toLocaleDateString()}}</small></div><button v-if="key.active&&confirm!==key.id" class="quiet" :disabled="locked" @click="confirm=key.id">{{t('撤销')}}</button><div v-if="confirm===key.id"><button :disabled="locked" @click="revoke(key.id)">{{t('确认撤销')}}</button><button class="quiet" @click="confirm=''">{{t('取消')}}</button></div></div>
+  <div v-for="key in visibleKeys" :key="key.id" class="key-row"><div><strong>{{key.name}}</strong><code>{{key.prefix}}…</code><small>{{t(key.active?'可用':key.revoked_at?'已撤销':'Key 已过期')}} · {{key.expires_at?new Date(key.expires_at).toLocaleDateString():t('不设到期时间')}}</small><small>{{t('创建时间')}} {{new Date(key.created_at).toLocaleDateString()}}</small></div><button v-if="key.active&&confirm!==key.id" class="quiet" :disabled="locked" @click="confirm=key.id">{{t('撤销')}}</button><div v-if="confirm===key.id"><button :disabled="locked" @click="revoke(key.id)">{{t('确认撤销')}}</button><button class="quiet" @click="confirm=''">{{t('取消')}}</button></div></div>
   </template>
  </dialog>
 </template>
