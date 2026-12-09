@@ -276,7 +276,7 @@ const app = {
         if (await VRouterOIDC.accessToken()) {
           const response = await authenticatedFetch(API + VOICE_API + "/compute/placements", {method:"GET"}, {
             token: VRouterOIDC.accessToken,
-            clearToken: VRouterOIDC.clear,
+            // This optional probe can be rejected by V-Voice even when the gateway session is valid.
           });
           if (response.ok) {
             const data = await response.json();

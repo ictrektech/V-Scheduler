@@ -546,7 +546,7 @@ Auto 选用 Ollama 时默认关闭隐式思考，让输出 token 用于正文。
 
 ## 安装后管理个人和模型 API Key
 
-界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」可为所选模型生成多把具名 Key、设置有效期并逐把撤销。已有 Key 升级后继续有效。 由 VOS 应用身份注册或配置的模型，由当前 VOS 管理员签发并管理专用 Key。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。
+界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」可为所选模型生成多把具名 Key、设置有效期并逐把撤销。已有 Key 升级后继续有效。 由 VOS 应用身份注册或配置的模型，由当前 VOS 管理员签发并管理专用 Key。 V-Voice 执行位置查询被拒绝时，模型列表和 Key 管理继续使用当前 VOS 登录会话。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。
 
 public 模型支持无 Key、有效 Key 和任意 Key；无效凭据只获得匿名 public 权限。private 模型仍须有效用户身份或被授权的 Key。`POST/GET /api/v1/api-keys`、`DELETE /api/v1/api-keys/{id}`、`GET/POST/DELETE /api/v1/models/access-key` 和旧版 `PUT` 均使用 VOS 账户 token。注册模型时可通过 `access_key` 和 `model_access_keys` 同时配置模型访问 Key；厂商 `api_key` 仍只供访问上游。完整示例见[统一接入指南](docs/application-integration.md#api-key安装后的生成设置与修改)和应用内「API 文档 → 应用接入 → API Key 设置与修改」。
 
