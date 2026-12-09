@@ -3146,3 +3146,73 @@ fn ollama_ocr_architecture_is_not_a_conversation_model() {
     assert!(!registry::supports(&child, &child_ocr, "/chat/completions"));
     assert!(registry::supports(&child, &child_ocr, "/ocr"));
 }
+
+#[tokio::test]
+async fn image_deployment_alias_does_not_require_a_local_model() {
+    let deployment = "0123456789abcdef0123456789abcdef";
+    let alias = format!("image-studio/studio-model@compact@deployment-{deployment}");
+    let studio = Router::new()
+        .route("/api/v1/scheduler/key-deployments/placements", axum::routing::get(move |headers: HeaderMap| async move {
+            assert_eq!(headers["authorization"], "Bearer fixture");
+            Json(json!([{
+                "model_id":"studio-model@compact","deployment_id":deployment,"node_id":"spark",
+                "executor_id":"image-executor","node_name":"Spark","model_kind":"unknown",
+                "endpoints":["images/generations"],"capabilities":["image_generation"]
+            }]))
+        }))
+        .route("/api/v1/generate", post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
+            assert_eq!(headers["authorization"], "Bearer fixture");
+            assert!(!headers.contains_key("x-vscheduler-key-subject"));
+            assert_eq!(body["model_key"], "studio-model");
+            assert_eq!(body["model_variant"], "compact");
+            assert_eq!(body["compute_deployment_id"], deployment);
+            assert_eq!(body["prompt"], "synthetic");
+            Json(json!({
+                "job_id":"job_20261209_142000_12345678","status":"queued","user_key":"private-owner",
+                "metadata":{"compute_node_id":"spark"}
+            }))
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, studio).await.unwrap() });
+    let root = temp();
+    let mut g = gateway(&root, Router::new());
+    Arc::get_mut(&mut g).unwrap().client = reqwest::Client::builder()
+        .proxy(reqwest::Proxy::all(format!("http://{address}")).unwrap())
+        .build().unwrap();
+    let mut studio = upstream("app-image-studio");
+    studio.protocol = "image_studio".into();
+    studio.source = "image-studio".into();
+    studio.base_url = "http://image-studio-backend:5000".into();
+    g.registry.lock().unwrap().put(studio, vec![]);
+    let user = Identity { vos_user: true, ..principal("alice") };
+    let request = |path, input: Value| {
+        Request::builder().uri(path).method("POST")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer fixture")
+            .body(Body::from(input.to_string())).unwrap()
+    };
+    let result = proxy::handle(g.clone(), user.clone(), request("/v1/images/generations", json!({
+        "model":alias,"prompt":"synthetic"
+    }))).await.unwrap();
+    assert_eq!(result.status(), StatusCode::ACCEPTED);
+    let body = axum::body::to_bytes(result.into_body(), 1 << 18).await.unwrap();
+    let receipt: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(receipt["image_studio_job"]["execution_placement"]["node_id"], "spark");
+    assert!(receipt["image_studio_job"].get("user_key").is_none());
+    let error = proxy::handle(g.clone(), user, request("/v1/videos/generations", json!({
+        "model":alias,"prompt":"synthetic"
+    }))).await.err().unwrap();
+    assert_eq!(error.status, StatusCode::BAD_REQUEST);
+    let wrong = Identity {
+        api_key_id: Some("key-for-another-model".into()),
+        key_models: Some(vec!["image-studio/studio-model@deployment-1123456789abcdef0123456789abcdef".into()]),
+        ..principal("alice")
+    };
+    let error = proxy::handle(g, wrong, request("/v1/images/generations", json!({
+        "model":alias,"prompt":"synthetic"
+    }))).await.err().unwrap();
+    assert_eq!(error.status, StatusCode::FORBIDDEN);
+    server.abort();
+    std::fs::remove_dir_all(root).unwrap();
+}
