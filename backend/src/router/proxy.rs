@@ -970,6 +970,9 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             .await?,
         );
         if let Some(slot)=exchange.lease.as_mut().and_then(|lease|lease.request_slot.take()) {exchange._slot=Some(slot);}
+        if u.source == "ollama-node" {
+            lease::check_remote_loaded(&g, &u, &native, approval).await?;
+        }
     }
     if let Some((backend, image)) = ocr {
         // V-Lens dispatches concrete OCR calls back through the gateway.

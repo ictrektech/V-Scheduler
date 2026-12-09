@@ -22,6 +22,27 @@ pub(crate) struct Source {
     pub name: String,
     pub role: &'static str,
     pub origin: String,
+    pub scheduler_ready: bool,
+}
+
+impl Source {
+    pub(crate) fn upstream_id(&self) -> String {
+        format!("ollama-node-{}-{}", self.node_id, self.role)
+    }
+
+    pub(crate) fn upstream_url(&self) -> String {
+        format!("{}/v1", self.origin)
+    }
+}
+
+pub(crate) fn source_for_url(upstream: &str) -> Option<Source> {
+    sources().into_iter().find(|source| source.scheduler_ready && source.upstream_url() == upstream)
+}
+
+pub(crate) fn loaded_digest<'a>(models: &'a Value, name: &str) -> Option<&'a str> {
+    models["models"].as_array()?.iter()
+        .find(|row| row["name"] == name || row["model"] == name)?
+        ["digest"].as_str().filter(|digest| !digest.is_empty())
 }
 
 type Sources = Vec<Source>;
@@ -69,7 +90,7 @@ pub(crate) fn routable(id: &str) -> bool {
         .read()
         .unwrap()
         .iter()
-        .any(|source| id == format!("ollama-node-{}-{}", source.node_id, source.role))
+        .any(|source| source.scheduler_ready && id == source.upstream_id())
 }
 
 #[derive(sqlx::FromRow)]
@@ -426,6 +447,23 @@ async fn step(db: PgPool, row: Node) {
         ),
     };
     let placement = placement.map(Placement::as_str);
+    let ollama_ready = state == "ready" && error.is_none();
+    let scheduler_ready = if ollama_ready {
+        let report: Option<Value> = sqlx::query_scalar(
+            "SELECT n.report FROM vrs_node_settings d JOIN vrs_nodes n ON n.id=d.node_id
+             WHERE d.definition->>'discovery_source'='modelinfer'
+               AND d.definition->>'discovery_id'=$1 AND n.management_enabled AND NOT n.draining
+               AND n.heartbeat > now()-interval '12 seconds'",
+        )
+        .bind(&row.node_id)
+        .fetch_optional(&db)
+        .await
+        .ok()
+        .flatten();
+        report.is_some_and(|report| report["observed_at"].is_string() && report_fresh(&report))
+    } else {
+        false
+    };
     let receipt=sqlx::query("UPDATE vrs_ollama_nodes SET state=$3,placement=coalesce($4,placement),nfs=$5,last_error=$6,updated_at=now(),
                              weight_reconfiguring=CASE WHEN state='pending' AND $3='ready' THEN false ELSE weight_reconfiguring END
                              WHERE node_id=$1 AND state=$2 AND weight_reconfiguring=$7")
@@ -434,12 +472,13 @@ async fn step(db: PgPool, row: Node) {
     if receipt.is_ok_and(|r| r.rows_affected() == 1) {
         let mut sources = CATALOG.get_or_init(Default::default).write().unwrap();
         sources.retain(|s| s.node_id != row.node_id);
-        if state == "ready" && error.is_none() {
+        if ollama_ready {
             sources.extend(ROLES.map(|(role, _)| Source {
                 node_id: row.node_id.clone(),
                 name: row.name.clone(),
                 role,
                 origin: row.origin(role),
+                scheduler_ready,
             }));
         }
     }

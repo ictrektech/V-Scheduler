@@ -3146,3 +3146,48 @@ fn ollama_ocr_architecture_is_not_a_conversation_model() {
     assert!(!registry::supports(&child, &child_ocr, "/chat/completions"));
     assert!(registry::supports(&child, &child_ocr, "/ocr"));
 }
+
+#[test]
+fn remote_ollama_admission_keeps_model_digest_and_node_origin_bound() {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    let mut remote = upstream("ollama-node-worker-a-qa");
+    remote.source = "ollama-node".into();
+    remote.role = "generate".into();
+    remote.base_url = "http://fixture/nodes/worker-a/ollama-bundle/owner/qa/v1".into();
+    let model = "fixture:small";
+    let key = format!("{}/{model}", remote.id);
+    let bindings = root.join("ollama-bindings");
+    let path = bindings.join(format!("{:x}.json", Sha256::digest(key.as_bytes())));
+    assert!(!lease::remote_binding_ready(&g, &remote.id, model, &remote.base_url, "manifest-a"));
+    let deficit = lease::approval(&g, &remote, model, "POST", "/chat/completions", false).err().unwrap();
+    assert_eq!(deficit.code.as_deref(), Some("SCHEDULER_BINDING_MISSING"));
+    std::fs::create_dir_all(bindings).unwrap();
+    let config = json!({
+        "url": "http://v-scheduler:38120/api/v1",
+        "token": "x".repeat(64),
+        "require_model_policy": true,
+        "models": {key: {
+            "mode": "permit", "completion": "synchronous",
+            "executor_id": "remote-ollama-auto-fixture",
+            "upstream_url": remote.base_url,
+            "native_model_digest": "manifest-a",
+            "max_input_bytes": 4096,
+            "limits": {"max_tokens": 131072, "max_completion_tokens": 131072, "n": 1}
+        }}
+    });
+    std::fs::write(&path, config.to_string()).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert!(lease::remote_binding_ready(&g, &remote.id, model, &remote.base_url, "manifest-a"));
+    assert!(!lease::remote_binding_ready(&g, &remote.id, model, &remote.base_url, "replacement"));
+    assert!(!lease::remote_binding_ready(&g, &remote.id, model, "http://fixture/wrong/v1", "manifest-a"));
+    let approval = lease::approval(&g, &remote, model, "POST", "/chat/completions", false).unwrap().unwrap();
+    assert!(lease::validate(&approval, &remote, &mut json!({"max_completion_tokens":128000}), 128).is_ok());
+    for mut invalid in [json!({"options":{"num_ctx":32768}}), json!({"keep_alive":0}), json!({"n":2})] {
+        assert!(lease::validate(&approval, &remote, &mut invalid, 128).is_err());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

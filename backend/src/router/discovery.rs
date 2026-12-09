@@ -156,7 +156,7 @@ pub(super) fn heartbeats(g: Arc<Gateway>) -> tokio::task::JoinHandle<()> {
 pub(super) async fn remote_ollama(g: &Gateway) {
     let sources=crate::controller::ollama_nodes::sources();
     let mut keep=std::collections::BTreeSet::new();
-    let results=futures_util::future::join_all(sources.into_iter().map(|source| async move {
+    let results=futures_util::future::join_all(sources.into_iter().filter(|source| source.scheduler_ready).map(|source| async move {
         let response=get(g,format!("{}/api/ps",source.origin),None).await;
         let models = response.as_ref().and_then(|value| value["models"].as_array());
         let mut ocr_models = std::collections::BTreeMap::new();
@@ -180,7 +180,8 @@ pub(super) async fn remote_ollama(g: &Gateway) {
     })).await;
     let mut registry=g.registry.lock().unwrap();
     for (source,result,ocr_models) in results {
-        let id=format!("ollama-node-{}-{}",source.node_id,source.role);
+        let id = source.upstream_id();
+        let url = source.upstream_url();
         keep.insert(id.clone());
         let rows=result.as_ref().and_then(|value|value["models"].as_array());
         let (kind,role,cap,endpoints)=match source.role {
@@ -190,7 +191,8 @@ pub(super) async fn remote_ollama(g: &Gateway) {
         };
         let models=rows.into_iter().flatten().filter_map(|model| {
             let name=model["name"].as_str().or_else(||model["model"].as_str())?;
-            if name.is_empty() { return None; }
+            let digest = model["digest"].as_str().filter(|value| !value.is_empty())?;
+            if name.is_empty() || !lease::remote_binding_ready(g, &id, name, &url, digest) { return None; }
             let mut row=Model{id:name.into(),kind:kind.into(),capabilities:vec![cap.into()],
                 endpoints:endpoints.iter().map(|name|(*name).into()).collect(),..Default::default()};
             let was_ocr = || registry.models.get(&id).is_some_and(|models| {
@@ -201,7 +203,7 @@ pub(super) async fn remote_ollama(g: &Gateway) {
         }).collect();
         let upstream=Upstream {id:id.clone(), name:format!("{} · Ollama {}",source.name,source.role),
             kind:"local".into(), role:role.into(), model_prefix:id, source:"ollama-node".into(),
-            base_url:format!("{}/v1",source.origin), protocol:if source.role=="qa" {"chat_completions"} else {"openai"}.into(),
+            base_url:url, protocol:if source.role=="qa" {"chat_completions"} else {"openai"}.into(),
             visibility:"public".into(), healthy:rows.is_some(), ..Default::default()};
         registry.put(upstream,models);
     }

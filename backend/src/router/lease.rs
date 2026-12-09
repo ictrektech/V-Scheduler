@@ -221,6 +221,32 @@ fn bounded_config(_g: &Gateway, path: &Path) -> Api<Value> {
         failure
     })
 }
+fn remote_binding(g: &Gateway, upstream: &str, model: &str, url: &str) -> Api<Value> {
+    let key = format!("{upstream}/{model}");
+    let hash = format!("{:x}", Sha256::digest(key.as_bytes()));
+    let cfg = bounded_config(g, &g.state_path.parent().unwrap().join("ollama-bindings").join(hash + ".json"))?;
+    let policy = &cfg["models"][&key];
+    if cfg["url"] != "http://v-scheduler:38120/api/v1"
+        || cfg["require_model_policy"] != true
+        || cfg["models"].as_object().is_none_or(|models| models.len() != 1)
+        || policy["upstream_url"] != url || policy["mode"] != "permit"
+        || policy["completion"] != "synchronous"
+        || !text(policy, "executor_id").starts_with("remote-ollama-auto-")
+        || text(policy, "native_model_digest").is_empty()
+    {
+        let mut error = Failure::new(503, "remote Ollama resource binding is invalid");
+        error.code = Some("SCHEDULER_BINDING_INVALID".into());
+        return Err(error);
+    }
+    Ok(cfg)
+}
+
+pub(super) fn remote_binding_ready(g: &Gateway, upstream: &str, model: &str, url: &str, digest: &str) -> bool {
+    remote_binding(g, upstream, model, url).is_ok_and(|cfg| {
+        cfg["models"][format!("{upstream}/{model}")]["native_model_digest"] == digest
+    })
+}
+
 pub(super) fn voice_placement_config(g: &Gateway) -> Option<Value> {
     let directory = g.state_path.parent()?;
     bounded_config(g, &directory.join("voice-scheduler.local.json")).ok()
@@ -365,6 +391,8 @@ pub(super) fn approval(
             ));
         }
         cfg
+    } else if u.source == "ollama-node" {
+        remote_binding(g, &u.id, model, &u.base_url)?
     } else if u.id == "app-v-voice" && root.join("voice-scheduler.local.json").exists() {
         bounded_config(g, &root.join("voice-scheduler.local.json"))?
     } else if u.source == "v-sub" {
@@ -484,6 +512,9 @@ pub(super) fn validate(
             413,
             format!("model input exceeds approved byte budget ({bytes} > {maximum})"),
         ));
+    }
+    if u.source == "ollama-node" && (!value["options"].is_null() || !value["keep_alive"].is_null()) {
+        return Err(Failure::new(422, "remote Ollama uses the selected node's runtime options and keep-alive"));
     }
     if u.source == "v-scheduler" {
         value["keep_alive"] = json!(0);
@@ -629,6 +660,23 @@ pub(super) async fn admit(
             result => return result,
         }
     }
+}
+
+pub(super) async fn check_remote_loaded(g: &Gateway, u: &Upstream, model: &str, approval: &Approval) -> Api<()> {
+    use crate::controller::ollama_nodes;
+    let loaded = async {
+        let source = ollama_nodes::source_for_url(&u.base_url)?;
+        let response = g.client.get(format!("{}/api/ps", source.origin))
+            .timeout(Duration::from_secs(3)).send().await.ok()?.error_for_status().ok()?;
+        let ps = read_json(response, 4 << 20).await.ok()?;
+        Some(ollama_nodes::loaded_digest(&ps, model)? == text(&approval.policy, "native_model_digest"))
+    }.await;
+    if loaded != Some(true) {
+        let mut error = Failure::new(503, "remote Ollama model is no longer loaded; start it on the selected node");
+        error.code = Some("MODEL_BINDING_PENDING".into());
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub(super) async fn acquire(

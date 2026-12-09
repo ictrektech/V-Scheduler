@@ -2,6 +2,7 @@
 //! Register scoped inference identities automatically; retain the normal permit ledger.
 use super::*;
 use anyhow::Context;
+use futures_util::StreamExt;
 use std::{io::Write, os::unix::fs::OpenOptionsExt, path::Path, time::Duration};
 
 pub(super) const OWNER: &str = "com.ictrek.v-scheduler.ollama";
@@ -135,12 +136,30 @@ pub(super) fn automatic_id(
     Ok(format!("builtin-ollama-auto-{}", &digest[..24]))
 }
 
+fn remote_node_id<'a>(config: &'a Config, source: &ollama_nodes::Source) -> Option<&'a str> {
+    let mut nodes = config.nodes.iter().filter(|node| {
+        node.discovery_source == "modelinfer" && node.discovery_id == source.node_id
+    });
+    let node = nodes.next()?;
+    nodes.next().is_none().then_some(node.id.as_str())
+}
+
+pub(super) fn remote_executor_matches(config: &Config, executor: &Executor, upstream: &str) -> bool {
+    if !executor.id.starts_with("remote-ollama-auto-") {
+        return true;
+    }
+    executor.app_id == OWNER && ollama_nodes::source_for_url(upstream).is_some_and(|source| {
+        remote_node_id(config, &source) == Some(executor.node_id.as_str())
+    })
+}
+
 async fn register(
     a: &App,
     directory: &Path,
     role: &str,
     name: &str,
     bytes: i64,
+    remote: Option<(&ollama_nodes::Source, &str)>,
 ) -> anyhow::Result<()> {
     ensure!(
         bytes > 0 && !name.is_empty() && name.len() <= 512,
@@ -148,11 +167,19 @@ async fn register(
     );
     let _guard = a.voice_config.management_lock.lock().await;
     let current = a.voice_config.snapshot();
-    let node = current
-        .local_agent
-        .as_ref()
-        .and_then(|local| local["node_id"].as_str())
-        .context("local node not ready")?;
+    let node = if let Some((source, _)) = remote {
+        ensure!(ollama_nodes::source_for_url(&source.upstream_url()).is_some(), "remote node not ready");
+        let node = remote_node_id(&current, source).context("remote node has no approved scheduler identity")?;
+        let ready = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM vrs_nodes WHERE id=$1 AND management_enabled AND NOT draining
+             AND heartbeat>now()-interval '12 seconds')",
+        ).bind(node).fetch_one(&a.db).await?;
+        ensure!(ready, "remote scheduler worker is not ready");
+        node
+    } else {
+        current.local_agent.as_ref()
+            .and_then(|local| local["node_id"].as_str()).context("local node not ready")?
+    };
     let budget = node_budget(a, node).await?;
     let cost = default_cost(
         &budget.capacity,
@@ -161,10 +188,15 @@ async fn register(
         &budget.report,
         bytes,
     )?;
-    let model = format!("v-scheduler/ollama-{role}/{name}");
+    let (upstream_id, origin) = remote.map(|(source, _)| (source.upstream_id(), source.upstream_url()))
+        .unwrap_or_else(|| (format!("v-scheduler/ollama-{role}"), origin(role)));
+    let model = format!("{upstream_id}/{name}");
     let path = binding_path(directory, &model);
-    let origin = origin(role);
-    let executor_id = automatic_id(&model, node, &cost, &origin, bytes)?;
+    let mut executor_id = automatic_id(&model, node, &cost, &origin, bytes)?;
+    let digest = remote.map(|(_, digest)| digest);
+    if remote.is_some() {
+        executor_id = executor_id.replacen("builtin-ollama-", "remote-ollama-", 1);
+    }
     if path.exists() {
         use std::os::unix::fs::PermissionsExt;
         let metadata = std::fs::symlink_metadata(&path)?;
@@ -177,8 +209,16 @@ async fn register(
         let old: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
         let old_id = old["models"][&model]["executor_id"].as_str().unwrap_or("");
         // An explicit administrator adjustment always wins over automatic defaults.
-        if !old_id.starts_with("builtin-ollama-auto-") || old_id == executor_id {
+        let prefix = if remote.is_some() { "remote-ollama-auto-" } else { "builtin-ollama-auto-" };
+        if !old_id.starts_with(prefix)
+            || (old_id == executor_id && old["models"][&model]["native_model_digest"].as_str() == digest)
+        {
             return Ok(());
+        }
+        if old_id == executor_id {
+            let mut updated = old;
+            updated["models"][&model]["native_model_digest"] = json!(digest);
+            return save(&path, &updated);
         }
     }
     let definition = json!({"id":executor_id,"contract_version":"1","task_type":"model.infer","node_id":node,"app_id":OWNER,
@@ -203,19 +243,61 @@ async fn register(
     tx.commit().await?;
     management::restore(&a.db, &a.voice_config).await?;
     // Publish only after the controller recognizes this executor and identity.
-    save(
-        &path,
-        &json!({"url":"http://v-scheduler:38120/api/v1","token":token,"require_model_policy":true,
-        "models":{model:{"mode":"permit","executor_id":executor_id,"completion":"synchronous","upstream_url":origin,
-            "max_input_bytes":33554432,"native_model_size_bytes":bytes}}}),
-    )?;
+    let mut policy = json!({"mode":"permit","executor_id":executor_id,"completion":"synchronous",
+        "upstream_url":origin,"max_input_bytes":33554432,"native_model_size_bytes":bytes});
+    if let Some(digest) = digest {
+        policy["native_model_digest"] = json!(digest);
+        policy["limits"] = json!({"max_tokens":131072,"max_completion_tokens":131072,"max_output_tokens":131072,"n":1});
+    }
+    save(&path, &json!({"url":"http://v-scheduler:38120/api/v1","token":token,
+        "require_model_policy":true,"models":{model:policy}}))?;
     Ok(())
+}
+
+async fn remote_inventory(client: &reqwest::Client, source: &ollama_nodes::Source) -> anyhow::Result<(Value, Value)> {
+    let read = |endpoint: &'static str| async move {
+        let response = client.get(format!("{}/api/{endpoint}", source.origin)).send().await?;
+        super::app_bindings::bounded_json(response).await
+    };
+    tokio::try_join!(read("ps"), read("tags"))
+}
+
+async fn register_remote(shared: SharedApp) {
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none()).build().expect("remote Ollama discovery client");
+    let directory = directory();
+    loop {
+        let mut inventories = futures_util::stream::iter(ollama_nodes::sources().into_iter().filter(|source| source.scheduler_ready))
+            .map(|source| {
+                let client = &client;
+                async move {
+                    let result = remote_inventory(client, &source).await;
+                    (source, result)
+                }
+            }).buffer_unordered(8);
+        while let Some((source, inventory)) = inventories.next().await {
+            let Ok((running, tags)) = inventory else { continue; };
+            for model in tags["models"].as_array().into_iter().flatten().take(256) {
+                let (Some(name), Some(size), Some(digest)) =
+                    (model["name"].as_str(), model["size"].as_i64(), model["digest"].as_str())
+                else { continue; };
+                if ollama_nodes::loaded_digest(&running, name) == Some(digest) {
+                    let a = App::from_ref(&shared);
+                    if register(&a, &directory, source.role, name, size, Some((&source, digest))).await.is_err() {
+                        eprintln!("remote Ollama automatic registration pending ({})", source.role);
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 }
 
 pub(super) fn start(shared: SharedApp) {
     if std::env::var_os("VOS_APP_VERSION").is_none() {
         return;
     }
+    tokio::spawn(register_remote(shared.clone()));
     tokio::spawn(async move {
         let directory = directory();
         let client = reqwest::Client::builder()
@@ -237,7 +319,7 @@ pub(super) fn start(shared: SharedApp) {
                                     (model["name"].as_str(), model["size"].as_i64())
                                 {
                                     let a = App::from_ref(&shared);
-                                    if register(&a, &directory, role, name, size).await.is_err() {
+                                    if register(&a, &directory, role, name, size, None).await.is_err() {
                                         eprintln!(
                                             "built-in Ollama automatic registration pending ({role})"
                                         );
@@ -270,13 +352,19 @@ fn stopped_receipt(value: &Value, model: &str, nonce: &str) -> bool {
 // The permit keeps its full reservation; any unmaterialized part and every
 // other commitment still need free memory in addition to the safety floor.
 pub(super) async fn resident_report(upstream: &str, model: &str, cost: &Resources, report: &Value) -> Value {
-    let Some(role) = ["qa", "embedding", "rerank"].into_iter()
-        .find(|role| crate::node_backend::is_ollama_gateway(role, upstream)) else { return report.clone() };
+    let origin = if let Some(role) = ["qa", "embedding", "rerank"].into_iter()
+        .find(|role| crate::node_backend::is_ollama_gateway(role, upstream)) {
+        crate::node_backend::ollama_native(role)
+    } else if let Some(source) = ollama_nodes::source_for_url(upstream) {
+        source.origin
+    } else {
+        return report.clone();
+    };
     let result = async {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .redirect(reqwest::redirect::Policy::none()).build()?;
-        let response = client.get(format!("{}/api/ps", crate::node_backend::ollama_native(role))).send().await?;
+        let response = client.get(format!("{origin}/api/ps")).send().await?;
         super::app_bindings::bounded_json(response).await
     }.await;
     pressure_report(report, cost, model, &result.unwrap_or(Value::Null))
