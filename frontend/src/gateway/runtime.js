@@ -738,8 +738,8 @@ const app = {
     const model = this.state.models.find(m => m.qualified === qualified && m.upstream_id === upstreamId);
     if (!model) return;
     const upstream = this.state.upstreams.find(u => u.id === upstreamId);
-    const pinned = Boolean(upstream && !model.virtual && model.kind !== "service" &&
-      !(model.upstream_id === "app-v-voice" && model.execution_placement?.deployment_id));
+    const voiceAlias = upstreamId === "app-v-voice" && model.execution_placement?.deployment_id;
+    const pinned = Boolean(upstream && !model.virtual && model.kind !== "service" && !voiceAlias);
     const placements=this.catalogPlacementsFor(model);
     const placement=placements.find(item=>item.deployment_id===placementId);
     if (placementId && !placement) {
@@ -747,9 +747,10 @@ const app = {
       return;
     }
     const voicePlacement = placement && upstreamId === "app-v-voice";
-    $("modelCallPlacementField").hidden=upstreamId!=="app-image-studio" && !voicePlacement;
-    VRouterI18n.bind($("modelCallPlacementName"),"textContent",()=>placement
-      ? (voicePlacement ? placement.node_id : this.studioPlacementName(placement)) : VRouterI18n.t("主节点"));
+    $("modelCallPlacementField").hidden=upstreamId!=="app-image-studio" && !voicePlacement && !voiceAlias;
+    VRouterI18n.bind($("modelCallPlacementName"),"textContent",()=>voiceAlias
+      ? model.execution_placement.node_name || model.execution_placement.node_id
+      : placement ? (voicePlacement ? placement.node_id : this.studioPlacementName(placement)) : VRouterI18n.t("主节点"));
     const bases = this.state.status?.base_urls || {};
     const base = (bases.internal || "http://v-scheduler:8080/v1").replace(/\/$/, "");
     const shell = value => "'" + String(value).replaceAll("'", "'\\''") + "'";
@@ -827,8 +828,8 @@ const app = {
     $("modelCallName").textContent = [model.name || qualified, upstream?.name || model.upstream_name].filter(Boolean).join(" · ");
     $("modelCallLAN").textContent = lanBaseURL(bases);
     $("modelCallDeclared").textContent = !methods.length ? (model.endpoints || []).join(" · ") : "";
-    $("modelCallAuthHint").hidden=Boolean(placement);
-    VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(placement
+    $("modelCallAuthHint").hidden=Boolean(placement || voiceAlias);
+    VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(placement || voiceAlias
       ? "指定远端部署时，ACCESS_TOKEN 填写 VOS 用户 token。"
       : pinned
       ? "示例已指定当前上游；ACCESS_TOKEN 可用 VOS token 或 V-Scheduler Key，模型使用上游原生 ID。"
