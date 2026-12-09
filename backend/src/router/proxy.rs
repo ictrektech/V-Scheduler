@@ -735,6 +735,13 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     } else {
         None
     };
+    let managed_ollama_ocr = u.source == "v-scheduler" && u.protocol == "ollama"
+        && matches!(&ocr, Some((ocr::Backend::Chat, _)));
+    if managed_ollama_ocr {
+        if let Some((_, image)) = &ocr {
+            value = ocr::chat_request(&native, image);
+        }
+    }
     let compute_deployment_id = if method == "POST" && suffix == "/images/generations" {
         let mut fields = parts.iter().filter(|part| part.name == "compute_deployment_id");
         let multipart_value = fields.next().map(|part| {
@@ -907,7 +914,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         }
         if residency::native_origin(&u).is_some() {
             exchange._model_guard=crate::modelhub::inference_guard(&native).await.map_err(|e|Failure::new(409,e.to_string()))?;
-            value["keep_alive"]=json!(if classifier {0} else {g.residency.seconds()});
+            value["keep_alive"]=json!(if classifier || managed_ollama_ocr {0} else {g.residency.seconds()});
         }
         let scheduling = queue::scheduling(&headers, &id)?;
         if scheduling.preemptible || scheduling.allow_preemption || scheduling.force_admission { value["keep_alive"] = json!(0); }
@@ -951,7 +958,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         } else {
             None
         };
-        let mut response = super::ocr::forward(exchange, &headers, backend, image).await?;
+        let mut response = super::ocr::forward(exchange, &headers, backend, image, managed_ollama_ocr.then_some(value)).await?;
         auto_response_headers(response.headers_mut(), auto_decision.as_ref());
         return Ok(response);
     }
