@@ -1252,7 +1252,13 @@
                 "moderations",
                 "ml/video/structure",
                 "systemone",
-                "decisions"
+                "decisions",
+                "chat/vision",
+                "chat/tools",
+                "chat/reasoning",
+                "audio/voices",
+                "audio/speakers",
+                "audio/speakers/verify"
               ]
             },
             "additionalProperties": {
@@ -1269,6 +1275,15 @@
                   "upstream_id": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "image_tokens": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 2097152,
+                    "description": "仅 chat/vision 支持的可选单图预算。null 或省略时沿用同一模型可用的对话配置。"
                   }
                 },
                 "required": [
@@ -8655,7 +8670,7 @@
     },
     "/v1/audio/speakers": {
       "get": {
-        "description": "按 model 查询参数（v-voice/<声纹模型 key>）路由到声纹模型，返回已注册声纹：speakers[]/data[]（同值）每项含 id、name、dimension、created_at，另含 default_threshold；不返回声纹向量。声纹注册/删除在 V-Voice 管理面完成，不属于本接口。",
+        "description": "按 model 查询参数（v-voice/<声纹模型 key>）路由到声纹模型，返回已注册声纹：speakers[]/data[]（同值）每项含 id、name、dimension、created_at，另含 default_threshold；不返回声纹向量。声纹注册/删除在 V-Voice 管理面完成，不属于本接口。 传 model=auto 使用该接口独立配置的候选。声纹验证和声纹库列表需要唯一匹配上游，否则返回 422。无合格候选返回 503。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -8665,6 +8680,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "responses": {
@@ -8832,7 +8850,7 @@
     },
     "/v1/audio/speakers/verify": {
       "post": {
-        "description": "1:1 声纹验证。multipart 字段：model 必填（v-voice/ 前缀声纹模型 ID）、speaker 必填（声纹 id 或名称）、file 必填、threshold 可选（0..1，默认 0.6）。响应 verified、score、threshold、speaker；speaker 不存在由上游返回 404。",
+        "description": "1:1 声纹验证。multipart 字段：model 必填（v-voice/ 前缀声纹模型 ID）、speaker 必填（声纹 id 或名称）、file 必填、threshold 可选（0..1，默认 0.6）。响应 verified、score、threshold、speaker；speaker 不存在由上游返回 404。 传 model=auto 使用该接口独立配置的候选。声纹验证和声纹库列表需要唯一匹配上游，否则返回 422。无合格候选返回 503。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -8842,6 +8860,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9699,7 +9720,7 @@
     },
     "/v1/audio/voices": {
       "get": {
-        "description": "按 model 查询参数路由到 TTS 上游，替换为原生模型名并透传响应；上游返回的 model、default_voice 和同值 voices[]/data[] 列表原样保留，客户端只能使用返回的 voice id。",
+        "description": "按 model 查询参数路由到 TTS 上游，替换为原生模型名并透传响应；上游返回的 model、default_voice 和同值 voices[]/data[] 列表原样保留，客户端只能使用返回的 voice id。 传 model=auto 使用该接口独立配置的候选。声纹验证和声纹库列表需要唯一匹配上游，否则返回 422。无合格候选返回 503。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -9718,6 +9739,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "responses": {
@@ -10830,7 +10854,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "OpenAI 兼容。model 必须使用 /v1/models 返回的带来源前缀名称；请求原样透传到上游，stream=true 时逐 token 转发。\ndata: JSON chat.completion.chunk events with choices[].delta; terminal data: [DONE]. Tool arguments and text may arrive in separate fragments; a final usage-only chunk may have empty choices. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。 配置 Auto Key 后，匿名请求 model=auto 返回 401，其他模型专用 Key 返回 403。Auto 专用 Key 只在公开候选中选型。VOS 账号和个人 Key 沿用原有权限。",
+        "description": "OpenAI 兼容。model 必须使用 /v1/models 返回的带来源前缀名称；请求原样透传到上游，stream=true 时逐 token 转发。\ndata: JSON chat.completion.chunk events with choices[].delta; terminal data: [DONE]. Tool arguments and text may arrive in separate fragments; a final usage-only chunk may have empty choices. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。 配置 Auto Key 后，匿名请求 model=auto 返回 401，其他模型专用 Key 返回 403。Auto 专用 Key 只在公开候选中选型。VOS 账号和个人 Key 沿用原有权限。 Auto 可按 chat/vision、chat/tools、chat/reasoning 分别为含图片、工具或推理的对话选型。同一请求同时命中多份已配置名单时取交集。带图请求需要在图片理解或普通对话配置中填写每图预算。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -14864,7 +14888,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "支持指定模型或 model=auto。原生 Anthropic 上游直接转发。支持 Chat Completions 的 openai、chat_completions 等上游可转换文本、图片输入和函数工具，支持 SSE。Auto Messages 使用可转换字段，转换模式不支持 thinking、提示缓存或服务端工具。图片与工具能力取决于实际模型。支持 x-api-key 网关身份。\nNamed message_start/content_block_start/content_block_delta/content_block_stop/message_delta/message_stop events. text_delta/input_json_delta/thinking_delta are distinct. error can occur after HTTP200; message_stop is the terminal success event. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 请求可用 Authorization: Bearer <V-Scheduler Key 或 VOS token> 或 x-api-key: <同一凭据>。同时发送两个头时，有效身份要求两个值一致。两种头只验证网关身份，不转发给上游。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。 配置 Auto Key 后，匿名请求 model=auto 返回 401，其他模型专用 Key 返回 403。Auto 专用 Key 只在公开候选中选型。VOS 账号和个人 Key 沿用原有权限。",
+        "description": "支持指定模型或 model=auto。原生 Anthropic 上游直接转发。支持 Chat Completions 的 openai、chat_completions 等上游可转换文本、图片输入和函数工具，支持 SSE。Auto Messages 使用可转换字段，转换模式不支持 thinking、提示缓存或服务端工具。图片与工具能力取决于实际模型。支持 x-api-key 网关身份。\nNamed message_start/content_block_start/content_block_delta/content_block_stop/message_delta/message_stop events. text_delta/input_json_delta/thinking_delta are distinct. error can occur after HTTP200; message_stop is the terminal success event. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 请求可用 Authorization: Bearer <V-Scheduler Key 或 VOS token> 或 x-api-key: <同一凭据>。同时发送两个头时，有效身份要求两个值一致。两种头只验证网关身份，不转发给上游。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。 配置 Auto Key 后，匿名请求 model=auto 返回 401，其他模型专用 Key 返回 403。Auto 专用 Key 只在公开候选中选型。VOS 账号和个人 Key 沿用原有权限。 Auto 可按 chat/vision、chat/tools、chat/reasoning 分别为含图片、工具或推理的对话选型。同一请求同时命中多份已配置名单时取交集。带图请求需要在图片理解或普通对话配置中填写每图预算。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -21800,7 +21824,13 @@
                         "moderations",
                         "ml/video/structure",
                         "systemone",
-                        "decisions"
+                        "decisions",
+                        "chat/vision",
+                        "chat/tools",
+                        "chat/reasoning",
+                        "audio/voices",
+                        "audio/speakers",
+                        "audio/speakers/verify"
                       ]
                     },
                     "additionalProperties": {
@@ -21817,6 +21847,15 @@
                           "upstream_id": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "image_tokens": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 2097152,
+                            "description": "仅 chat/vision 支持的可选单图预算。null 或省略时沿用同一模型可用的对话配置。"
                           }
                         },
                         "required": [
@@ -22006,7 +22045,13 @@
                                     "moderations",
                                     "ml/video/structure",
                                     "systemone",
-                                    "decisions"
+                                    "decisions",
+                                    "chat/vision",
+                                    "chat/tools",
+                                    "chat/reasoning",
+                                    "audio/voices",
+                                    "audio/speakers",
+                                    "audio/speakers/verify"
                                   ]
                                 }
                               }
@@ -22057,7 +22102,13 @@
                               "moderations",
                               "ml/video/structure",
                               "systemone",
-                              "decisions"
+                              "decisions",
+                              "chat/vision",
+                              "chat/tools",
+                              "chat/reasoning",
+                              "audio/voices",
+                              "audio/speakers",
+                              "audio/speakers/verify"
                             ]
                           },
                           "path": {

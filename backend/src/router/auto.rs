@@ -35,11 +35,13 @@ impl Default for Candidate {
         }
     }
 }
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Target {
     pub model: String,
     pub upstream_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_tokens: Option<u32>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -158,8 +160,9 @@ pub(super) fn configure(g: &Gateway, id: &Identity, payload: Value) -> Api<Value
     if keep_capabilities {
         config.capability_candidates = r.auto.capability_candidates.clone();
     }
+    let routes = capability_routes();
     for (capability, targets) in &mut config.capability_candidates {
-        if !capability_routes().iter().any(|route| route["id"] == *capability) || targets.len() > 256 {
+        if !routes.iter().any(|route| route["id"] == *capability) || targets.len() > 256 {
             return Err(error(422, "invalid Auto capability or candidate count"));
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -173,7 +176,10 @@ pub(super) fn configure(g: &Gateway, id: &Identity, payload: Value) -> Api<Value
                 old.iter().any(|row| row.upstream_id == target.upstream_id
                     && r.catalog_ref(&row.upstream_id, &row.model, id) == target.model)
             });
-            if !seen.insert((&target.upstream_id, &target.model)) || target.model == "auto" || (!known && !retained) {
+            if !seen.insert((&target.upstream_id, &target.model))
+                || target.model == "auto" || (!known && !retained)
+                || target.image_tokens.is_some_and(|tokens| capability != "chat/vision" || !(1..=2_097_152).contains(&tokens))
+            {
                 return Err(error(422, "invalid, duplicate or incompatible Auto capability candidate"));
             }
         }
@@ -330,13 +336,15 @@ const CAPABILITY_ENDPOINTS: &[&str] = &[
     "/images/generations", "/images/edits", "/images/variations", "/videos/generations",
     "/audio/speech", "/audio/transcriptions", "/audio/translations", "/audio/music/generations",
     "/audio/streaming/transcriptions", "/audio/streaming/ws", "/audio/speakers/identify",
+    "/audio/speakers/verify", "/audio/voices", "/audio/speakers",
     "/moderations", "/ml/predictions", "/ml/video/structure", "/systemone", "/decisions",
 ];
 
+const CHAT_CAPABILITIES: &[&str] = &["chat/vision", "chat/tools", "chat/reasoning"];
 const PREDICTION_CAPABILITIES: &[&str] = &["image_embedding", "face_recognition", "person_reid", "ocr"];
 
 fn capability_method(path: &str) -> &'static str {
-    if path == "/audio/streaming/ws" { "GET" } else { "POST" }
+    if ["/audio/streaming/ws", "/audio/voices", "/audio/speakers"].contains(&path) { "GET" } else { "POST" }
 }
 
 pub(super) fn supports_capability_endpoint(path: &str, method: &str) -> bool {
@@ -349,22 +357,29 @@ fn capability_id(path: &str, prediction: Option<&str>) -> String {
 }
 
 pub(super) fn capability_routes() -> Vec<Value> {
-    CAPABILITY_ENDPOINTS.iter().flat_map(|&path| {
+    let chat = CHAT_CAPABILITIES.iter().map(|capability| json!({
+        "id":capability, "path":"/v1/chat/completions", "method":"POST", "prediction":null
+    }));
+    chat.chain(CAPABILITY_ENDPOINTS.iter().flat_map(|&path| {
         let options: &[&str] = if path == "/ml/predictions" { PREDICTION_CAPABILITIES } else { &[""] };
         options.iter().map(move |&task| {
             let prediction = (!task.is_empty()).then_some(task);
             json!({"id":capability_id(path,prediction),"path":format!("/v1{path}"),
                 "method":capability_method(path),"prediction":prediction})
         })
-    }).collect()
+    })).collect()
 }
 
 fn supports_capability(u: &Upstream, model: &Model, path: &str) -> bool {
-    if !registry::supports(u, model, path) {
+    let routing_path = if path == "/audio/voices" { "/audio/speech" } else { path };
+    if !registry::supports(u, model, routing_path) {
         return false;
     }
     match path {
         "/ocr" | "/decisions" => true,
+        "/audio/voices" => model.endpoints.iter().any(|ep| registry::endpoint(ep) == "audio/voices")
+            || u.source == "v-voice",
+
         "/ml/predictions" => u.protocol == "ml_server" && adapters::prediction_capability(model).is_some(),
         "/systemone" if u.protocol == "openai_decisions" => true,
         "/responses" if u.chat_only() => !model.endpoints.is_empty(),
@@ -386,14 +401,22 @@ pub(super) fn model_endpoints(u: &Upstream, model: &Model) -> Vec<String> {
 }
 
 pub(super) fn model_capabilities(u: &Upstream, model: &Model) -> Vec<String> {
-    model_endpoints(u, model).into_iter().filter_map(|endpoint| {
+    let has = |capability: &str| model.capabilities.iter().any(|v| v == capability);
+    let chat = [
+        ("chat/vision", has("vision")),
+        ("chat/tools", has("tools")),
+        ("chat/reasoning", has("thinking") || model.reasoning_control.is_some()),
+    ].into_iter().filter_map(|(id, supported)| {
+        (supported && supports_chat(u, model)).then(|| id.to_owned())
+    });
+    chat.chain(model_endpoints(u, model).into_iter().filter_map(|endpoint| {
         match endpoint.as_str() {
             "chat_completions" | "messages" => None,
             "ml/predictions" => adapters::prediction_capability(model)
                 .map(|task| capability_id("/ml/predictions", Some(task))),
             _ => Some(endpoint),
         }
-    }).collect()
+    })).collect()
 }
 
 pub(super) fn model_view() -> Value {
@@ -514,8 +537,8 @@ pub(super) fn resolve_capability(
     let capability = capability_id(endpoint, prediction);
     let targets = config.capability_candidates.get(&capability);
     let method = capability_method(endpoint);
-    let websocket = method == "GET";
-    let selected = r.upstreams.values().filter(|u| {
+    let websocket = endpoint == "/audio/streaming/ws";
+    let choices = r.upstreams.values().filter(|u| {
         available(&r, u)
             && (u.source != "ollama-node" || crate::controller::ollama_nodes::routable(&u.id))
             && (config.allow_cloud && local_only != "true" || !external(u))
@@ -531,8 +554,14 @@ pub(super) fn resolve_capability(
                 && r.routing.get(&u.id).is_none_or(|policy| policy.direct || policy.max_inflight == 0
                     || r.inflight.get(&u.id).copied().unwrap_or(0) < policy.max_inflight)
                 && lease::approval(g, u, &model.id, method, endpoint, websocket).is_ok()
-        })
-        .min_by(|(a, ma), (b, mb)| {
+        }).collect::<Vec<_>>();
+    // A saved voice or speaker ID may belong to a specific upstream.
+    if ["/audio/speakers/verify", "/audio/speakers"].contains(&endpoint)
+        && choices.first().is_some_and(|(first, _)| choices.iter().any(|(u, _)| u.id != first.id))
+    {
+        return Err(error(422, "Auto speaker registry is ambiguous; select one upstream"));
+    }
+    let selected = choices.into_iter().min_by(|(a, ma), (b, mb)| {
             let load = |u: &Upstream| r.inflight.get(&u.id).copied().unwrap_or(0) as u128;
             let weight = |u: &Upstream| r.routing.get(&u.id).map_or(1, |p| p.weight.max(1)) as u128;
             (load(a) * weight(b)).cmp(&(load(b) * weight(a)))
@@ -557,6 +586,32 @@ pub(super) fn resolve_capability(
         candidates: vec![],
         session_reused: false,
     })
+}
+
+fn apply_chat_capabilities(config: &mut Config, required: &[&str], fallback: &[Candidate]) {
+    let pools: Vec<_> = required.iter().filter_map(|&capability| {
+        config.capability_candidates.get(capability).filter(|targets| !targets.is_empty())
+    }).collect();
+    let Some(first) = pools.first() else { return; };
+    let vision = config.capability_candidates.get("chat/vision");
+    config.candidates = first.iter().filter_map(|target| {
+        let matches = |model: &str, upstream: &str| target.model == model && target.upstream_id == upstream;
+        if !pools.iter().skip(1).all(|pool| pool.iter().any(|row| matches(&row.model, &row.upstream_id))) {
+            return None;
+        }
+        let mut candidate = fallback.iter().find(|row| matches(&row.model, &row.upstream_id))
+            .cloned().unwrap_or_else(|| Candidate {
+                model: target.model.clone(), upstream_id: target.upstream_id.clone(), ..Candidate::default()
+            });
+        if required.contains(&"chat/vision") {
+            if let Some(tokens) = vision.and_then(|pool| pool.iter()
+                .find(|row| matches(&row.model, &row.upstream_id))).and_then(|row| row.image_tokens)
+            {
+                candidate.image_tokens = Some(tokens);
+            }
+        }
+        Some(candidate)
+    }).collect();
 }
 
 fn requirements(body: &Value) -> Api<(u64, u64, usize)> {
@@ -816,6 +871,13 @@ pub(super) async fn resolve_for(
             "Auto tool continuations require X-VScheduler-Session-ID",
         ));
     }
+    let fallback = config.candidates.clone();
+    let mut required = Vec::with_capacity(3);
+    if images > 0 { required.push("chat/vision"); }
+    if tool_continuation || body["tools"].as_array().is_some_and(|tools| !tools.is_empty()) {
+        required.push("chat/tools");
+    }
+    apply_chat_capabilities(&mut config, &required, &fallback);
     let visible_pool = {
         let r = g.registry.lock().unwrap();
         config.candidates.iter().any(|c| {
@@ -861,6 +923,10 @@ pub(super) async fn resolve_for(
             }
         }
     }
+    if classification.task == "reasoning" || request["reasoning_effort"].as_str().is_some_and(|value| !matches!(value, "" | "none")) {
+        required.push("chat/reasoning");
+        apply_chat_capabilities(&mut config, &required, &fallback);
+    }
     classification.elapsed_ms = started.elapsed().as_millis() as u64;
     let residency = g.residency.snapshot().await;
     let r = g.registry.lock().unwrap().clone();
@@ -873,6 +939,7 @@ pub(super) async fn resolve_for(
     let mut reports = vec![];
     let mut choices: Vec<(&Candidate, f64, u64, bool, u64, u8)> = vec![];
     let minimum = tier(&classification.complexity);
+    let specialized_pool = required.iter().any(|capability| config.capability_candidates.contains_key(*capability));
     for c in &config.candidates {
         let Some(u) = r.upstreams.get(&c.upstream_id) else {
             continue;
@@ -901,6 +968,11 @@ pub(super) async fn resolve_for(
             "cloud_disallowed"
         } else if !registry::supports(u, m, endpoint) {
             "endpoint_unsupported"
+        } else if required.contains(&"chat/reasoning")
+            && config.capability_candidates.contains_key("chat/reasoning")
+            && !caps("thinking") && m.reasoning_control.is_none()
+        {
+            "reasoning_unsupported"
         } else if u.protocol == "anthropic" && anthropic_request.as_ref().is_some_and(Result::is_err) {
             "request_conversion_unsupported"
         } else if images > 0 && (!caps("vision") || c.image_tokens.is_none()) {
@@ -920,7 +992,7 @@ pub(super) async fn resolve_for(
         } else if estimate.saturating_add(output) > c.context_tokens as u64 || output > c.max_output_tokens as u64
         {
             "context_or_output_limit"
-        } else if !automatic_pool && tier(&c.tier) < minimum {
+        } else if !automatic_pool && !specialized_pool && tier(&c.tier) < minimum {
             "quality_tier_below_requirement"
         } else if !c.tasks.is_empty() && !c.tasks.contains(&classification.task) {
             "task_not_supported"

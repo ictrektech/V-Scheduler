@@ -1252,7 +1252,13 @@
                 "moderations",
                 "ml/video/structure",
                 "systemone",
-                "decisions"
+                "decisions",
+                "chat/vision",
+                "chat/tools",
+                "chat/reasoning",
+                "audio/voices",
+                "audio/speakers",
+                "audio/speakers/verify"
               ]
             },
             "additionalProperties": {
@@ -1269,6 +1275,15 @@
                   "upstream_id": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "image_tokens": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 2097152,
+                    "description": "Optional per-image budget only for chat/vision. Null or omission inherits the same model’s chat profile when available."
                   }
                 },
                 "required": [
@@ -8655,7 +8670,7 @@
     },
     "/v1/audio/speakers": {
       "get": {
-        "description": "Routes by model query parameter (v-voice/<speaker model key>). Returns registered speakers in equivalent speakers[]/data[] lists with id, name, dimension and created_at, plus default_threshold. No embedding vectors are returned. Registration/deletion is managed in V-Voice, outside this endpoint.",
+        "description": "Routes by model query parameter (v-voice/<speaker model key>). Returns registered speakers in equivalent speakers[]/data[] lists with id, name, dimension and created_at, plus default_threshold. No embedding vectors are returned. Registration/deletion is managed in V-Voice, outside this endpoint. Supply model=auto to use the independently configured candidates for this endpoint. Auto speaker verification or speaker listing requires one matching upstream registry when model=auto; ambiguity returns 422. With no eligible candidate the gateway returns 503.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -8665,6 +8680,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "responses": {
@@ -8832,7 +8850,7 @@
     },
     "/v1/audio/speakers/verify": {
       "post": {
-        "description": "1:1 speaker verification. Multipart: model (required, v-voice/-qualified speaker model ID), speaker (required, speaker ID or name), file (required), threshold (optional, 0..1, default 0.6). Returns verified, score, threshold and speaker. Unknown speakers return upstream 404.",
+        "description": "1:1 speaker verification. Multipart: model (required, v-voice/-qualified speaker model ID), speaker (required, speaker ID or name), file (required), threshold (optional, 0..1, default 0.6). Returns verified, score, threshold and speaker. Unknown speakers return upstream 404. Supply model=auto to use the independently configured candidates for this endpoint. Auto speaker verification or speaker listing requires one matching upstream registry when model=auto; ambiguity returns 422. With no eligible candidate the gateway returns 503.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -8842,6 +8860,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9699,7 +9720,7 @@
     },
     "/v1/audio/voices": {
       "get": {
-        "description": "Routes by the model query parameter to the TTS upstream, restores its native model name and forwards the response. model, default_voice and equivalent voices[]/data[] lists are preserved; clients must use a returned voice ID.",
+        "description": "Routes by the model query parameter to the TTS upstream, restores its native model name and forwards the response. model, default_voice and equivalent voices[]/data[] lists are preserved; clients must use a returned voice ID. Supply model=auto to use the independently configured candidates for this endpoint. Auto speaker verification or speaker listing requires one matching upstream registry when model=auto; ambiguity returns 422. With no eligible candidate the gateway returns 503.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -9718,6 +9739,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "responses": {
@@ -10830,7 +10854,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "OpenAI-compatible. Use a source-qualified model name from /v1/models. Requests are forwarded to the upstream; stream=true forwards tokens as they arrive.\ndata: JSON chat.completion.chunk events with choices[].delta; terminal data: [DONE]. Tool arguments and text may arrive in separate fragments; a final usage-only chunk may have empty choices. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream. When an Auto key is configured, anonymous model=auto calls receive 401 and unrelated model keys receive 403. The Auto key routes only to public candidates. VOS identities and personal keys keep their access.",
+        "description": "OpenAI-compatible. Use a source-qualified model name from /v1/models. Requests are forwarded to the upstream; stream=true forwards tokens as they arrive.\ndata: JSON chat.completion.chunk events with choices[].delta; terminal data: [DONE]. Tool arguments and text may arrive in separate fragments; a final usage-only chunk may have empty choices. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream. When an Auto key is configured, anonymous model=auto calls receive 401 and unrelated model keys receive 403. The Auto key routes only to public candidates. VOS identities and personal keys keep their access. Auto uses independent chat/vision, chat/tools and chat/reasoning candidate lists for image, tool and reasoning requests. When multiple configured lists apply, it uses their intersection. A vision candidate needs a per-image budget in its vision or general chat profile.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -14864,7 +14888,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "Use an explicit model or model=auto. Native Anthropic upstreams receive Messages requests directly. Chat Completions capable OpenAI upstreams receive converted text, image input and function tools, with SSE support. Auto Messages accepts convertible fields. Conversion does not support thinking, prompt caching or server-side tools. Image and tool support depends on the model. The gateway accepts x-api-key.\nNamed message_start/content_block_start/content_block_delta/content_block_stop/message_delta/message_stop events. text_delta/input_json_delta/thinking_delta are distinct. error can occur after HTTP200; message_stop is the terminal success event. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. Send Authorization: Bearer <V-Scheduler key or VOS token> or x-api-key: <same credential>. If you send both, the values must match to establish an identity. Neither client credential is forwarded to the upstream. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream. When an Auto key is configured, anonymous model=auto calls receive 401 and unrelated model keys receive 403. The Auto key routes only to public candidates. VOS identities and personal keys keep their access.",
+        "description": "Use an explicit model or model=auto. Native Anthropic upstreams receive Messages requests directly. Chat Completions capable OpenAI upstreams receive converted text, image input and function tools, with SSE support. Auto Messages accepts convertible fields. Conversion does not support thinking, prompt caching or server-side tools. Image and tool support depends on the model. The gateway accepts x-api-key.\nNamed message_start/content_block_start/content_block_delta/content_block_stop/message_delta/message_stop events. text_delta/input_json_delta/thinking_delta are distinct. error can occur after HTTP200; message_stop is the terminal success event. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. Send Authorization: Bearer <V-Scheduler key or VOS token> or x-api-key: <same credential>. If you send both, the values must match to establish an identity. Neither client credential is forwarded to the upstream. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream. When an Auto key is configured, anonymous model=auto calls receive 401 and unrelated model keys receive 403. The Auto key routes only to public candidates. VOS identities and personal keys keep their access. Auto uses independent chat/vision, chat/tools and chat/reasoning candidate lists for image, tool and reasoning requests. When multiple configured lists apply, it uses their intersection. A vision candidate needs a per-image budget in its vision or general chat profile.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -21800,7 +21824,13 @@
                         "moderations",
                         "ml/video/structure",
                         "systemone",
-                        "decisions"
+                        "decisions",
+                        "chat/vision",
+                        "chat/tools",
+                        "chat/reasoning",
+                        "audio/voices",
+                        "audio/speakers",
+                        "audio/speakers/verify"
                       ]
                     },
                     "additionalProperties": {
@@ -21817,6 +21847,15 @@
                           "upstream_id": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "image_tokens": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 2097152,
+                            "description": "Optional per-image budget only for chat/vision. Null or omission inherits the same model’s chat profile when available."
                           }
                         },
                         "required": [
@@ -22006,7 +22045,13 @@
                                     "moderations",
                                     "ml/video/structure",
                                     "systemone",
-                                    "decisions"
+                                    "decisions",
+                                    "chat/vision",
+                                    "chat/tools",
+                                    "chat/reasoning",
+                                    "audio/voices",
+                                    "audio/speakers",
+                                    "audio/speakers/verify"
                                   ]
                                 }
                               }
@@ -22057,7 +22102,13 @@
                               "moderations",
                               "ml/video/structure",
                               "systemone",
-                              "decisions"
+                              "decisions",
+                              "chat/vision",
+                              "chat/tools",
+                              "chat/reasoning",
+                              "audio/voices",
+                              "audio/speakers",
+                              "audio/speakers/verify"
                             ]
                           },
                           "path": {

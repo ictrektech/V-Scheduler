@@ -915,3 +915,49 @@ fn auto_domain_configuration_is_shared_validated_persisted_and_omission_preserve
     assert_eq!(auto::configure(&g,&admin(),reset).unwrap()["domains"],json!(["general"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+
+#[tokio::test]
+async fn auto_uses_independent_chat_vision_and_media_candidate_pools() {
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    let mut rows = vec![model("chat"), Model {
+        capabilities: vec!["chat".into(), "vision".into()],
+        endpoints: vec!["chat_completions".into()],
+        ..model("vision")
+    }];
+    let mut pools = serde_json::Map::new();
+    pools.insert("chat/vision".into(), json!([{"model":"manual/vision","upstream_id":"fixture","image_tokens":128}]));
+    for (path, name) in [
+        ("/audio/transcriptions", "asr"), ("/audio/speech", "tts"),
+        ("/images/generations", "image"), ("/videos/generations", "video"),
+    ] {
+        let capability = path.trim_start_matches('/');
+        rows.push(Model {kind:"unknown".into(), endpoints:vec![capability.into()], ..model(name)});
+        pools.insert(capability.into(), json!([{"model":format!("manual/{name}"),"upstream_id":"fixture"}]));
+    }
+    let mut source = upstream("fixture");
+    source.protocol = "openai".into();
+    g.registry.lock().unwrap().put(source, rows);
+    auto::configure(&g, &admin(), json!({
+        "candidates": [{"model":"manual/chat","upstream_id":"fixture"}],
+        "capability_candidates": pools
+    })).ok().unwrap();
+    let caller = principal("alice");
+    let headers = HeaderMap::new();
+    assert_eq!(auto::resolve(&g, &caller, &body("Hello"), &headers).await.unwrap().resolved_model, "manual/chat");
+    let image_request = json!({
+        "model":"auto","messages":[{"role":"user","content":[
+            {"type":"text","text":"Read the sign"},
+            {"type":"image_url","image_url":{"url":"https://example.test/image.png"}}
+        ]}],"max_tokens":128
+    });
+    assert_eq!(auto::resolve(&g, &caller, &image_request, &headers).await.unwrap().resolved_model, "manual/vision");
+    for (path, name) in [
+        ("/audio/transcriptions", "asr"), ("/audio/speech", "tts"),
+        ("/images/generations", "image"), ("/videos/generations", "video"),
+    ] {
+        assert_eq!(auto::resolve_capability(&g, &caller, &headers, path).unwrap().resolved_model, format!("manual/{name}"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -6,7 +6,7 @@ import {getVOSBearerToken,clearCachedVOSBearerToken} from './vos-auth'
 const props=defineProps<{t:(text:string)=>string}>()
 const base=apiBases(location.pathname).gateway
 const auth={token:async()=>await getVOSBearerToken()||localStorage.getItem('v-router-key')||null,clearToken:clearCachedVOSBearerToken}
-type Target={model:string;upstream_id:string}
+type Target={model:string;upstream_id:string;image_tokens?:number|null}
 type CapabilityRoute={id:string;path:string;method:string;prediction:string|null}
 type Candidate=Target&{tier:string;tasks:string[];context_tokens:number;max_output_tokens:number;image_tokens:number|null;input_price:number|null;output_price:number|null;cold_start_ms:number}
 type Config={enabled:boolean;policy:string;allow_cloud:boolean;domains:string[];candidates:Candidate[];capability_candidates:Record<string,Target[]>;classifier:string;jev_model:string;jev_upstream_id:string;allow_cloud_classifier:boolean;classifier_timeout_ms:number;request_type_tiers:Record<string,string>;context_simple_max_tokens:number;context_standard_max_tokens:number;revision:number}
@@ -17,11 +17,13 @@ const activeRoute=computed(()=>routes.value.find(route=>route.id===activeCapabil
 const selectedTargets=computed(()=>chatSelected.value ? config.value?.candidates??[]
  : config.value?.capability_candidates[activeCapability.value]??[])
 const capabilityLabels:Record<string,string>={
+ 'chat/vision':'图片理解','chat/tools':'工具调用','chat/reasoning':'推理',
  completions:'文本补全',responses:'Responses','responses/compact':'Responses 上下文压缩',embeddings:'文本向量',rerank:'重排序',ocr:'文字识别（OCR）',
  'images/generations':'图片生成','images/edits':'图片编辑','images/variations':'图片变体','videos/generations':'视频生成',
  'audio/speech':'语音合成','audio/transcriptions':'语音转写','audio/translations':'语音翻译','audio/music/generations':'音乐生成',
  'audio/streaming/transcriptions':'流式语音转写（HTTP）','audio/streaming/ws':'流式语音转写（WebSocket）',
- 'audio/speakers/identify':'说话人识别',moderations:'内容审核','ml/video/structure':'视频结构化',
+ 'audio/speakers/identify':'说话人识别','audio/speakers/verify':'声纹验证',
+ 'audio/voices':'语音音色列表','audio/speakers':'声纹库列表',moderations:'内容审核','ml/video/structure':'视频结构化',
  'ml/predictions/image_embedding':'图像向量','ml/predictions/face_recognition':'人脸识别',
  'ml/predictions/person_reid':'行人重识别','ml/predictions/ocr':'ML Server OCR',
  systemone:'System One',decisions:'OpenAI Decisions',
@@ -88,6 +90,9 @@ onUnmounted(()=>abort?.abort())
      <label class="check"><input type="checkbox" v-model="config.allow_cloud">{{t('允许 Auto 使用云端模型（所有能力）')}}</label>
     </div>
     <p v-if="activeRoute"><code>{{activeRoute.method}} {{activeRoute.path}}</code> · <code>model=auto</code><template v-if="activeRoute.prediction"> · <code>X-VScheduler-Auto-Capability: {{activeRoute.prediction}}</code></template></p>
+    <p v-if="activeCapability==='chat/vision'">{{t('图片理解适用于带图片的对话请求。请为候选填写每张图片的 token 预算。')}}</p>
+    <p v-if="activeCapability==='chat/tools'">{{t('工具调用适用于提供工具或继续工具调用的对话请求。')}}</p>
+    <p v-if="activeCapability==='chat/reasoning'">{{t('推理候选用于识别为推理的对话请求，以及显式设置 reasoning_effort 的请求。')}}</p>
     <template v-if="chatSelected">
     <div class="auto-settings"><label>{{t('默认策略')}}<select v-model="config.policy" :aria-label="t('默认策略')"><option v-for="p in policies" :key="p[0]" :value="p[0]">{{t(p[1]!)}}</option></select></label><label>{{t('路由方式')}}<select v-model="config.classifier" :aria-label="t('路由方式')"><option value="rules">{{t('本地规则')}}</option><option value="request_type">{{t('按请求类型')}}</option><option value="context_size">{{t('按上下文大小')}}</option><option value="llm">{{t('聊天模型分类器（本地／云端）')}}</option><option value="jev">{{t('Jev 可选分类器')}}</option><option value="systemone">{{t('结构化决策分类器（OpenAI Decisions／System One）')}}</option></select></label></div>
     <fieldset><legend>{{t('适用领域（可多选）')}}</legend><div class="auto-settings"><label class="check" v-for="domain in domainCatalog" :key="domain.id"><input type="checkbox" v-model="config.domains" :value="domain.id">{{t(domain.name)}}</label></div><p>{{t('只选通用时不限制领域；选择专业后仅使用所选专业，保留通用可使用通用回退模型。每次请求重新判断当前步骤的领域和复杂度。')}}</p><div class="auto-actions"><input v-model="domainName" maxlength="80" :placeholder="t('新增共享分类名称')"><button class="quiet" :disabled="busy||running||!domainName.trim()" @click="addDomain">{{t('新增分类')}}</button></div></fieldset>
@@ -107,6 +112,9 @@ onUnmounted(()=>abort?.abort())
     </template>
     <div v-else v-for="target in selectedTargets" :key="target.upstream_id+target.model" class="candidate-profile">
      <div class="profile-title"><strong>{{modelLabel(target.model,target.upstream_id)}}</strong><code>{{target.upstream_id}}</code><button class="quiet" @click="removeTarget(target)">{{t('移除')}}</button></div>
+     <div v-if="activeCapability==='chat/vision'" class="profile-fields">
+      <label>{{t('每张图片 token 预算')}}<input type="number" min="1" max="2097152" :value="target.image_tokens ?? ''" @input="target.image_tokens=($event.target as HTMLInputElement).valueAsNumber || null"></label>
+     </div>
     </div>
     <p v-if="!selectedTargets.length">{{t('尚未选择候选模型。')}}</p><div class="auto-actions"><button :disabled="busy||running||!dirty" @click="save">{{t('保存配置')}}</button><span v-if="dirty">{{t('保存配置后测试与调用。')}}</span><code>revision {{config.revision}}</code></div>
    </template>

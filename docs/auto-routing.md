@@ -13,6 +13,7 @@ Open **Auto routing → Inference capability**, choose the capability, select mo
 | 能力 / Capability | API suffix | 配置键 / Configuration key |
 | --- | --- | --- |
 | 对话 / Chat | `POST /v1/chat/completions`, `POST /v1/messages` | Existing `candidates` |
+| 图片理解、工具调用、推理 / Image understanding, tool calls and reasoning | `POST /v1/chat/completions`, `POST /v1/messages` | `chat/vision`, `chat/tools`, `chat/reasoning` |
 | 文本补全 / Text completion | `POST /v1/completions` | `completions` |
 | Responses and context compaction | `POST /v1/responses`, `POST /v1/responses/compact` | `responses`, `responses/compact` |
 | 向量和重排序 / Embeddings and reranking | `POST /v1/embeddings`, `POST /v1/rerank` | `embeddings`, `rerank` |
@@ -20,13 +21,18 @@ Open **Auto routing → Inference capability**, choose the capability, select mo
 | 图片和视频生成 / Image and video generation | `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations`, `POST /v1/videos/generations` | `images/generations`, `images/edits`, `images/variations`, `videos/generations` |
 | 语音和音乐 / Audio and music | `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`, `POST /v1/audio/translations`, `POST /v1/audio/music/generations` | `audio/speech`, `audio/transcriptions`, `audio/translations`, `audio/music/generations` |
 | 流式转写 / Streaming transcription | `POST /v1/audio/streaming/transcriptions`, `GET /v1/audio/streaming/ws` | `audio/streaming/transcriptions`, `audio/streaming/ws` |
-| 说话人识别 / Speaker identification | `POST /v1/audio/speakers/identify` | `audio/speakers/identify` |
+| 声纹 / Speaker recognition | `POST /v1/audio/speakers/identify`, `POST /v1/audio/speakers/verify`, `GET /v1/audio/speakers` | `audio/speakers/identify`, `audio/speakers/verify`, `audio/speakers` |
+| 音色 / TTS voices | `GET /v1/audio/voices` | `audio/voices` |
 | 审核、视频结构化和决策 / Moderation, video structure and decisions | `POST /v1/moderations`, `POST /v1/ml/video/structure`, `POST /v1/systemone`, `POST /v1/decisions` | `moderations`, `ml/video/structure`, `systemone`, `decisions` |
 | ML Server 图片预测 / ML Server image prediction | `POST /v1/ml/predictions` | `ml/predictions/image_embedding`, `ml/predictions/face_recognition`, `ml/predictions/person_reid`, `ml/predictions/ocr` |
 
-`POST /v1/ml/predictions` 使用 `model=auto` 时必须传 `X-VScheduler-Auto-Capability`，准确填写 `image_embedding`、`face_recognition`、`person_reid` 或 `ocr`。缺省、空值和其他值返回 422。统一 OCR 接口按 API 即可确定能力。状态轮询、说话人校验等绑定已有资源的接口继续使用该资源所属的模型。
+`POST /v1/ml/predictions` 使用 `model=auto` 时必须传 `X-VScheduler-Auto-Capability`，准确填写 `image_embedding`、`face_recognition`、`person_reid` 或 `ocr`。缺省、空值和其他值返回 422。统一 OCR 接口按 API 即可确定能力。异步任务轮询继续使用创建任务时的实际模型和上游。声纹库列表和验证使用查询参数或请求体中的 model=auto 时，若多个上游均可用，返回 422。请将该能力的候选限定在对应声纹库的同一上游。
 
-For `POST /v1/ml/predictions`, Auto requires `X-VScheduler-Auto-Capability` with one exact value from `image_embedding`, `face_recognition`, `person_reid` and `ocr`. Missing, empty or unknown values return 422. Unified OCR determines the capability from the path. Polling and speaker verification continue to use the model associated with the existing resource.
+For `POST /v1/ml/predictions`, Auto requires `X-VScheduler-Auto-Capability` with one exact value from `image_embedding`, `face_recognition`, `person_reid` and `ocr`. Missing, empty or unknown values return 422. Unified OCR determines the capability from the path. Poll async results with the model and upstream returned at creation. Auto speaker listing and verification return 422 if several upstreams match. Configure those capabilities with candidates from the upstream that owns the speaker registry.
+
+对话附件、工具和推理也可分别设置候选。图片按消息内容识别，工具按工具声明或工具续轮识别，推理按任务分类或有效的 `reasoning_effort` 请求识别。同一次调用命中多项已配置能力时，取这些名单的交集。图片候选可填正整数 `image_tokens`（每张图片的预算，1–2,097,152），省略时沿用同一模型的对话预算。图片预算缺失或总请求超出候选上下文时，候选会被排除。推理列表只接受声明 thinking 能力或推理控制的聊天模型。
+
+Set independent candidates for chat images, tools and reasoning. The gateway detects images in messages, tools in declarations or continuations, and reasoning from task classification or an explicit `reasoning_effort`. When a request matches several configured lists, it uses their intersection. An image target may define `image_tokens`, a per-image integer budget from 1 to 2,097,152. If omitted, the gateway uses that model's chat profile budget. A missing budget or a request larger than the candidate context excludes that candidate. Reasoning targets must declare thinking support or reasoning controls.
 
 管理 API 仍使用原有基址（VOS 同源 `/api/com.ictrek.v-scheduler`、容器网 `http://v-scheduler:8080` 或宿主机配置端口）及管理员权限。用 `GET /api/v1/auto-routing/candidates` 读取 `capability_routes[]`（`id`、完整相对路径 `path`、`method` 和可空的 `prediction`）及每个模型的 `auto_endpoints[]` 和 `auto_capabilities[]`。读取 `GET /api/v1/auto-routing`，将 `capability_candidates`（键为上表配置键，值为最多 256 个 `{model,upstream_id}`，均为必填非空字符串）连同最新 `revision` 和其余配置提交到 `PUT /api/v1/auto-routing`。省略该对象保留已有配置，提交 `{}` 清除全部能力名单。空数组与未配置等效。未知能力、重复条目和不兼容模型返回 422，版本冲突返回 409。
 

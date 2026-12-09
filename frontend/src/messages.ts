@@ -1,4 +1,12 @@
 export const messages:Record<string,[string,string]>={
+ "图片理解":["Image understanding", "圖片理解"],
+ "工具调用":["Tool calling", "工具呼叫"],
+ "声纹验证":["Speaker verification", "聲紋驗證"],
+ "语音音色列表":["Voice list", "語音音色清單"],
+ "声纹库列表":["Speaker registry", "聲紋庫清單"],
+ "图片理解适用于带图片的对话请求。请为候选填写每张图片的 token 预算。":["Image understanding applies to chat with images. Set a per-image token budget for each candidate.", "圖片理解適用於附有圖片的對話。請為候選填寫每張圖片的 token 預算。"],
+ "工具调用适用于提供工具或继续工具调用的对话请求。":["Tool calling applies to chat requests that supply tools or continue a tool call.", "工具呼叫適用於提供工具或繼續工具呼叫的對話。"],
+ "推理候选用于识别为推理的对话请求，以及显式设置 reasoning_effort 的请求。":["Reasoning candidates apply to chat requests classified as reasoning or with an explicit reasoning_effort.", "推論候選適用於分類為推論或明確指定 reasoning_effort 的對話。"],
  "每种推理能力有独立的 Auto 候选。客户端在对应 API 传 model=auto，由网关使用该能力的配置。":["Each inference capability has its own Auto candidates. With model=auto, the gateway applies the configuration for the requested capability.", "每種推論能力都有獨立的 Auto 候選。在對應 API 傳入 model=auto，由閘道套用該能力的設定。"],
  "允许 Auto 使用云端模型（所有能力）":["Allow cloud models for Auto (all capabilities)", "允許 Auto 使用雲端模型（所有能力）"],
  "此能力留空时使用所有可用且支持该接口的模型。勾选后只在所选模型中路由，无可用候选时返回 503。":["Leave the list empty to use any available model supporting this endpoint. Select models to restrict routing. If none are eligible, the API returns 503.", "此能力留空時使用所有可用且支援該介面的模型。勾選後僅在所選模型中路由，沒有可用候選時傳回 503。"],

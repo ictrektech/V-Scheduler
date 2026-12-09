@@ -721,7 +721,12 @@ pub(super) fn prediction_capability(model: &Model) -> Option<&'static str> {
     if model.capabilities.iter().any(|cap| cap.eq_ignore_ascii_case("ocr")) {
         Some("ocr")
     } else {
-        prediction_model_name(&model.id)
+        prediction_model_name(&model.id).or_else(|| {
+            let mut declared = ["image_embedding", "face_recognition", "person_reid"].into_iter()
+                .filter(|capability| model.capabilities.iter().any(|v| v.eq_ignore_ascii_case(capability)));
+            let capability = declared.next()?;
+            declared.next().is_none().then_some(capability)
+        })
     }
 }
 
