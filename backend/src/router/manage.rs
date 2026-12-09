@@ -109,6 +109,14 @@ pub(super) fn model_view(r: &Registry, m: &Model, id: &Identity) -> Value {
     v["upstream_url"] = if u.visible(id) { json!(u.base_url) } else { Value::Null };
     v["visibility_manageable"] = json!(id.admin || (!u.owner.is_empty() && u.owner == id.owner));
     v["effective_visibility"] = json!(m.visibility.as_deref().unwrap_or(&u.visibility));
+    if let Some(baseline) = r.registered_metadata_defaults.get(&u.id).and_then(|defaults| defaults.get(&m.id))
+        .filter(|_| registry::managed_model_metadata(u))
+    {
+        v["metadata_manageable"] = json!(id.admin && id.vos_user && id.api_key_id.is_none());
+        v["supported_capabilities"] = json!(baseline.capabilities);
+        v["supported_endpoints"] = json!(baseline.endpoints);
+    }
+
     v
 }
 fn model_views(g: &Gateway, r: &Registry, id: &Identity) -> Vec<Value> {
@@ -434,6 +442,43 @@ fn update_model(g: &Arc<Gateway>, id: &Identity, payload: Value) -> Api<Response
         return Err(Failure::new(404, "model not found"));
     }
     let registered = u.source == "registered";
+    if registry::managed_model_metadata(u) {
+        if !id.admin || !id.vos_user || id.api_key_id.is_some() {
+            return Err(Failure::new(403, "managed model capabilities require a VOS administrator"));
+        }
+        if payload.as_object().is_some_and(|fields| fields.keys().any(|key| {
+            !matches!(key.as_str(), "model" | "upstream_id" | "domains" | "metadata_override" | "capabilities")
+        })) {
+            return Err(Failure::new(400, "managed models allow editing domains and supported capabilities"));
+        }
+        let defaults = r.registered_metadata_defaults.get(&upstream_id).and_then(|rows| rows.get(&model.id))
+            .ok_or_else(|| Failure::new(409, "managed model capabilities are unavailable"))?;
+        let mut next = r.clone();
+        if payload["metadata_override"] == false {
+            defaults.apply(&mut model, false);
+            if let Some(rows) = next.registered_metadata.get_mut(&upstream_id) { rows.remove(&model.id); }
+        } else if let Some(capabilities) = payload.get("capabilities") {
+            let selected = capabilities.as_array().filter(|values| values.iter().all(|value| {
+                value.as_str().is_some_and(|name| defaults.capabilities.iter().any(|capability| capability == name))
+            })).ok_or_else(|| Failure::new(400, "select only capabilities supported by the model"))?;
+            model.capabilities = defaults.capabilities.iter().filter(|name| {
+                name.as_str() == "ocr" && defaults.endpoints.as_slice() == ["ocr"]
+                    || selected.iter().any(|value| value.as_str() == Some(name.as_str()))
+            }).cloned().collect();
+            model.metadata_override = true;
+            next.registered_metadata.entry(upstream_id.clone()).or_default()
+                .insert(model.id.clone(), registry::ModelMetadata::from_model(&model));
+        }
+        if let Some(domains) = selected_domains {
+            next.model_domains.insert(format!("{}/{}", upstream_id, model.id), domains);
+        }
+        if let Some(existing) = next.models.get_mut(&upstream_id).into_iter().flatten().find(|row| row.id == model.id) {
+            *existing = model.clone();
+        }
+        next.persist(&g.state_path).map_err(|_| Failure::new(500, "cannot persist model metadata"))?;
+        *r = next;
+        return Ok(Json(json!({"model":model_view(&r,&model,id)})).into_response());
+    }
     if u.source != "api" && !registered {
         return Err(Failure::new(
             409,
@@ -722,13 +767,22 @@ async fn enrich_ollama_models(g: &Gateway, u: &Upstream, rows: &mut [Model]) {
         let Ok(value)=read_json(response,65536).await else {return;};
         if !value["version"].is_string() {return;}
     }
-    let previous = g.registry.lock().unwrap().models.get(&u.id).cloned().unwrap_or_default();
+    let (previous, defaults) = {
+        let registry = g.registry.lock().unwrap();
+        (
+            registry.models.get(&u.id).cloned().unwrap_or_default(),
+            registry.registered_metadata_defaults.get(&u.id).cloned().unwrap_or_default(),
+        )
+    };
     for row in rows {
         if let Some(old) = previous.iter().find(|old| old.id == row.id) {
             row.kind = old.kind.clone();
             row.capabilities = old.capabilities.clone();
             row.endpoints = old.endpoints.clone();
             row.reasoning_control = old.reasoning_control.clone();
+            if let Some(defaults) = defaults.get(&row.id) {
+                defaults.apply(row, false);
+            }
         }
         let Ok(response)=proxy::outgoing(g,u,axum::http::Method::POST,format!("{native}/api/show"),&HeaderMap::new(),None)
             .json(&json!({"model":row.id})).timeout(Duration::from_secs(5)).send().await else {continue;};
@@ -876,15 +930,11 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
     }
     if path=="/api/v1/auto-routing" && method=="GET" { return Ok(Json(auto::configuration(g,id)?).into_response()); }
     if path == "/api/v1/models" && method == "GET" {
-        let placements = voice_catalog::models(g, id, request.headers()).await;
+        let (voice, image) = tokio::join!(voice_catalog::models(g, id, request.headers()),
+            image_catalog::models(g, id, request.headers()));
         let r = g.registry.lock().unwrap();
-        let mut models = model_views(g, &r, id);
-        models.extend(placements.into_iter().map(|mut row| {
-            let direct = r.model_routing.get(text(&row, "qualified")).is_some_and(|policy| policy.direct);
-            row["direct"] = json!(direct);
-            row["deployment_direct_manageable"] = json!(id.admin && id.vos_user);
-            row
-        }));
+        let mut models = if image_catalog::deployment_only(id) { vec![] } else { model_views(g, &r, id) };
+        models.extend(voice.into_iter().chain(image).map(|row| voice_catalog::metadata(&r, id, row)));
         return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r)})).into_response());
     }
     if method == "GET" {
@@ -949,6 +999,9 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
     if path=="/api/v1/model-domains" && method=="POST" {return domains::create(g,id,&payload);}
     if path=="/api/v1/models/domains" && method=="PATCH" {return domains::batch(g,id,&payload);}
     if path == "/api/v1/models" && method == "PATCH" {
+        if image_catalog::upstream_for(text(&payload, "model")) == Some(text(&payload, "upstream_id")) {
+            return voice_catalog::update_metadata(g, id, &auto_headers, &payload).await;
+        }
         return update_model(g, id, payload);
     }
     if path == "/api/v1/model-routing" && method == "PUT" {

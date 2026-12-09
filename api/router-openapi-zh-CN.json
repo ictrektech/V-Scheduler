@@ -4506,6 +4506,353 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/images/jobs/{id}/{filename}": {
+      "get": {
+        "summary": "下载 Image Studio 分节点产物",
+        "description": "成功后，使用同一把 V-Scheduler Key 和完整部署模型 ID 下载 outputs 中的文件。产物为私有文件，禁止缓存。",
+        "tags": [
+          "openai"
+        ],
+        "x-gateway-auth": "inference",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^job_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[a-zA-Z0-9_.-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载 Image Studio 分节点产物",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少部署模型 ID，或格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少 Key，或 Key 无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key 无权访问该部署",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "任务或文件名无效、缺失，或属于另一把 Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "达到网关并发上限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Image Studio 无法响应或结果无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "V-Scheduler 应用身份不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "x-contract-source": "backend/src/router/image_catalog.rs"
+      }
+    },
+    "/v1/images/jobs/{id}": {
+      "get": {
+        "summary": "查询 Image Studio 分节点任务",
+        "description": "使用提交时的 V-Scheduler Key 和完整部署模型 ID 查询任务。任务处于 queued、running 时可继续轮询，直至 succeeded 或 failed。",
+        "tags": [
+          "openai"
+        ],
+        "x-gateway-auth": "inference",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^job_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询 Image Studio 分节点任务",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "job_id",
+                    "status",
+                    "progress",
+                    "outputs",
+                    "error",
+                    "created_at",
+                    "updated_at",
+                    "execution_placement"
+                  ],
+                  "properties": {
+                    "job_id": {
+                      "type": "string",
+                      "pattern": "^job_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed"
+                      ]
+                    },
+                    "progress": {
+                      "type": "number"
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "execution_placement": {
+                      "type": "object",
+                      "required": [
+                        "deployment_id",
+                        "executor_id",
+                        "node_id",
+                        "scheduler_task_id"
+                      ],
+                      "properties": {
+                        "deployment_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "executor_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "node_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "scheduler_task_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少部署模型 ID，或格式无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少 Key，或 Key 无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key 无权访问该部署",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "任务或文件名无效、缺失，或属于另一把 Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "达到网关并发上限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Image Studio 无法响应或结果无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "V-Scheduler 应用身份不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "x-contract-source": "backend/src/router/image_catalog.rs"
+      }
+    },
     "/api/v1/voice/compute/placements": {
       "get": {
         "description": "使用 VOS 用户 Bearer 令牌，查询已登记可用的 V-Voice SenseVoice 后端。每个选项包含部署 ID、节点 ID 和执行器 ID。",
@@ -4819,7 +5166,7 @@
     },
     "/api/v1/models": {
       "get": {
-        "description": "管理视图：每个模型带上游名称、上游类型、是否短名别名等元数据。 Auto 仅向有调用权限的身份显示。配置 Auto Key 后调用 Auto 需要认证。 使用 VOS 用户令牌时，已就绪的分节点转写模型显示在 V-Voice 分组，ID 为 v-voice/<模型>@deployment-<部署ID>，声明 audio/transcriptions 能力，并以 execution_placement 返回部署 ID、执行器 ID、节点 ID、可空的节点名称和后端 ID。 GLM-OCR 等 Ollama 专用 OCR 模型声明 ocr、vision 能力，只列出 ocr 端点。普通视觉对话模型继续列出会话端点。",
+        "description": "管理视图：每个模型带上游名称、上游类型、是否短名别名等元数据。 Auto 仅向有调用权限的身份显示。配置 Auto Key 后调用 Auto 需要认证。 使用 VOS 用户令牌时，已就绪的分节点转写模型显示在 V-Voice 分组，ID 为 v-voice/<模型>@deployment-<部署ID>，声明 audio/transcriptions 能力，并以 execution_placement 返回部署 ID、执行器 ID、节点 ID、可空的节点名称和后端 ID。 GLM-OCR 等 Ollama 专用 OCR 模型声明 ocr、vision 能力，只列出 ocr 端点。普通视觉对话模型继续列出会话端点。 对已就绪的 V-Voice 部署，capabilities 返回管理员选择，supported_capabilities 返回部署实际支持的标签，supported_endpoints 只读。VOS 管理员可单独配置部署 Key 和元数据。部署专用 Key 读取 V-Voice 部署目录时仅列出其绑定的部署别名。 就绪的 Image Studio 部署以 image-studio/<model>[@<variant>]@deployment-<id> 列出，分别返回 execution_placement、领域和能力。只授权部署别名的 Key 只列出获准部署。",
         "responses": {
           "200": {
             "description": "网关自身生成的成功 JSON 响应。",
@@ -4877,7 +5224,7 @@
       },
       "patch": {
         "summary": "修改模型元数据",
-        "description": "修改手动添加或已注册模型的元数据。model 填模型目录 ID，可传 upstream_id 避免同名歧义。kind 可填 chat、embedding 或 unknown，capabilities 和 endpoints 为字符串数组。手动修改默认 metadata_override=true。手动添加的模型传 false 后可刷新恢复自动识别，注册模型传 false 后立即恢复最近注册声明，覆盖在注册刷新后仍保留。仅上游所有者和管理员可修改。尝试修改注册模型可见范围或内置、发现模型的能力返回 409。 修改领域时另需 upstream_id。仅包含 model/upstream_id/domains 时可修改所有可管理来源；混合其他元数据时仍要求 API 创建来源。省略保留，[] 重置通用；成功仍返回原有 {model:...} 结构。 也可用 model=auto、upstream_id=auto 设置 Auto 领域；需管理员身份，实际变更增加 Auto revision。混合批量设置仍为原子操作。",
+        "description": "修改手动添加或已注册模型的元数据。model 填模型目录 ID，可传 upstream_id 避免同名歧义。kind 可填 chat、embedding 或 unknown，capabilities 和 endpoints 为字符串数组。手动修改默认 metadata_override=true。手动添加的模型传 false 后可刷新恢复自动识别，注册模型传 false 后立即恢复最近注册声明，覆盖在注册刷新后仍保留。仅上游所有者和管理员可修改。尝试修改注册模型可见范围或内置、发现模型的能力返回 409。 修改领域时另需 upstream_id。仅包含 model/upstream_id/domains 时可修改所有可管理来源；混合其他元数据时仍要求 API 创建来源。省略保留，[] 重置通用；成功仍返回原有 {model:...} 结构。 也可用 model=auto、upstream_id=auto 设置 Auto 领域；需管理员身份，实际变更增加 Auto revision。混合批量设置仍为原子操作。 VOS 管理员可为就绪的 V-Voice 与 Image Studio 部署，以及托管的 V-Voice、Ollama、ModelInfer、Image Studio 模型行设置领域，勾选 supported_capabilities 中支持的能力。model 填目录模型 ID，upstream_id 使用准确的上游 ID，例如 app-v-voice 或 app-image-studio。托管行的类型和端点固定。metadata_override=false 恢复默认能力。领域独立保存。专用 OCR 保留 ocr 能力。添加不支持的能力返回 400。",
         "tags": [
           "manage"
         ],
@@ -9246,7 +9593,7 @@
     },
     "/v1/audio/transcriptions": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。\n\n传入 model=auto 时，网关按 audio/transcriptions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 调用 V-Voice 分节点转写时，使用目录返回的完整模型 ID 和 VOS 用户令牌。上传一个 WAV、FLAC、MP3、OGG 或 M4A 音频，可选语言，response_format 可选 json 或 verbose_json。省略提示词、热词和声纹模型。任务遵循部署的输入限制及准入预算。成功返回转写 JSON，响应头包含 X-Execution-Node、X-Execution-Executor、X-Execution-Deployment。部署不可用返回 404，执行拒绝时保留 V-Voice 的状态和详情，执行凭据无效返回 502，服务不可用返回 503，超时返回 504。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。\n\n传入 model=auto 时，网关按 audio/transcriptions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 调用 V-Voice 分节点转写时，使用目录返回的完整模型 ID 和 VOS 用户令牌。上传一个 WAV、FLAC、MP3、OGG 或 M4A 音频，可选语言，response_format 可选 json 或 verbose_json。省略提示词、热词和声纹模型。任务遵循部署的输入限制及准入预算。成功返回转写 JSON，响应头包含 X-Execution-Node、X-Execution-Executor、X-Execution-Deployment。部署不可用返回 404，执行拒绝时保留 V-Voice 的状态和详情，执行凭据无效返回 502，服务不可用返回 503，超时返回 504。 部署别名也接受绑定该别名的 V-Scheduler Key 或通用 V-Scheduler Key。Key 不会给下游请求管理员权限。使用部署专用 Key 调用未授权的模型或无关推理接口时返回 403。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -13986,7 +14333,7 @@
     },
     "/v1/images/edits": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 images/edits 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 images/edits 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 调用就绪的 Image Studio 分节点时，model 使用目录完整 ID image-studio/<model>[@<variant>]@deployment-<id>。部署和变体已在 ID 中指定，省略 compute_deployment_id 和 model_variant。使用 VOS 用户令牌或允许该部署的 V-Scheduler Key。编辑使用 multipart image 和 prompt。使用 Key 时，通过 GET /v1/images/jobs/{id}?model=<编码后的模型 ID> 查询，用同一把 Key 通过 GET /v1/images/jobs/{id}/{filename}?model=<编码后的模型 ID> 下载。VOS 用户提交的任务仍在本人的 Image Studio 会话内。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -14117,7 +14464,7 @@
     },
     "/v1/images/generations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n调用内置 Image Studio 时，compute_deployment_id 可填 32 位小写十六进制字符串，指定已登记的远端部署。省略、空字符串或 JSON null 使用原有部署路径。指定远端部署需要 VOS 用户 Bearer token。通过 Image Studio 任务接口跟踪结果，通过调度任务的 node_id 核对实际执行节点。\n\n传入 model=auto 时，网关按 images/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n调用内置 Image Studio 时，compute_deployment_id 可填 32 位小写十六进制字符串，指定已登记的远端部署。省略、空字符串或 JSON null 使用原有部署路径。指定远端部署需要 VOS 用户 Bearer token。通过 Image Studio 任务接口跟踪结果，通过调度任务的 node_id 核对实际执行节点。\n\n传入 model=auto 时，网关按 images/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 调用就绪的 Image Studio 分节点时，model 使用目录完整 ID image-studio/<model>[@<variant>]@deployment-<id>。部署和变体已在 ID 中指定，省略 compute_deployment_id 和 model_variant。使用 VOS 用户令牌或允许该部署的 V-Scheduler Key。编辑使用 multipart image 和 prompt。使用 Key 时，通过 GET /v1/images/jobs/{id}?model=<编码后的模型 ID> 查询，用同一把 Key 通过 GET /v1/images/jobs/{id}/{filename}?model=<编码后的模型 ID> 下载。VOS 用户提交的任务仍在本人的 Image Studio 会话内。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -20413,7 +20760,7 @@
     },
     "/v1/videos/generations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 上游返回 2xx 且含 id 时记录任务创建者；后续经 /v1/videos/{id} 的查询、取消按资源归属拦截跨账户访问。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 videos/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 上游返回 2xx 且含 id 时记录任务创建者；后续经 /v1/videos/{id} 的查询、取消按资源归属拦截跨账户访问。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 videos/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 调用就绪的 Image Studio 分节点时，model 使用目录完整 ID image-studio/<model>[@<variant>]@deployment-<id>。部署和变体已在 ID 中指定，省略 compute_deployment_id 和 model_variant。使用 VOS 用户令牌或允许该部署的 V-Scheduler Key。编辑使用 multipart image 和 prompt。使用 Key 时，通过 GET /v1/images/jobs/{id}?model=<编码后的模型 ID> 查询，用同一把 Key 通过 GET /v1/images/jobs/{id}/{filename}?model=<编码后的模型 ID> 下载。VOS 用户提交的任务仍在本人的 Image Studio 会话内。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -22467,7 +22814,7 @@
     "/api/v1/models/access-key": {
       "put": {
         "summary": "设置、轮换或撤销模型 Key",
-        "description": "旧版 PUT 和注册操作只轮换或撤销旧 Key。POST 新增的具名 Key 继续有效。最后一把有效 Auto Key 失效后恢复匿名 Auto 调用。 使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 access_key 为 true 时生成并仅返回一次明文，16–512 位可打印非空白 ASCII 字符串设置自定义 Key，null 撤销。",
+        "description": "旧版 PUT 和注册操作只轮换或撤销旧 Key。POST 新增的具名 Key 继续有效。最后一把有效 Auto Key 失效后恢复匿名 Auto 调用。 使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 access_key 为 true 时生成并仅返回一次明文，16–512 位可打印非空白 ASCII 字符串设置自定义 Key，null 撤销。 VOS 管理员可传入 upstream_id=app-v-voice，并使用完整 V-Voice 部署别名作为 model。各部署的 Key 独立。部署离线后仍可查询和撤销已有 Key；新建或配置 Key 要求部署就绪。 VOS 管理员可为就绪的 V-Voice 或 Image Studio 部署管理 Key。model 填写完整别名，upstream_id 分别使用 app-v-voice 或 app-image-studio。Key 按部署别名和支持的推理端点校验。部署离线后，已签发的 Key 仍可查询和撤销。",
         "tags": [
           "manage"
         ],
@@ -22557,7 +22904,7 @@
         ],
         "x-contract-source": "backend/src/router/api_keys.rs",
         "summary": "列出模型的访问 Key",
-        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 列出作用域包含目标模型的 Key，包括已有、过期和撤销的 Key。空列表返回 keys:[]。元数据不返回密钥或哈希。",
+        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 列出作用域包含目标模型的 Key，包括已有、过期和撤销的 Key。空列表返回 keys:[]。元数据不返回密钥或哈希。 VOS 管理员可传入 upstream_id=app-v-voice，并使用完整 V-Voice 部署别名作为 model。各部署的 Key 独立。部署离线后仍可查询和撤销已有 Key；新建或配置 Key 要求部署就绪。 VOS 管理员可为就绪的 V-Voice 或 Image Studio 部署管理 Key。model 填写完整别名，upstream_id 分别使用 app-v-voice 或 app-image-studio。Key 按部署别名和支持的推理端点校验。部署离线后，已签发的 Key 仍可查询和撤销。",
         "responses": {
           "200": {
             "description": "网关自身生成的成功 JSON 响应。",
@@ -22693,7 +23040,7 @@
         ],
         "x-contract-source": "backend/src/router/api_keys.rs",
         "summary": "新增具名模型访问 Key",
-        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 新增 Key 并保留其他 Key。name 去掉首尾空白后为 1–80 字符且不能含控制字符。expires_in_days 默认 0（不过期），也可填写 1–3650 的有效天数整数。省略 access_key 或填 null 时生成密钥，明文仅在 api_key 返回一次。自定义 Key 为 16–512 位可打印且不含空白的 ASCII 字符，只返回元数据。单模型最多 32 把有效 Key，全局最多 4096 条记录。重复或已撤销的密钥不能复用。重试可能新增第二把。",
+        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 新增 Key 并保留其他 Key。name 去掉首尾空白后为 1–80 字符且不能含控制字符。expires_in_days 默认 0（不过期），也可填写 1–3650 的有效天数整数。省略 access_key 或填 null 时生成密钥，明文仅在 api_key 返回一次。自定义 Key 为 16–512 位可打印且不含空白的 ASCII 字符，只返回元数据。单模型最多 32 把有效 Key，全局最多 4096 条记录。重复或已撤销的密钥不能复用。重试可能新增第二把。 VOS 管理员可传入 upstream_id=app-v-voice，并使用完整 V-Voice 部署别名作为 model。各部署的 Key 独立。部署离线后仍可查询和撤销已有 Key；新建或配置 Key 要求部署就绪。 VOS 管理员可为就绪的 V-Voice 或 Image Studio 部署管理 Key。model 填写完整别名，upstream_id 分别使用 app-v-voice 或 app-image-studio。Key 按部署别名和支持的推理端点校验。部署离线后，已签发的 Key 仍可查询和撤销。",
         "responses": {
           "200": {
             "description": "网关自身生成的成功 JSON 响应。",
@@ -22877,7 +23224,7 @@
         ],
         "x-contract-source": "backend/src/router/api_keys.rs",
         "summary": "撤销指定模型访问 Key",
-        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 使用模型 Key 列表中的 key_id 撤销指定 Key。旧 Key 若由多个模型共用，仅移除本次请求指定的模型。返回更新后的元数据。重复撤销已撤销的单模型 Key 仍成功。已解绑的共享 Key 再次对该模型撤销返回 404。",
+        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 使用模型 Key 列表中的 key_id 撤销指定 Key。旧 Key 若由多个模型共用，仅移除本次请求指定的模型。返回更新后的元数据。重复撤销已撤销的单模型 Key 仍成功。已解绑的共享 Key 再次对该模型撤销返回 404。 VOS 管理员可传入 upstream_id=app-v-voice，并使用完整 V-Voice 部署别名作为 model。各部署的 Key 独立。部署离线后仍可查询和撤销已有 Key；新建或配置 Key 要求部署就绪。 VOS 管理员可为就绪的 V-Voice 或 Image Studio 部署管理 Key。model 填写完整别名，upstream_id 分别使用 app-v-voice 或 app-image-studio。Key 按部署别名和支持的推理端点校验。部署离线后，已签发的 Key 仍可查询和撤销。",
         "responses": {
           "200": {
             "description": "网关自身生成的成功 JSON 响应。",

@@ -49,3 +49,13 @@ V-Scheduler classifies Ollama GLM-OCR as OCR-only on the primary and worker node
 V-Scheduler 将主节点和分节点中由 Ollama 提供的 GLM-OCR 标识为专用 OCR 模型。目录返回 `ocr`、`vision` 能力及 `ocr` 端点。通过 `POST /v1/ocr` 提交 multipart `model` 和 `image`，也可继续使用 V-Lens OCR。会话接口对专用 OCR 模型返回 HTTP 400，普通视觉对话模型可继续使用会话功能。
 
 VOS 管理员可在「模型与上游 → V-Voice → 分节点模型设置」选择「直接放行」或「取消放行」。通过 PUT /api/v1/model-routing 操作时，分节点的 model_id 使用目录中的完整 v-voice/<model>@deployment-<id>。开关仅影响该部署尚未分配的转写任务。放行后仍校验节点状态、执行器预算和硬资源上限。
+
+### Deployment model keys and metadata
+
+In **Models & Providers → V-Voice → Model settings**, a VOS administrator can create a **Model access key**, select **Applicable domains**, and edit the capabilities advertised by each ready deployment. The gateway validates external keys before forwarding the request to the selected worker. Send the full alias in multipart `POST /v1/audio/transcriptions` with `Authorization: Bearer <key>`. Place the key in a protected environment variable, then call the gateway the same way as with a user bearer. Capabilities can be restricted to a subset of those supported by the model. Restore the discovered labels using **Rediscover upstream capabilities**.
+
+在「模型与上游 → V-Voice → 模型设置」，VOS 管理员可为每个就绪部署单独配置「模型访问 Key」「适用领域」及公开的能力标签。外部请求由主节点网关校验 Key，再转发到所选部署。调用 multipart `POST /v1/audio/transcriptions` 时，使用完整部署别名及 `Authorization: Bearer <key>`。能力可从模型实际支持的范围内勾选，通过「重新识别上游能力」恢复默认标签。
+
+Image Studio lists each ready placement as `image-studio/<model>[@<variant>]@deployment-<id>`. Submit it to the listed image generation, image edit, or video generation route. A Key-authenticated request returns a job ID. Pass that ID, the same Key and the full alias (URL-encoded as `model`) to `GET /v1/images/jobs/{id}` and then to `GET /v1/images/jobs/{id}/{filename}` for each output. See the in-app **API documentation** for statuses, supported operations, and errors.
+
+Image Studio 就绪部署的完整 ID 为 `image-studio/<model>[@<variant>]@deployment-<id>`。使用目录列出的图像生成、图像编辑或视频生成端点提交。用 Key 提交时返回任务 ID。此后用同一把 Key，将完整部署 ID 编码到查询参数 `model`，先通过 `GET /v1/images/jobs/{id}` 查询，再通过 `GET /v1/images/jobs/{id}/{filename}` 下载产物。状态、支持的操作和错误详见应用内「API 文档」。

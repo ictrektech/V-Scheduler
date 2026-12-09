@@ -300,7 +300,10 @@ const app = {
         !this.state.models.some(entry => entry.upstream_id === model.upstream_id &&
           entry.id === model.id && entry.execution_placement?.deployment_id === row.deployment_id));
     }
-    return this.studioPlacementsFor(model.qualified, model.upstream_id);
+    if (model.execution_placement?.deployment_id) return [];
+    return this.studioPlacementsFor(model.qualified, model.upstream_id).filter(placement =>
+      !this.state.models.some(row => row.upstream_id === model.upstream_id && row.id === model.id &&
+        row.execution_placement?.deployment_id === placement.deployment_id));
   },
 
   studioPlacementsFor(qualified, upstreamId) {
@@ -634,15 +637,15 @@ const app = {
             const budget = this.budgetFor(m);
             const actions = [];
             const placements = this.catalogPlacementsFor(m);
-            const deployment = m.upstream_id === "app-v-voice" && m.execution_placement?.deployment_id;
-            if (!m.short && m.kind !== "service" && ["api", "registered"].includes(m.upstream_source) && m.upstream_manageable !== false) {
+            const deployment = m.execution_placement?.deployment_id && !m.virtual;
+            if (!m.short && m.kind !== "service" && (["api", "registered"].includes(m.upstream_source) && m.upstream_manageable !== false || m.metadata_manageable)) {
               actions.push(`<button class="btn" onclick="app.openModelDialog(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)})">${VRouterI18n.t("编辑元数据")}</button>`);
             }
             if (!m.virtual && m.kind !== "service" && !["api", "registered"].includes(m.upstream_source) && m.upstream_manageable) {
               actions.push(`<button class="btn" onclick="app.openModelDomains(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)})">${VRouterI18n.t("适用领域")}</button>`);
             }
             if (m.visibility_manageable && m.kind !== "service") {
-              actions.push(`<button class="btn" onclick="app.openModelKey(${jsArg(m.upstream_id)}, ${jsArg(m.id)})">${VRouterI18n.t("模型访问 Key")}</button>`);
+              actions.push(`<button class="btn" onclick="app.openModelKey(${jsArg(m.upstream_id)}, ${jsArg(m.key_model_id || m.id)})">${VRouterI18n.t("模型访问 Key")}</button>`);
             }
             if (m.upstream_direct && !m.short && m.kind !== "service" && m.upstream_manageable && (admin || m.upstream_source === "api")) {
               actions.push(`<button class="btn" onclick="app.openRouting(${jsArg(m.upstream_id)})">${VRouterI18n.t("放行与路由")}</button>`);
@@ -668,7 +671,7 @@ const app = {
               `<span class="mono model-identifier">${esc(m.short ? m.id : (m.name || m.qualified))}</span><div class="model-capability-tags">${(m.capabilities || []).slice(0,4).map(c=>`<span class="capability-tag">${esc(VRouterI18n.t(CAPABILITIES.find(([id])=>id===c)?.[1] || c))}</span>`).join('')}</div><div class="hint">${(m.domains || ['general']).map(id => esc(VRouterI18n.t((this.state.domainCatalog || []).find(d => d.id === id)?.name || id))).join(' · ')}</div>${m.short ? ` <span class="pill kind">${VRouterI18n.t("短名")}</span>` : ""}`,
               ({embedding:"Embedding",chat:VRouterI18n.t("对话"),unknown:VRouterI18n.t("由上游决定"),service:VRouterI18n.t("服务接口")})[m.kind] || esc(m.kind),
               `<span class="pill ${m.upstream_kind}">${kindLabel(m.upstream_kind)}</span>`,
-              `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement || (deployment ? m.execution_placement : undefined)) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
+              `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement || (deployment ? m.execution_placement : undefined)) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement || deployment ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
               `${esc(VRouterI18n.t(m.upstream_name))}${!placement && !m.short && !m.virtual && m.kind !== 'service' ? `<div class="hint">${esc(VRouterI18n.t("最近一次测试"))} · ${esc(this.testResultText(m.upstream_id, m.id))}</div>` : ''}`,
               deployment && m.direct ? `<span class="pill warn">${VRouterI18n.t("直接放行（部署）")}</span>` : placement || deployment ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
               `<div class="model-row-actions">${!m.short && m.kind !== 'service' && !(placement && m.upstream_id === "app-v-voice") ? `<button type="button" class="btn" onclick="app.tryModel(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("测试")}</button>` : ''}<button type="button" class="btn" onclick="app.openModelCall(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("调用方式")}</button>${!placement && !m.short && m.kind !== "service" ? `<button type="button" class="btn" onclick="app.openModelSpeed(${jsArg(m.id)}, ${jsArg(m.upstream_id || 'auto')}, ${jsArg(m.name || m.qualified)})">${VRouterI18n.t("速度趋势")}</button>` : ''}${!placement && actions.length ? `<details class="catalog-actions" ${this.catalogActionOpen.has(m.qualified)?'open':''} ontoggle="app.rememberCatalogAction(${jsArg(m.qualified)},this.open)"><summary>${VRouterI18n.t('模型设置')}</summary><div>${actions.join('')}</div></details>` : ''}</div>`,
@@ -742,8 +745,8 @@ const app = {
     const model = this.state.models.find(m => m.qualified === qualified && m.upstream_id === upstreamId);
     if (!model) return;
     const upstream = this.state.upstreams.find(u => u.id === upstreamId);
-    const voiceAlias = upstreamId === "app-v-voice" && model.execution_placement?.deployment_id;
-    const pinned = Boolean(upstream && !model.virtual && model.kind !== "service" && !voiceAlias);
+    const deploymentAlias = model.execution_placement?.deployment_id;
+    const pinned = Boolean(upstream && !model.virtual && model.kind !== "service" && !deploymentAlias);
     const placements=this.catalogPlacementsFor(model);
     const placement=placements.find(item=>item.deployment_id===placementId);
     if (placementId && !placement) {
@@ -751,8 +754,8 @@ const app = {
       return;
     }
     const voicePlacement = placement && upstreamId === "app-v-voice";
-    $("modelCallPlacementField").hidden=upstreamId!=="app-image-studio" && !voicePlacement && !voiceAlias;
-    VRouterI18n.bind($("modelCallPlacementName"),"textContent",()=>voiceAlias
+    $("modelCallPlacementField").hidden=upstreamId!=="app-image-studio" && !voicePlacement && !deploymentAlias;
+    VRouterI18n.bind($("modelCallPlacementName"),"textContent",()=>deploymentAlias
       ? model.execution_placement.node_name || model.execution_placement.node_id
       : placement ? (voicePlacement ? placement.node_id : this.studioPlacementName(placement)) : VRouterI18n.t("主节点"));
     const bases = this.state.status?.base_urls || {};
@@ -787,6 +790,7 @@ const app = {
     const methods = known.filter(path => {
       if (voicePlacement) return path === "/audio/transcriptions";
       if (placement && path !== "/images/generations") return false;
+      if (deploymentAlias) return declared.includes(this.normalizeEndpoint(path));
       if (model.virtual) return path !== "/ml/predictions" && declared.includes(this.normalizeEndpoint(path));
       if (!upstream || !PG_ENDPOINTS.some(endpoint => endpoint.path === path)) {
         return declared.includes(this.normalizeEndpoint(path));
@@ -832,9 +836,11 @@ const app = {
     $("modelCallName").textContent = [model.name || qualified, upstream?.name || model.upstream_name].filter(Boolean).join(" · ");
     $("modelCallLAN").textContent = lanBaseURL(bases);
     $("modelCallDeclared").textContent = !methods.length ? (model.endpoints || []).join(" · ") : "";
-    $("modelCallAuthHint").hidden=Boolean(placement || voiceAlias);
-    VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(placement || voiceAlias
+    $("modelCallAuthHint").hidden=Boolean(placement);
+    VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(placement
       ? "指定远端部署时，ACCESS_TOKEN 填写 VOS 用户 token。"
+      : deploymentAlias
+      ? "部署使用完整模型 ID，ACCESS_TOKEN 可填写 VOS 用户 token 或允许该部署的 V-Scheduler Key。"
       : pinned
       ? "示例已指定当前上游；ACCESS_TOKEN 可用 VOS token 或 V-Scheduler Key，模型使用上游原生 ID。"
       : "示例使用目录中的完整模型 ID，由网关选路。"));
@@ -1073,16 +1079,28 @@ const app = {
     const visibility = $("modelEditVisibility");
     visibility.value = model.visibility || "";
     visibility.dataset.original = visibility.value;
-    visibility.disabled = model.upstream_source === "registered" || model.visibility_manageable === false;
+    const deployment = Array.isArray(model.supported_capabilities);
+    visibility.disabled = deployment || model.upstream_source === "registered" || model.visibility_manageable === false;
     $("modelEditKind").value = ["chat", "embedding", "unknown"].includes(model.kind) ? model.kind : "";
     const protocol = this.state.upstreams.find(u => u.id === model.upstream_id)?.protocol || 'openai';
     const metadata = effectiveMetadata(model, protocol);
-    setChoices($("modelEditCapabilities"), CAPABILITIES, metadata.capabilities);
-    setChoices($("modelEditEndpoints"), ENDPOINTS, metadata.endpoints);
+    const capabilities = deployment
+      ? model.supported_capabilities.map(id => CAPABILITIES.find(([cap]) => cap === id) || [id, id])
+      : CAPABILITIES;
+    setChoices($("modelEditCapabilities"), capabilities, deployment ? model.capabilities : metadata.capabilities);
+    setChoices($("modelEditEndpoints"), deployment ? model.supported_endpoints.map(id => [id, id]) : ENDPOINTS, metadata.endpoints);
+    if (deployment && model.supported_endpoints.length === 1 && model.supported_endpoints[0] === "ocr") {
+      $("modelEditCapabilities").querySelectorAll("input").forEach(input => {
+        if (input.value === "ocr") input.disabled = true;
+      });
+    }
+    $("modelEditEndpoints").querySelectorAll("input").forEach(input => {input.disabled = deployment;});
+    $("modelEditKind").disabled = deployment;
     this.modelEditMetadataBaseline = JSON.stringify([$("modelEditKind").value, readChoices($("modelEditCapabilities")), readChoices($("modelEditEndpoints"))]);
     const reasoning = $("modelEditReasoning");
     reasoning.value = model.reasoning_control ? JSON.stringify(model.reasoning_control, null, 2) : "";
     reasoning.dataset.original = reasoning.value;
+    reasoning.disabled = deployment;
     $("modelEditError").textContent = "";
     $("modelDialog").showModal();
   },
@@ -1095,15 +1113,14 @@ const app = {
         model: $("modelEditQualified").value,
         upstream_id: $("modelEditUpstream").value,
         domains: readChoices($("modelEditDomains")),
-
       };
       const visibility = $("modelEditVisibility");
       if (!visibility.disabled && visibility.value !== visibility.dataset.original) payload.visibility = visibility.value || null;
       const kind = $("modelEditKind").value;
       const capabilities = readChoices($("modelEditCapabilities")), endpoints = readChoices($("modelEditEndpoints"));
       if (JSON.stringify([kind, capabilities, endpoints]) !== this.modelEditMetadataBaseline) {
-        payload.capabilities = capabilities; payload.endpoints = endpoints;
-        if (kind) payload.kind = kind;
+        payload.capabilities = capabilities;
+        if (!$("modelEditKind").disabled) {payload.endpoints = endpoints; if (kind) payload.kind = kind;}
       }
       const reasoning = $("modelEditReasoning");
       if (reasoning.value !== reasoning.dataset.original) {
@@ -2161,7 +2178,8 @@ const app = {
     const deploymentId = target ? target.id : $("pgPlacement").value;
     const placement = endpoint?.id==="images"
       ? this.studioPlacementsFor(model,pinned).find(row=>row.deployment_id===deploymentId) : null;
-    const native = this.state.models.find(m => m.qualified === model)?.id || model;
+    const catalogModel = this.state.models.find(m => m.qualified === model);
+    const native = catalogModel?.execution_placement?.deployment_id ? model : catalogModel?.id || model;
     if (!text || !model || !endpoint || !pinned || $("pgSend").disabled) return;
     if (target && (model!==target.qualified || pinned!==target.upstream || (target.id && !placement))) {
       this.toast(VRouterI18n.t("所选执行节点暂不可用。"));

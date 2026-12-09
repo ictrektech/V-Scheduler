@@ -173,6 +173,7 @@ pub(super) fn configure_models(g: &Gateway, owner: &str, settings: Vec<(String,V
 pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Request) -> Api<Response> {
     if !identity.vos_user || identity.api_key_id.is_some() {return Err(Failure::new(403,"model access key management requires a VOS account token"));}
     let method = request.method().clone();
+    let headers = request.headers().clone();
     let payload: Value = match method.as_str() {
         "GET" | "DELETE" => {
             let axum::extract::Query(query) =
@@ -192,6 +193,24 @@ pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Requ
             return Err(Failure::new(403, "Auto access key management requires a current VOS administrator"));
         }
         return Ok(model_key_response(manage_model(g, &identity.owner, AUTO_MODEL_KEY, method.as_str(), &payload)?));
+    }
+    let alias = text(&payload, "model");
+    let upstream = text(&payload, "upstream_id");
+    if image_catalog::upstream_for(alias) == Some(upstream) {
+        if !identity.admin || !owner(g, &identity.owner).await?.admin {
+            return Err(Failure::new(403, "deployment keys require a current VOS administrator"));
+        }
+        let placements = if upstream == voice_catalog::UPSTREAM {
+            voice_catalog::models(g, identity, &headers).await
+        } else {
+            image_catalog::models(g, identity, &headers).await
+        };
+        let known = placements.iter().any(|row| row["qualified"] == alias);
+        // Keep key revocation available for offline or removed deployments.
+        if !known && !matches!(method.as_str(), "GET" | "DELETE") {
+            return Err(Failure::new(404, "deployment model is unavailable"));
+        }
+        return Ok(model_key_response(manage_model(g, &identity.owner, alias, method.as_str(), &payload)?));
     }
     let target={
         let r=g.registry.lock().unwrap();

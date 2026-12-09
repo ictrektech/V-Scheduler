@@ -4506,6 +4506,353 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/images/jobs/{id}/{filename}": {
+      "get": {
+        "summary": "Download an Image Studio deployment output",
+        "description": "Download a filename from outputs after the job succeeds. Use the same V-Scheduler key and full deployment model ID. Files are private and must not be cached.",
+        "tags": [
+          "openai"
+        ],
+        "x-gateway-auth": "inference",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^job_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[a-zA-Z0-9_.-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Download an Image Studio deployment output",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid deployment model ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key cannot access this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job or filename is invalid, missing, or belongs to another key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Gateway concurrency limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Image Studio failed to respond or returned an invalid result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Application identity is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "x-contract-source": "backend/src/router/image_catalog.rs"
+      }
+    },
+    "/v1/images/jobs/{id}": {
+      "get": {
+        "summary": "Get an Image Studio deployment job",
+        "description": "Get a job using the same V-Scheduler key and full deployment model ID used to start it. Poll queued and running jobs until succeeded or failed.",
+        "tags": [
+          "openai"
+        ],
+        "x-gateway-auth": "inference",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^job_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get an Image Studio deployment job",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "job_id",
+                    "status",
+                    "progress",
+                    "outputs",
+                    "error",
+                    "created_at",
+                    "updated_at",
+                    "execution_placement"
+                  ],
+                  "properties": {
+                    "job_id": {
+                      "type": "string",
+                      "pattern": "^job_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed"
+                      ]
+                    },
+                    "progress": {
+                      "type": "number"
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "execution_placement": {
+                      "type": "object",
+                      "required": [
+                        "deployment_id",
+                        "executor_id",
+                        "node_id",
+                        "scheduler_task_id"
+                      ],
+                      "properties": {
+                        "deployment_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "executor_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "node_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "scheduler_task_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid deployment model ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key cannot access this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job or filename is invalid, missing, or belongs to another key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Gateway concurrency limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Image Studio failed to respond or returned an invalid result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Application identity is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "x-contract-source": "backend/src/router/image_catalog.rs"
+      }
+    },
     "/api/v1/voice/compute/placements": {
       "get": {
         "description": "Use the current VOS user's bearer credential. Each selectable SenseVoice deployment has a deployment ID, node ID and executor ID.",
@@ -4819,7 +5166,7 @@
     },
     "/api/v1/models": {
       "get": {
-        "description": "Management view: includes upstream name, upstream type and short-name alias metadata for each model. Auto appears only for callers authorized to use it. An active Auto key requires authentication for Auto. With a VOS user bearer, ready V-Voice transcription deployments appear in the V-Voice group with a stable v-voice/<model>@deployment-<id> identifier, audio/transcriptions capability and execution_placement containing deployment_id, executor_id, node_id, nullable node_name and backend_id. Ollama OCR-only models such as GLM-OCR are returned with capabilities ocr and vision and only the ocr endpoint. Visual chat models retain their chat endpoints.",
+        "description": "Management view: includes upstream name, upstream type and short-name alias metadata for each model. Auto appears only for callers authorized to use it. An active Auto key requires authentication for Auto. With a VOS user bearer, ready V-Voice transcription deployments appear in the V-Voice group with a stable v-voice/<model>@deployment-<id> identifier, audio/transcriptions capability and execution_placement containing deployment_id, executor_id, node_id, nullable node_name and backend_id. Ollama OCR-only models such as GLM-OCR are returned with capabilities ocr and vision and only the ocr endpoint. Visual chat models retain their chat endpoints. For ready V-Voice deployments, capabilities reflect the administrator’s selection and supported_capabilities lists what the deployment can advertise. supported_endpoints is read-only. A VOS administrator can manage the deployment’s model access keys and metadata. A deployment-scoped key lists only the deployment aliases assigned to it within the V-Voice deployment catalog. Ready Image Studio deployments are also listed as image-studio/<model>[@<variant>]@deployment-<id> with their own execution_placement, domains and capability settings. Keys scoped only to deployment aliases receive only their assigned deployments.",
         "responses": {
           "200": {
             "description": "Successful gateway-owned JSON response.",
@@ -4877,7 +5224,7 @@
       },
       "patch": {
         "summary": "Update model metadata",
-        "description": "Update metadata for API-created or registered models. Use the catalog model ID and include upstream_id to disambiguate duplicates. kind accepts chat, embedding or unknown. capabilities and endpoints are string arrays. Editing defaults metadata_override to true. For a manual upstream set it to false and refresh to rediscover. For a registered upstream overrides survive re-registration, and false immediately restores the last registered metadata. Only the upstream owner or administrators may edit. Changing registered model visibility or built-in/discovered capabilities returns 409. Domain changes additionally require upstream_id. A payload containing only model/upstream_id/domains supports every manageable model source; mixed metadata supports API-created and registered models. Omitted domains retain annotations; [] resets to general. Success preserves the normal {model:...} response. Auto domains can also be assigned using model=auto and upstream_id=auto; requires administrator identity and increments Auto revision on change. Mixed batches remain atomic.",
+        "description": "Update metadata for API-created or registered models. Use the catalog model ID and include upstream_id to disambiguate duplicates. kind accepts chat, embedding or unknown. capabilities and endpoints are string arrays. Editing defaults metadata_override to true. For a manual upstream set it to false and refresh to rediscover. For a registered upstream overrides survive re-registration, and false immediately restores the last registered metadata. Only the upstream owner or administrators may edit. Changing registered model visibility returns 409. Domain changes additionally require upstream_id. A payload containing only model/upstream_id/domains supports every manageable model source; mixed metadata supports API-created and registered models. Omitted domains retain annotations; [] resets to general. Success preserves the normal {model:...} response. Auto domains can also be assigned using model=auto and upstream_id=auto; requires administrator identity and increments Auto revision on change. Mixed batches remain atomic. For ready V-Voice and Image Studio deployment aliases, and managed V-Voice, Ollama, ModelInfer and Image Studio model rows, a VOS administrator can set domains and choose a subset of supported_capabilities. Pass the catalog model as model and the exact upstream_id, e.g. app-v-voice or app-image-studio. Endpoints and kinds stay fixed in managed rows. Use metadata_override=false to restore supported labels. Domains are independent of capability overrides. OCR-only routes keep the ocr flag. Trying to advertise unsupported capabilities returns 400.",
         "tags": [
           "manage"
         ],
@@ -9246,7 +9593,7 @@
     },
     "/v1/audio/transcriptions": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/transcriptions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For a V-Voice deployment, use its full catalog ID and a VOS user bearer. Send one file (WAV, FLAC, MP3, OGG or M4A), optional language, and response_format json or verbose_json. Omit prompts, hotwords and speaker models. Deployment limits and admission apply. The JSON transcription body is returned with X-Execution-Node, X-Execution-Executor and X-Execution-Deployment. An unavailable deployment returns 404; rejected requests preserve the V-Voice status and detail. An invalid execution receipt returns 502, unavailable service returns 503 and timeout returns 504.",
+        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/transcriptions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For a V-Voice deployment, use its full catalog ID and a VOS user bearer. Send one file (WAV, FLAC, MP3, OGG or M4A), optional language, and response_format json or verbose_json. Omit prompts, hotwords and speaker models. Deployment limits and admission apply. The JSON transcription body is returned with X-Execution-Node, X-Execution-Executor and X-Execution-Deployment. An unavailable deployment returns 404; rejected requests preserve the V-Voice status and detail. An invalid execution receipt returns 502, unavailable service returns 503 and timeout returns 504. For deployment aliases, you can also authenticate with a V-Scheduler key whose scope includes that alias, or an unscoped V-Scheduler key. Keys cannot grant administrative privileges to the downstream request. A key scoped to deployments is rejected with 403 for an unassigned model or an unrelated inference endpoint.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -13986,7 +14333,7 @@
     },
     "/v1/images/edits": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/edits allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
+        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/edits allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For a ready Image Studio deployment, use its exact catalog model ID, image-studio/<model>[@<variant>]@deployment-<id>. Omit compute_deployment_id and model_variant, which are encoded in the alias. Send a VOS user Bearer or a V-Scheduler key permitting the alias. For edits, include a multipart image and a prompt. If keyed, poll GET /v1/images/jobs/{id}?model=<encoded-alias> and download each output with the same key via GET /v1/images/jobs/{id}/{filename}?model=<encoded-alias>. VOS-user jobs remain in the user’s Image Studio session.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -14117,7 +14464,7 @@
     },
     "/v1/images/generations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor the built-in Image Studio upstream, pass compute_deployment_id as a 32-character lowercase hexadecimal string to use a registered remote deployment. Omit it, use an empty string, or send JSON null for the usual placement. A remote placement requires a VOS user Bearer token. Use the VOS user’s Image Studio job endpoint to track the job, and inspect the Scheduler task node_id to verify the actual node.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor the built-in Image Studio upstream, pass compute_deployment_id as a 32-character lowercase hexadecimal string to use a registered remote deployment. Omit it, use an empty string, or send JSON null for the usual placement. A remote placement requires a VOS user Bearer token. Use the VOS user’s Image Studio job endpoint to track the job, and inspect the Scheduler task node_id to verify the actual node.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For a ready Image Studio deployment, use its exact catalog model ID, image-studio/<model>[@<variant>]@deployment-<id>. Omit compute_deployment_id and model_variant, which are encoded in the alias. Send a VOS user Bearer or a V-Scheduler key permitting the alias. For edits, include a multipart image and a prompt. If keyed, poll GET /v1/images/jobs/{id}?model=<encoded-alias> and download each output with the same key via GET /v1/images/jobs/{id}/{filename}?model=<encoded-alias>. VOS-user jobs remain in the user’s Image Studio session.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -20413,7 +20760,7 @@
     },
     "/v1/videos/generations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. A 2xx response containing id records the task creator. Later queries/cancellation through /v1/videos/{id} enforce ownership and reject cross-account access. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent videos/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. A 2xx response containing id records the task creator. Later queries/cancellation through /v1/videos/{id} enforce ownership and reject cross-account access. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent videos/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For a ready Image Studio deployment, use its exact catalog model ID, image-studio/<model>[@<variant>]@deployment-<id>. Omit compute_deployment_id and model_variant, which are encoded in the alias. Send a VOS user Bearer or a V-Scheduler key permitting the alias. For edits, include a multipart image and a prompt. If keyed, poll GET /v1/images/jobs/{id}?model=<encoded-alias> and download each output with the same key via GET /v1/images/jobs/{id}/{filename}?model=<encoded-alias>. VOS-user jobs remain in the user’s Image Studio session.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -22467,7 +22814,7 @@
     "/api/v1/models/access-key": {
       "put": {
         "summary": "Set, rotate or revoke a model access key",
-        "description": "Legacy PUT and registration rotate or revoke the legacy slot only. Named keys created by POST continue working. Anonymous Auto access resumes when no active Auto key remains. Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. access_key=true generates and returns api_key once, a printable non-space ASCII string of 16–512 characters sets a custom key, and null revokes it.",
+        "description": "Legacy PUT and registration rotate or revoke the legacy slot only. Named keys created by POST continue working. Anonymous Auto access resumes when no active Auto key remains. Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. access_key=true generates and returns api_key once, a printable non-space ASCII string of 16–512 characters sets a custom key, and null revokes it. VOS administrators may use upstream_id app-v-voice and the full V-Voice deployment alias as model. Each deployment has independent keys. Existing keys can be listed and revoked while the deployment is offline. Creating or assigning a key requires a ready deployment. To administer a ready V-Voice or Image Studio deployment Key, authenticate as a VOS administrator and send the full alias as model with upstream_id app-v-voice or app-image-studio respectively. An assigned Key can access only its matching deployment alias and supported inference routes. Listing and revoking a previously issued Key remain possible after the deployment goes offline.",
         "tags": [
           "manage"
         ],
@@ -22557,7 +22904,7 @@
         ],
         "x-contract-source": "backend/src/router/api_keys.rs",
         "summary": "List a model’s access keys",
-        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Lists keys scoped to the selected model, including legacy, expired and revoked keys. Returns keys:[] when empty. Metadata never contains secrets or their hashes.",
+        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Lists keys scoped to the selected model, including legacy, expired and revoked keys. Returns keys:[] when empty. Metadata never contains secrets or their hashes. VOS administrators may use upstream_id app-v-voice and the full V-Voice deployment alias as model. Each deployment has independent keys. Existing keys can be listed and revoked while the deployment is offline. Creating or assigning a key requires a ready deployment. To administer a ready V-Voice or Image Studio deployment Key, authenticate as a VOS administrator and send the full alias as model with upstream_id app-v-voice or app-image-studio respectively. An assigned Key can access only its matching deployment alias and supported inference routes. Listing and revoking a previously issued Key remain possible after the deployment goes offline.",
         "responses": {
           "200": {
             "description": "Successful gateway-owned JSON response.",
@@ -22693,7 +23040,7 @@
         ],
         "x-contract-source": "backend/src/router/api_keys.rs",
         "summary": "Create a named model access key",
-        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Adds a key without replacing another. name is trimmed and must contain 1–80 characters with no controls. expires_in_days defaults to 0 (no expiry), or is an integer from 1 through 3650. Omit access_key or send null to generate a secret returned once as api_key. A custom key consists of 16–512 printable non-space ASCII characters and is never echoed. Up to 32 active keys per model and 4096 total records. Duplicate or previously revoked secrets are rejected. A retry can create a second key.",
+        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Adds a key without replacing another. name is trimmed and must contain 1–80 characters with no controls. expires_in_days defaults to 0 (no expiry), or is an integer from 1 through 3650. Omit access_key or send null to generate a secret returned once as api_key. A custom key consists of 16–512 printable non-space ASCII characters and is never echoed. Up to 32 active keys per model and 4096 total records. Duplicate or previously revoked secrets are rejected. A retry can create a second key. VOS administrators may use upstream_id app-v-voice and the full V-Voice deployment alias as model. Each deployment has independent keys. Existing keys can be listed and revoked while the deployment is offline. Creating or assigning a key requires a ready deployment. To administer a ready V-Voice or Image Studio deployment Key, authenticate as a VOS administrator and send the full alias as model with upstream_id app-v-voice or app-image-studio respectively. An assigned Key can access only its matching deployment alias and supported inference routes. Listing and revoking a previously issued Key remain possible after the deployment goes offline.",
         "responses": {
           "200": {
             "description": "Successful gateway-owned JSON response.",
@@ -22877,7 +23224,7 @@
         ],
         "x-contract-source": "backend/src/router/api_keys.rs",
         "summary": "Revoke one model access key",
-        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Pass key_id from the model key list. Revokes the selected key. For a legacy key shared with other models, removes only the requested model from its scope. Returns updated metadata. Repeating revocation of an already revoked single-model key succeeds. Once detached, a shared key returns 404 for that model.",
+        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Pass key_id from the model key list. Revokes the selected key. For a legacy key shared with other models, removes only the requested model from its scope. Returns updated metadata. Repeating revocation of an already revoked single-model key succeeds. Once detached, a shared key returns 404 for that model. VOS administrators may use upstream_id app-v-voice and the full V-Voice deployment alias as model. Each deployment has independent keys. Existing keys can be listed and revoked while the deployment is offline. Creating or assigning a key requires a ready deployment. To administer a ready V-Voice or Image Studio deployment Key, authenticate as a VOS administrator and send the full alias as model with upstream_id app-v-voice or app-image-studio respectively. An assigned Key can access only its matching deployment alias and supported inference routes. Listing and revoking a previously issued Key remain possible after the deployment goes offline.",
         "responses": {
           "200": {
             "description": "Successful gateway-owned JSON response.",

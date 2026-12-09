@@ -32,6 +32,7 @@ mod readiness;
 mod tests;
 mod usage;
 mod voice_catalog;
+mod image_catalog;
 use axum::{
     Router,
     body::Body,

@@ -208,6 +208,8 @@ curl -fsS -X PUT "$GATEWAY/api/v1/upstreams/registered-my-infer/routing" -H "Aut
 # Per-model override. false removes it; upstream direct still applies.
 curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"registered-my-infer/chat-a","direct":true}'
 </pre>
+  <p>{{t('在「模型与上游」展开目标节点的「模型设置」。VOS 管理员可管理「模型访问 Key」、修改「适用领域」，并从受支持能力中勾选要对外显示的能力。V-Voice 和 Image Studio 依据完整部署模型 ID 独立保存设置。旧模型 ID 仍可使用。')}}</p>
+  <p>{{t('外部调用使用网关地址、完整部署模型 ID 和对应的 V-Scheduler Key。V-Voice 调用 POST /v1/audio/transcriptions。Image Studio 使用目录列出的图像或视频端点，提交后用同一把 Key 通过 /v1/images/jobs 查询或下载。打开「API 文档」查看请求、状态和错误。')}}</p>
   <p>{{t('VOS 管理员可在「模型与上游 → V-Voice → 分节点模型设置」选择「直接放行」或「取消放行」。通过 PUT /api/v1/model-routing 操作时，分节点的 model_id 使用目录中的完整 v-voice/<model>@deployment-<id>。开关仅影响该部署尚未分配的转写任务。放行后仍校验节点状态、执行器预算和硬资源上限。')}}</p>
   <h3 id="integration-reference" tabindex="-1">{{t('完整 API 索引与错误处理')}}</h3>
   <p>{{t('在对应 API 页签查看模型与网关、调度管理、模型管理和镜像仓库接口。下面的完整参考按服务列出接口索引，包含 Key、可见范围、能力、Auto、节点心跳、资源查询、下载选文件和模型停止。')}}</p>

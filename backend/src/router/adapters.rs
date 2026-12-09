@@ -412,6 +412,71 @@ fn text_value<'a>(v: &'a Value, key: &str) -> Api<&'a str> {
         .as_str()
         .ok_or_else(|| Failure::new(502, "missing upstream response field"))
 }
+pub(super) fn image_json_fields(payload: &mut Value, input: &Value) {
+        for key in [
+            "prompt",
+            "negative_prompt",
+            "model_variant",
+            "steps",
+            "cfg_scale",
+            "strength",
+            "seed",
+            "video_frames",
+            "fps",
+            "width",
+            "height",
+        ] {
+            if let Some(v) = input.get(key) {
+                payload[key] = v.clone();
+            }
+        }
+        if let Some(size) = input["size"].as_str() {
+            if let Some((w, h)) = size.split_once('x') {
+                if let (Ok(w), Ok(h)) = (w.parse::<u64>(), h.parse::<u64>()) {
+                    payload["width"] = json!(w);
+                    payload["height"] = json!(h);
+                }
+            }
+        }
+        if let Some(n) = input.get("n") {
+            payload["batch_count"] = n.clone();
+        }
+}
+
+pub(super) fn image_multipart_fields<'a>(
+    payload: &mut Value, bytes: &[u8], parts: &'a [proxy::Part],
+) -> Api<Option<&'a proxy::Part>> {
+        let files = parts
+            .iter()
+            .filter(|p| ["image", "file"].contains(&p.name.as_str()))
+            .collect::<Vec<_>>();
+        if files.len() > 1 {
+            return Err(Failure::new(400, "duplicate image field"));
+        }
+        for part in parts {
+            let raw = String::from_utf8_lossy(&bytes[part.start..part.end]);
+            match part.name.as_str() {
+                "prompt" | "negative_prompt" | "model_variant" | "sampler" => {
+                    payload[&part.name] = json!(raw)
+                }
+                "width" | "height" | "steps" | "seed" | "video_frames" | "fps" | "batch_count" => {
+                    if let Ok(n) = raw.parse::<i64>() {
+                        payload[&part.name] = json!(n);
+                    }
+                }
+                "cfg_scale" | "strength" => {
+                    if let Ok(n) = raw.parse::<f64>() {
+                        if n.is_finite() {
+                            payload[&part.name] = json!(n);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    Ok(files.into_iter().next())
+}
+
 async fn image(
     g: Arc<Gateway>,
     mut e: Exchange,
@@ -452,35 +517,8 @@ async fn image(
     };
     if ct(&headers).starts_with("multipart/") {
         let parts = proxy::multipart(&bytes, ct(&headers))?;
-        let files = parts
-            .iter()
-            .filter(|p| ["image", "file"].contains(&p.name.as_str()))
-            .collect::<Vec<_>>();
-        if files.len() > 1 {
-            return Err(Failure::new(400, "duplicate image field"));
-        }
-        for part in &parts {
-            let raw = String::from_utf8_lossy(&bytes[part.start..part.end]);
-            match part.name.as_str() {
-                "prompt" | "negative_prompt" | "model_variant" | "sampler" => {
-                    payload[&part.name] = json!(raw)
-                }
-                "width" | "height" | "steps" | "seed" | "video_frames" | "fps" | "batch_count" => {
-                    if let Ok(n) = raw.parse::<i64>() {
-                        payload[&part.name] = json!(n);
-                    }
-                }
-                "cfg_scale" | "strength" => {
-                    if let Ok(n) = raw.parse::<f64>() {
-                        if n.is_finite() {
-                            payload[&part.name] = json!(n);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        if let Some(file) = files.first() {
+        let file = image_multipart_fields(&mut payload, &bytes, &parts)?;
+        if let Some(file) = file {
             let (body, mime) = form(&[(
                 "file",
                 bytes[file.start..file.end].to_vec(),
@@ -518,34 +556,7 @@ async fn image(
             return Err(Failure::new(400, "image edit requires image file"));
         }
     } else {
-        for key in [
-            "prompt",
-            "negative_prompt",
-            "model_variant",
-            "steps",
-            "cfg_scale",
-            "strength",
-            "seed",
-            "video_frames",
-            "fps",
-            "width",
-            "height",
-        ] {
-            if let Some(v) = input.get(key) {
-                payload[key] = v.clone();
-            }
-        }
-        if let Some(size) = input["size"].as_str() {
-            if let Some((w, h)) = size.split_once('x') {
-                if let (Ok(w), Ok(h)) = (w.parse::<u64>(), h.parse::<u64>()) {
-                    payload["width"] = json!(w);
-                    payload["height"] = json!(h);
-                }
-            }
-        }
-        if let Some(n) = input.get("n") {
-            payload["batch_count"] = n.clone();
-        }
+        image_json_fields(&mut payload, &input);
     }
     if path == "/videos/generations" {
         payload["batch_count"] = json!(1);

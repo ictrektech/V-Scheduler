@@ -456,10 +456,12 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         return Ok(axum::Json(json!({"available":detect&&structure,"services":{"scene_detect":detect,"structure":structure}})).into_response());
     }
     if path == "/v1/models" && pinned.is_empty() {
-        let placements = voice_catalog::models(&g, &id, request.headers()).await;
+        let (voice, image) = tokio::join!(voice_catalog::models(&g, &id, request.headers()),
+            image_catalog::models(&g, &id, request.headers()));
         let voice_binding = lease::voice_placement_config(&g);
         let r=g.registry.lock().unwrap();
-        let mut models = r.list_models(&id).iter().map(|m| {
+        let catalog = if image_catalog::deployment_only(&id) { vec![] } else { r.list_models(&id) };
+        let mut models = catalog.iter().map(|m| {
             let name = r.catalog_ref(&m.upstream_id, &m.qualified, &id);
             let mut model = json!({"id":name,"name":name,"object":"model","created":0,"owned_by":m.owned_by,"domains":domains::effective(&r,m)});
             if let Some(control) = &m.reasoning_control {
@@ -470,11 +472,14 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             }
             model
         }).collect::<Vec<_>>();
-        models.extend(placements.into_iter().map(|row| json!({
+        models.extend(voice.into_iter().chain(image).map(|row| {
+            let row = voice_catalog::metadata(&r, &id, row);
+            json!({
             "id": row["qualified"], "name": row["qualified"], "object": "model",
-            "created": 0, "owned_by": "v-voice", "execution_placement": row["execution_placement"],
-        })));
-        if auto::advertised(&g,&id) {models.push(json!({"id":"auto","object":"model","created":0,"owned_by":"v-scheduler","domains":r.auto.domains}));}
+            "created": 0, "owned_by": row["model_prefix"], "execution_placement": row["execution_placement"],
+            "domains": row["domains"],
+        })}));
+        if !image_catalog::deployment_only(&id) && auto::advertised(&g,&id) {models.push(json!({"id":"auto","object":"model","created":0,"owned_by":"v-scheduler","domains":r.auto.domains}));}
         return Ok(axum::Json(json!({"object":"list","data":models})).into_response());
     }
     let slot = g
@@ -483,6 +488,11 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         .try_acquire_owned()
         .map_err(|_| Failure::new(429, "gateway request capacity exhausted"))?;
     let mut slot = Some(slot);
+    if request.method() == "GET" {
+        if let Some(tail) = path.strip_prefix(image_catalog::JOBS) {
+            return image_catalog::job(&g, &id, tail, request.uri().query().unwrap_or("")).await;
+        }
+    }
     let query = request.uri().query().unwrap_or("").to_string();
     let method = request.method().clone();
     let mut headers = request.headers().clone();
@@ -558,7 +568,21 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             (Some(buffer), bytes, vec![], value, model)
         }
     };
-    if method == "POST" && path == "/v1/audio/transcriptions" && voice_catalog::is_alias(&requested) {
+    let image_path = path.strip_prefix("/v1").filter(|path| image_catalog::supports(path));
+    let image_deployment = image_catalog::parse_alias(&requested).is_some();
+    let voice_deployment = voice_catalog::is_alias(&requested);
+    if image_catalog::deployment_only(&id) && !(method == "POST" &&
+        (path == "/v1/audio/transcriptions" && voice_deployment || image_path.is_some() && image_deployment))
+    {
+        return Err(Failure::new(403, "deployment key permits inference on its assigned deployments only"));
+    }
+    if let Some(endpoint) = image_path.filter(|_| method == "POST" && image_deployment) {
+        if !pinned.is_empty() && pinned != image_catalog::UPSTREAM {
+            return Err(Failure::new(400, "deployment generation requires the Image Studio upstream"));
+        }
+        return image_catalog::generate(&g, &id, &headers, &requested, endpoint, &value, &bytes, &parts).await;
+    }
+    if method == "POST" && path == "/v1/audio/transcriptions" && voice_deployment {
         if !pinned.is_empty() && pinned != "app-v-voice" {
             return Err(Failure::new(400, "deployment transcription requires the V-Voice upstream"));
         }

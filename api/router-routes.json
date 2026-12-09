@@ -1,6 +1,24 @@
 [
   {
     "auth": "inference",
+    "desc": "使用提交时的 V-Scheduler Key 和完整部署模型 ID 查询任务。任务处于 queued、running 时可继续轮询，直至 succeeded 或 failed。",
+    "example": "curl -H \"Authorization: Bearer $KEY\" -G \"$SCHEDULER/v1/images/jobs/{id}\" --data-urlencode \"model=$MODEL\"",
+    "group": "openai",
+    "method": "GET",
+    "path": "/v1/images/jobs/{id}",
+    "summary": "查询 Image Studio 分节点任务"
+  },
+  {
+    "auth": "inference",
+    "desc": "成功后，使用同一把 V-Scheduler Key 和完整部署模型 ID 下载 outputs 中的文件。产物为私有文件，禁止缓存。",
+    "example": "curl -H \"Authorization: Bearer $KEY\" -G \"$SCHEDULER/v1/images/jobs/{id}/{filename}\" --data-urlencode \"model=$MODEL\"",
+    "group": "openai",
+    "method": "GET",
+    "path": "/v1/images/jobs/{id}/{filename}",
+    "summary": "下载 Image Studio 分节点产物"
+  },
+  {
+    "auth": "inference",
     "desc": "使用 VOS 用户 Bearer 令牌，查询已登记可用的 V-Voice SenseVoice 后端。每个选项包含部署 ID、节点 ID 和执行器 ID。",
     "example": "curl -H \"Authorization: Bearer $VOS_TOKEN\" \"$SCHEDULER/api/v1/voice/compute/placements\"",
     "group": "openai",

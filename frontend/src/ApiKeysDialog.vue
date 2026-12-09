@@ -11,7 +11,7 @@ const contextual=ref(false),lanAddress=ref('')
 const connection=ref<{model?:string,key:string}|null>(null)
 const connectionPanel=ref<HTMLElement>()
 const locked=computed(()=>busy.value||recovering.value||!ready.value)
-const activeModel=computed(()=>models.value.find(m=>m.upstream_id+'/'+m.id===model.value))
+const activeModel=computed(()=>models.value.find(m=>m.upstream_id+'/'+(m.key_model_id||m.id)===model.value))
 const visibleKeys=computed(()=>[...keys.value].sort((a,b)=>Number(b.active)-Number(a.active)||b.created_at.localeCompare(a.created_at)))
 const modelKeyPath='/api/v1/models/access-key'
 function modelQuery(keyId?:string){
@@ -144,7 +144,7 @@ async function copy(value:string){try{await navigator.clipboard.writeText(value)
   <section v-else>
    <p v-if="model==='auto/auto'">{{t('只要还有有效的 Auto 专用 Key，匿名 Auto 调用就会关闭。VOS 登录和个人 Key 仍可调用。')}}</p>
    <p v-else>{{t('模型专用 Key 仅授权选中的私有模型；public 模型无需 Key，也接受有效或任意填写的 Key。')}}</p>
-   <label>{{t('模型')}}<select v-model="model" :disabled="contextual||locked" @change="changeScope()"><option value="" disabled>{{t('选择模型')}}</option><option v-for="m in models" :key="m.upstream_id+'/'+m.id" :value="m.upstream_id+'/'+m.id">{{m.qualified}}{{m.effective_visibility?' · '+m.effective_visibility:''}}</option></select></label>
+   <label>{{t('模型')}}<select v-model="model" :disabled="contextual||locked" @change="changeScope()"><option value="" disabled>{{t('选择模型')}}</option><option v-for="m in models" :key="m.upstream_id+'/'+(m.key_model_id||m.id)" :value="m.upstream_id+'/'+(m.key_model_id||m.id)">{{m.qualified}}{{m.effective_visibility?' · '+m.effective_visibility:''}}</option></select></label>
   </section>
   <form v-if="mode==='personal'||activeModel" @submit.prevent="create()">
    <label>{{t('Key 名称')}}<input v-model="name" required maxlength="80" :placeholder="t('例如：外部 Agent')"></label>

@@ -208,12 +208,16 @@ impl Model {
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct ModelMetadata {
     kind: String,
-    capabilities: Vec<String>,
-    endpoints: Vec<String>,
+    pub capabilities: Vec<String>,
+    pub endpoints: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reasoning_control: Option<ReasoningControl>,
     owned_by: String,
 }
+pub(super) fn managed_model_metadata(upstream: &Upstream) -> bool {
+    matches!(upstream.source.as_str(), "v-voice" | "v-scheduler" | "ollama-node" | "modelinfer" | "image-studio")
+}
+
 impl ModelMetadata {
     pub fn from_model(model: &Model) -> Self {
         Self {
@@ -419,17 +423,24 @@ impl Registry {
                     .and_then(|old| old.visibility.clone());
             }
             normalize_upstream_model(m, &u);
-            if u.source == "registered" {
+            if u.source == "registered" || managed_model_metadata(&u) {
                 defaults.insert(m.id.clone(), ModelMetadata::from_model(m));
                 if let Some(metadata) = self.registered_metadata.get(&u.id).and_then(|rows| rows.get(&m.id)) {
-                    metadata.apply(m, true);
-                    normalize_upstream_model(m, &u);
+                    if managed_model_metadata(&u) {
+                        let mandatory_ocr = ocr::only(m);
+                        m.capabilities.retain(|capability| (mandatory_ocr && capability == "ocr")
+                            || metadata.capabilities.contains(capability));
+                        m.metadata_override = true;
+                    } else {
+                        metadata.apply(m, true);
+                        normalize_upstream_model(m, &u);
+                    }
                 }
             }
             m.upstream_id = u.id.clone();
             m.qualified = format!("{}/{}", u.prefix(), m.id);
         }
-        if u.source == "registered" {
+        if u.source == "registered" || managed_model_metadata(&u) {
             self.registered_metadata_defaults.insert(u.id.clone(), defaults);
         }
         self.models.insert(u.id.clone(), models);

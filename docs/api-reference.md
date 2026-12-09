@@ -194,6 +194,8 @@ V-Voice 已绑定的网关模型在 GET `/api/v1/models` 的 `models[]` 和 GET 
 | POST | `/v1/images` | images · pinned upstream forwarding |
 | POST | `/v1/images/edits` | Image editing |
 | POST | `/v1/images/generations` | Image generation |
+| GET | `/v1/images/jobs/{id}` | Read an Image Studio deployment job |
+| GET | `/v1/images/jobs/{id}/{filename}` | Read an Image Studio deployment output |
 | POST | `/v1/images/variations` | Image variations |
 | DELETE | `/v1/images/{resource_path}` | images · pinned upstream forwarding |
 | GET | `/v1/images/{resource_path}` | images · pinned upstream forwarding |
