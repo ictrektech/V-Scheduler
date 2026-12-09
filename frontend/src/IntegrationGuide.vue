@@ -217,7 +217,7 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p>{{t('401/403 检查 VOS 身份、所有者与管理员权限；推理 Key 不能修改配置。503 SCHEDULER_BINDING_MISSING/INVALID 表示缺失或无效的资源绑定，MODEL_RESOURCE_POLICY_NOT_APPROVED 表示模型预算尚未批准；查看高级控制中的接入状态与日志。429 按 Retry-After 重试或设置队列等待；不要自动重放已经开始的计算。上游 400 上下文超限应缩短输入或修改上游配置，不是资源预算不足。')}}</p>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/api-reference.md" target="_blank" rel="noopener">{{t('按服务查看完整 API 参考')}}</a></p>
   <h3 id="integration-nodes" tabindex="-1">{{t('节点注册与资源查询')}}</h3>
-  <p>{{t('启动分节点 Ollama 模型后，主节点会自动按目标节点容量和权重大小登记资源预算。模型保持加载、权重标识匹配且绑定就绪后，才会出现在可调用目录和 Auto 候选中。停止模型后会自动撤出。')}}</p>
+  <p>{{t('启动分节点 Ollama 模型后，主节点会自动按目标节点容量和权重大小登记资源预算。模型保持加载、权重标识匹配、目标节点调度心跳正常且绑定就绪后，才会出现在可调用目录和 Auto 候选中。停止模型或节点心跳中断后会自动撤出。')}}</p>
   <ol>
    <li>{{t('管理员创建一次性节点邀请。VOS App 的组件用邀请登记节点并安全保存 worker 凭据。管理员批准节点容量后，组件可上报资源、提交执行器申请和查询本节点。')}}</li>
    <li>{{t('执行器申请用 resources 声明单次计算预算，用 upstream_urls 声明网关可达的服务地址。管理员审核后才能执行。模型发现另外使用网关的模型注册接口。')}}</li>
