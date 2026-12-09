@@ -90,7 +90,7 @@
         },
         {
           "auth": "inference",
-          "desc": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。 传入 model=auto 时，网关按 ocr 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
+          "desc": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。 传入 model=auto 时，网关按 ocr 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 安装支持自注册的 V-Lens 后，可向 POST /v1/ocr 传 model=v-lens-auto。该模型调用 V-Lens 的 OCR 级联，结果仍为统一 OCR 文本和文本块。仅接收单张图片。V-Scheduler 自己的 Auto 只有在管理员明确勾选 v-lens-auto 时才会考虑它。",
           "example": "curl http://<vos-host>:22888/v1/ocr -H 'Authorization: Bearer <key>' -F 'model=auto' -F image=@image.png",
           "method": "POST",
           "path": "/v1/ocr",

@@ -451,6 +451,9 @@ impl Registry {
         json!({"state":state,"detail":u.last_error})
     }
     pub fn catalog_id(&self, model: &Model, upstream: &Upstream, identity: &Identity) -> String {
+        if ocr::v_lens_auto(upstream, &model.id) {
+            return ocr::V_LENS_AUTO_MODEL.into();
+        }
         let name = model.display_name(upstream, identity);
         // An existing exact ID keeps its meaning even if another host's alias collides.
         if name != model.qualified && self.models.values().flatten().any(|row| row.qualified == name) {

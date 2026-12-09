@@ -187,6 +187,7 @@ struct Gateway {
     identities: Mutex<std::collections::HashMap<String, (Identity, std::time::Instant)>>,
     usage: Mutex<usage::Usage>,
     slots: Arc<tokio::sync::Semaphore>,
+    v_lens_auto_slots: Arc<tokio::sync::Semaphore>,
     buffered: Arc<tokio::sync::Semaphore>,
     jobs_lock: Mutex<()>,
     ui: Option<PathBuf>,
@@ -339,6 +340,7 @@ pub(crate) async fn start(
             "V_ROUTER_MAX_ACTIVE_REQUESTS",
             8,
         ))),
+        v_lens_auto_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         buffered: Arc::new(tokio::sync::Semaphore::new(
             number("V_ROUTER_MAX_BUFFERED_INPUT_MIB", 64) * 1024,
         )),

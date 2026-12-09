@@ -17,6 +17,8 @@ Under **Node Management → Remote Node Backends**, choose a different host and 
 
 The unified `POST /v1/ocr` API accepts an image and a catalog model ID or `model=auto`. Configure OCR candidates under **Auto routing → Text recognition (OCR)**. Each inference capability has a separate candidate list. The API supports PaddleOCR Serving, Immich ML Server and OpenAI-compatible vision backends configured for OCR. [接入与调用 / Setup and invocation](docs/ocr.md)
 
+V-Lens 注册后可在同一图片 OCR 接口使用 `model=v-lens-auto`，由 V-Lens 执行级联选型。 After V-Lens self-registers, `model=v-lens-auto` invokes its OCR cascade through the same image OCR endpoint. [调用说明 / API usage](docs/ocr.md#v-lens-auto)
+
 打开「API 文档 → 应用接入 → 为接入应用指定执行节点」，在内置文档中查看目标节点部署、权重校验、模型登记以及指定节点执行的流程与请求示例。Scheduler API 契约保持一致。
 
 Open **API Documentation → Application integration → Choose execution nodes for applications** for the built-in workflow and request examples for deployment, verified weights, model registration and execution on the chosen node. The Scheduler API contract is unchanged.

@@ -546,6 +546,7 @@ pub(super) fn resolve_capability(
         .filter(|(u, model)| {
             model.visible(u, id)
                 && supports_capability(u, model, endpoint)
+                && (targets.is_some_and(|targets| !targets.is_empty()) || !ocr::v_lens_auto(u, &model.id))
                 && prediction.is_none_or(|capability| adapters::prediction_capability(model) == Some(capability))
                 && targets.is_none_or(|targets| targets.is_empty() || targets.iter().any(|target| {
                     target.upstream_id == u.id

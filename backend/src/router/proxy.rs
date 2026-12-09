@@ -102,6 +102,7 @@ fn clean_headers(headers: &HeaderMap) -> HeaderMap {
         "x-vscheduler-auto-policy",
         "x-vscheduler-auto-local-only",
         "x-vscheduler-auto-capability",
+        ocr::OCR_CALLER_HEADER,
         "x-vscheduler-auto-task",
         "x-vscheduler-session-id",
         "x-vscheduler-auto-model",
@@ -872,6 +873,16 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         if let Some(slot)=exchange.lease.as_mut().and_then(|lease|lease.request_slot.take()) {exchange._slot=Some(slot);}
     }
     if let Some((backend, image)) = ocr {
+        // V-Lens dispatches concrete OCR calls back through the gateway.
+        // Limit cascades separately and free the outer inference slot.
+        let _cascade = if super::ocr::v_lens_auto(&exchange.u, &exchange.native) {
+            let permit = g.v_lens_auto_slots.clone().try_acquire_owned()
+                .map_err(|_| Failure::new(429, "V-Lens Auto OCR capacity exhausted"))?;
+            exchange._slot.take();
+            Some(permit)
+        } else {
+            None
+        };
         let mut response = super::ocr::forward(exchange, &headers, backend, image).await?;
         auto_response_headers(response.headers_mut(), auto_decision.as_ref());
         return Ok(response);

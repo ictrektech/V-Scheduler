@@ -458,6 +458,7 @@ pub(super) fn gateway(root: &Path, controller: Router) -> Arc<Gateway> {
         identities: Mutex::new(Default::default()),
         usage: Mutex::new(usage::Usage::open(&root.join("usage.jsonl")).unwrap()),
         slots: Arc::new(tokio::sync::Semaphore::new(8)),
+        v_lens_auto_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         buffered: Arc::new(tokio::sync::Semaphore::new(65536)),
         jobs_lock: Mutex::new(()),
         ui: None,
@@ -2962,5 +2963,43 @@ async fn paddleocr_can_register_one_model_without_a_models_endpoint() {
     let invalid = manage::handle(&g, &principal("alice"), declare(json!(["invoice-scan","second"]))).await.err().unwrap();
     assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
     assert_eq!(g.registry.lock().unwrap().models["scanner"][0].endpoints, vec!["ocr"]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+
+#[tokio::test]
+async fn v_lens_auto_has_a_reserved_catalog_id_and_an_ocr_only_route() {
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    let body = json!({
+        "service_id": "v-lens-auto", "name": "V-Lens Auto", "protocol": "paddleocr",
+        "base_url": ocr::V_LENS_AUTO_ORIGIN, "api_key": "fixture-service-key",
+        "models": [{"id": "v-lens-auto", "capabilities": ["ocr"], "endpoints": ["ocr"]}],
+        "scheduler": {"mode": "direct"}
+    });
+    let request = |value: &Value| Request::builder().method("POST").uri("/api/v1/registrations")
+        .header("content-type", "application/json").body(Body::from(value.to_string())).unwrap();
+    let caller = principal("alice");
+    let admin = Identity { admin: true, ..principal("admin") };
+    assert_eq!(manage::handle(&g, &caller, request(&body)).await.err().unwrap().status, StatusCode::FORBIDDEN);
+    let mut wrong_origin = body.clone();
+    wrong_origin["base_url"] = json!("http://other:18080/ocr-auto");
+    assert_eq!(manage::handle(&g, &admin, request(&wrong_origin)).await.err().unwrap().status, StatusCode::BAD_REQUEST);
+    assert!(manage::handle(&g, &admin, request(&body)).await.unwrap().status().is_success());
+    let response = proxy::handle(g.clone(), caller.clone(), Request::builder().uri("/v1/models").body(Body::empty()).unwrap()).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+    let catalog: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(catalog["data"].as_array().unwrap().iter().any(|row| row["id"] == "v-lens-auto"));
+    {
+        let mut r = g.registry.lock().unwrap();
+        let (upstream, model) = r.acquire("v-lens-auto", "/ocr", "", &caller).ok().unwrap();
+        assert_eq!(model, "v-lens-auto");
+        assert!(ocr::v_lens_auto(&upstream, &model));
+        assert!(r.acquire("v-lens-auto", "/chat/completions", "", &caller).is_err());
+    }
+    assert_eq!(auto::resolve_capability(&g, &caller, &HeaderMap::new(), "/ocr").err().unwrap().status, StatusCode::SERVICE_UNAVAILABLE);
+    let config = json!({"capability_candidates":{"ocr":[{"model":"v-lens-auto","upstream_id":ocr::V_LENS_AUTO_UPSTREAM}]}});
+    auto::configure(&g, &admin, config).ok().unwrap();
+    assert_eq!(auto::resolve_capability(&g, &caller, &HeaderMap::new(), "/ocr").ok().unwrap().resolved_model, "v-lens-auto");
     std::fs::remove_dir_all(root).unwrap();
 }

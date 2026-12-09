@@ -1,6 +1,19 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
+pub(super) const V_LENS_AUTO_MODEL: &str = "v-lens-auto";
+pub(super) const V_LENS_AUTO_ORIGIN: &str = "http://v-lens:18080/ocr-auto";
+pub(super) const V_LENS_AUTO_UPSTREAM: &str = "registered-v-lens-auto";
+pub(super) const OCR_CALLER_HEADER: &str = "x-vscheduler-ocr-caller";
+
+pub(super) fn v_lens_auto(upstream: &Upstream, model: &str) -> bool {
+    model == V_LENS_AUTO_MODEL
+        && upstream.id == V_LENS_AUTO_UPSTREAM
+        && upstream.source == "registered"
+        && upstream.protocol == "paddleocr"
+        && upstream.base_url == V_LENS_AUTO_ORIGIN
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Backend {
     Immich,
@@ -109,6 +122,18 @@ pub(super) async fn forward(
         headers,
         exchange.lease.as_ref(),
     );
+    let request = if v_lens_auto(&exchange.u, &exchange.native) {
+        let caller = crate::identity::bearer(headers)
+            .or_else(|| headers.get("x-api-key").and_then(|value| value.to_str().ok()));
+        let request = request.timeout(Duration::from_secs(600));
+        if let Some(caller) = caller.filter(|_| exchange.id.auth_failure.is_none()) {
+            request.header(OCR_CALLER_HEADER, caller)
+        } else {
+            request
+        }
+    } else {
+        request
+    };
     let model = &exchange.native;
     let request = match backend {
         Backend::Immich => {

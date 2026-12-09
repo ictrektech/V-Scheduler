@@ -1209,6 +1209,9 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
     if let Some(tail) = path.strip_prefix("/api/v1/registrations/") {
         let (key, action) = tail.split_once('/').unwrap_or((tail, ""));
         if action=="heartbeat" && method=="POST" {
+            if key == ocr::V_LENS_AUTO_UPSTREAM && !id.admin {
+                return Err(Failure::new(403, "V-Lens Auto registration requires an administrator"));
+            }
             if payload.get("healthy").is_some_and(|v|!v.is_boolean()) {return Err(Failure::new(400,"healthy must be a boolean"));}
             if !text(&payload,"service_id").is_empty() && key!=format!("registered-{}",text(&payload,"service_id")) {return Err(Failure::new(400,"heartbeat service_id does not match registration"));}
             if let Some(response)=heartbeat(g,id,key,&payload)? {return Ok(response);}
@@ -1281,6 +1284,18 @@ async fn register(g: &Gateway, id: &Identity, p: Value, recovery: bool) -> Api<R
     u.kind = "registered".into();
     u.source = "registered".into();
     u.model_prefix = "registered".into();
+    if service == ocr::V_LENS_AUTO_MODEL {
+        if !id.admin {
+            return Err(Failure::new(403, "V-Lens Auto registration requires an administrator"));
+        }
+        let models = p["models"].as_array();
+        if u.protocol != "paddleocr" || u.base_url != ocr::V_LENS_AUTO_ORIGIN
+            || u.api_key.is_empty() || !text(&p, "model").is_empty()
+            || !models.is_some_and(|models| matches!(models.as_slice(), [model] if model["id"] == ocr::V_LENS_AUTO_MODEL))
+        {
+            return Err(Failure::new(400, "invalid V-Lens Auto OCR registration"));
+        }
+    }
     u.owner = id.owner.clone();
     u.healthy = true;
     u.expires_at = Some(Utc::now() + chrono::Duration::seconds(ttl));
