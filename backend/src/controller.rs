@@ -1428,7 +1428,9 @@ async fn acquire_for(a:&App,p:&Principal,h:&HeaderMap,b:PermitRequest,controlled
         executor.resources = resources;
     }
     let e = &executor;
-    if !approved_upstream(e, &b.upstream_url) || b.model_id.len() > 512 {
+    if !approved_upstream(e, &b.upstream_url) || b.model_id.len() > 512
+        || !ollama::remote_executor_matches(&a.config, e, &b.upstream_url)
+    {
         return Err(Error(StatusCode::FORBIDDEN, "UPSTREAM_NOT_APPROVED"));
     }
     let mut tx = a.db.begin().await.map_err(unavailable)?;
