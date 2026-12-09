@@ -853,6 +853,13 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r),"capability_routes":auto::capability_routes()})).into_response());
     }
     if path=="/api/v1/auto-routing" && method=="GET" { return Ok(Json(auto::configuration(g,id)?).into_response()); }
+    if path == "/api/v1/models" && method == "GET" {
+        let placements = voice_catalog::models(g, id, request.headers()).await;
+        let r = g.registry.lock().unwrap();
+        let mut models = model_views(g, &r, id);
+        models.extend(placements);
+        return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r)})).into_response());
+    }
     if method == "GET" {
         let catalog_readiness = readiness::snapshot(g);
         let r = g.registry.lock().unwrap();
@@ -860,7 +867,6 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
             "/api/v1/auth/me"=>return Ok(Json(json!({"identity":{"sub":id.owner,"username":id.username,"email":id.email,"admin":id.admin},"auth_method":if env("V_ROUTER_AUTH_DISABLED","")=="true"{"auth_disabled"}else if id.api_key_id.is_some(){"api_key"}else if id.vos_user{"vos_oidc"}else if id.admin{"gateway_key"}else{"anonymous"},"permissions":if id.api_key_id.is_some(){vec!["inference","model_discovery"]}else{vec!["inference","management","upstream_resources"]},"resource_isolation":true,"registration_scopes":["public","private"]})).into_response()),
             "/api/v1/upstreams"=>return Ok(Json(json!({"upstreams":upstream_views(&r,id)})).into_response()),
             "/api/v1/model-domains"=>return Ok(Json(json!({"domains":domains::catalog(&r)})).into_response()),
-            "/api/v1/models"=>return Ok(Json(json!({"models":model_views(g,&r,id),"domain_catalog":domains::catalog(&r)})).into_response()),
             "/api/v1/status"=>return Ok(Json(json!({"version":version(),"upstreams_total":r.upstreams.values().filter(|u|u.visible(id)).count(),"upstreams_healthy":r.upstreams.values().filter(|u|u.visible(id)&&u.live()).count(),"models":r.list_models(id).len(),"requests_total":g.usage.lock().unwrap().len(),"key_required":env("V_ROUTER_REQUIRE_KEY","")=="true","oidc_enabled":true,"user":id.username,"is_admin":id.admin,"base_urls":gateway_base_urls(),"catalog_readiness":catalog_readiness})).into_response()),
             "/api/v1/model-speed" => {
                 let query = request.uri().query().unwrap_or("");

@@ -31,6 +31,7 @@ mod readiness;
 #[cfg(test)]
 mod tests;
 mod usage;
+mod voice_catalog;
 use axum::{
     Router,
     body::Body,

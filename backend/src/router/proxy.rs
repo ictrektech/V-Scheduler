@@ -456,6 +456,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         return Ok(axum::Json(json!({"available":detect&&structure,"services":{"scene_detect":detect,"structure":structure}})).into_response());
     }
     if path == "/v1/models" && pinned.is_empty() {
+        let placements = voice_catalog::models(&g, &id, request.headers()).await;
         let voice_binding = lease::voice_placement_config(&g);
         let r=g.registry.lock().unwrap();
         let mut models = r.list_models(&id).iter().map(|m| {
@@ -469,6 +470,10 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             }
             model
         }).collect::<Vec<_>>();
+        models.extend(placements.into_iter().map(|row| json!({
+            "id": row["qualified"], "name": row["qualified"], "object": "model",
+            "created": 0, "owned_by": "v-voice", "execution_placement": row["execution_placement"],
+        })));
         if auto::advertised(&g,&id) {models.push(json!({"id":"auto","object":"model","created":0,"owned_by":"v-scheduler","domains":r.auto.domains}));}
         return Ok(axum::Json(json!({"object":"list","data":models})).into_response());
     }
@@ -553,6 +558,12 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             (Some(buffer), bytes, vec![], value, model)
         }
     };
+    if method == "POST" && path == "/v1/audio/transcriptions" && voice_catalog::is_alias(&requested) {
+        if !pinned.is_empty() && pinned != "app-v-voice" {
+            return Err(Failure::new(400, "deployment transcription requires the V-Voice upstream"));
+        }
+        return voice_catalog::transcribe(&g, &id, &headers, &requested, &bytes, &parts).await;
+    }
     if method == "POST" && matches!(path.as_str(), "/v1/chat/completions" | "/v1/messages") {
         if let Some(include) = value.as_object_mut().and_then(|body| body.remove("include")) {
             bridge::validate_compat_include(&include)?;
