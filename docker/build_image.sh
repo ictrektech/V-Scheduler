@@ -377,6 +377,10 @@ fi
 if [[ "${SCHEDULER_CARGO_OFFLINE:-0}" == 1 ]]; then
   build_args+=(--build-arg CARGO_OFFLINE=true)
 fi
+# ModelInfer has a separate lockfile from the cached Scheduler dependencies.
+if [[ "$with_modelinfer" == true && "${SCHEDULER_MODELINFER_CARGO_OFFLINE:-}" == 0 ]]; then
+  build_args+=(--build-arg MODELINFER_CARGO_OFFLINE=false)
+fi
 if [[ -n "$application_base" ]]; then
   [[ "$(docker image inspect --format '{{.Architecture}}' "$application_base")" == "$arch" ]]     || die 'pull the published base image for the selected architecture'
   base_layers="$(docker image inspect --format '{{len .RootFS.Layers}}' "$application_base")"

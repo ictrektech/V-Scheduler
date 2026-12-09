@@ -154,7 +154,8 @@ RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
       --bin scheduler-node-manager
 
 FROM scheduler-core AS scheduler-modelinfer-build
-RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
+ARG MODELINFER_CARGO_OFFLINE
+RUN if [ "${MODELINFER_CARGO_OFFLINE:-$CARGO_OFFLINE}" = true ]; then set -- --offline; else set --; fi; \
     cargo build --release --locked "$@" \
       --manifest-path platform/components/modelinfer/backend/Cargo.toml \
       --bin modelinfer --bin scheduler-node-manager
