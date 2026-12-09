@@ -228,6 +228,7 @@ fn remote_binding(g: &Gateway, upstream: &str, model: &str, url: &str) -> Api<Va
     let policy = &cfg["models"][&key];
     if cfg["url"] != "http://v-scheduler:38120/api/v1"
         || cfg["require_model_policy"] != true
+        || text(&cfg, "token").len() < 32
         || cfg["models"].as_object().is_none_or(|models| models.len() != 1)
         || policy["upstream_url"] != url || policy["mode"] != "permit"
         || policy["completion"] != "synchronous"
@@ -513,8 +514,23 @@ pub(super) fn validate(
             format!("model input exceeds approved byte budget ({bytes} > {maximum})"),
         ));
     }
-    if u.source == "ollama-node" && (!value["options"].is_null() || !value["keep_alive"].is_null()) {
-        return Err(Failure::new(422, "remote Ollama uses the selected node's runtime options and keep-alive"));
+    if u.source == "ollama-node" {
+        if !value["options"].is_null() || !value["keep_alive"].is_null() {
+            return Err(Failure::new(422, "remote Ollama uses the selected node's runtime options and keep-alive"));
+        }
+        if !value["n"].is_null() && value["n"].as_u64() != Some(1) {
+            return Err(Failure::new(422, "remote Ollama requires n=1"));
+        }
+        let mut limits = ["max_tokens", "max_completion_tokens", "max_output_tokens"].into_iter()
+            .filter(|key| !value[*key].is_null());
+        if let Some(key) = limits.next() {
+            if limits.next().is_some() {
+                return Err(Failure::new(422, "specify only one output token limit"));
+            }
+            if value[key].as_u64().is_none_or(|limit| limit == 0) {
+                return Err(Failure::new(422, "output token limit must be a positive integer"));
+            }
+        }
     }
     if u.source == "v-scheduler" {
         value["keep_alive"] = json!(0);

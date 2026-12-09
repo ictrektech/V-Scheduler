@@ -3186,7 +3186,11 @@ fn remote_ollama_admission_keeps_model_digest_and_node_origin_bound() {
     assert!(!lease::remote_binding_ready(&g, &remote.id, model, "http://fixture/wrong/v1", "manifest-a"));
     let approval = lease::approval(&g, &remote, model, "POST", "/chat/completions", false).unwrap().unwrap();
     assert!(lease::validate(&approval, &remote, &mut json!({"max_completion_tokens":128000}), 128).is_ok());
-    for mut invalid in [json!({"options":{"num_ctx":32768}}), json!({"keep_alive":0}), json!({"n":2})] {
+    for mut invalid in [
+        json!({"options":{"num_ctx":32768}}), json!({"keep_alive":0}),
+        json!({"n":2}), json!({"n":0}), json!({"max_tokens":0}),
+        json!({"max_tokens":1,"max_completion_tokens":2}), json!({"max_completion_tokens":131073}),
+    ] {
         assert!(lease::validate(&approval, &remote, &mut invalid, 128).is_err());
     }
     std::fs::remove_dir_all(root).unwrap();
