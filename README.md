@@ -530,7 +530,7 @@ V-Voice 自动绑定按 0.0.22 的地址契约边界选择正式 `v-scheduler` �
 
 Auto 是虚拟聊天模型。具备 Auto 调用权限的应用从 `/v1/models` 获取 `auto` 后，直接向 `/v1/chat/completions` 传入 `model: "auto"`。默认采用均衡策略和本地规则，空候选配置自动使用可见聊天模型；指定候选后保留其能力档位限制。云端许可和资源准入保持生效，无可用候选返回 503。旧 `enabled` 字段不再作为开关。详见 [Auto 路由](docs/auto-routing.md)。
 
-管理员可在「高级管理 → Auto 自动选型 → Auto 访问 Key」或「模型与上游 → Auto → 模型设置」生成、设置、替换和撤销 Auto 专用 Key。生成或设置后，按弹窗填写局域网 Base URL、API Key 和模型 ID `auto`。配置专用 Key 后匿名访问关闭，VOS 登录和个人 Key 继续可用。Auto 专用 Key 只在公开候选中选型，最后一把有效 Auto Key 失效后恢复原有访问方式。详见 [Auto 专用 Key](docs/auto-routing.md#auto-access-key--auto-专用-key)。
+管理员可在「高级管理 → Auto 自动选型 → Auto 访问 Key」或「模型与上游 → Auto → 模型设置」生成多把具名 Auto 专用 Key 并逐把撤销。生成后，按弹窗填写局域网 Base URL、API Key 和模型 ID `auto`。配置专用 Key 后匿名访问关闭，VOS 登录和个人 Key 继续可用。Auto 专用 Key 只在公开候选中选型，最后一把有效 Auto Key 失效后恢复原有访问方式。详见 [Auto 专用 Key](docs/auto-routing.md#auto-access-key--auto-专用-key)。
 
 自动候选池的排序指标相同时，使用已核验绑定中的原生权重大小优先选择占用较小的模型，未知大小后置；不根据模型名称猜测规模，不改变手工候选的排序或能力档位，也不绕过实际资源准入。
 
@@ -546,7 +546,7 @@ Auto 选用 Ollama 时默认关闭隐式思考，让输出 token 用于正文。
 
 ## 安装后管理个人和模型 API Key
 
-界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」可为所选模型生成多把具名 Key、设置有效期并逐把撤销。已有 Key 升级后继续有效。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。
+界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」可为所选模型生成多把具名 Key、设置有效期并逐把撤销。已有 Key 升级后继续有效。 由 VOS 应用身份注册或配置的模型，由当前 VOS 管理员签发并管理专用 Key。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。
 
 public 模型支持无 Key、有效 Key 和任意 Key；无效凭据只获得匿名 public 权限。private 模型仍须有效用户身份或被授权的 Key。`POST/GET /api/v1/api-keys`、`DELETE /api/v1/api-keys/{id}`、`GET/POST/DELETE /api/v1/models/access-key` 和旧版 `PUT` 均使用 VOS 账户 token。注册模型时可通过 `access_key` 和 `model_access_keys` 同时配置模型访问 Key；厂商 `api_key` 仍只供访问上游。完整示例见[统一接入指南](docs/application-integration.md#api-key安装后的生成设置与修改)和应用内「API 文档 → 应用接入 → API Key 设置与修改」。
 

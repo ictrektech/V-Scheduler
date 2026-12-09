@@ -7,6 +7,14 @@ use std::os::unix::fs::OpenOptionsExt;
 
 pub(super) const AUTO_MODEL_KEY: &str = "auto/auto";
 
+fn application_owner(owner: &str, source: &str) -> bool {
+    let owner = owner.strip_prefix("app:").unwrap_or(owner);
+    matches!(source, "registered" | "api") && owner.strip_prefix("com.ictrek.").is_some_and(|id| {
+        id.split('.').all(|part| !part.is_empty()
+            && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
+    })
+}
+
 pub(super) fn auto_access(g: &Gateway, id: &Identity) -> Api<()> {
     if id.vos_user || !id.service_app.is_empty() || id.admin && id.api_key_id.is_none() {
         return Ok(());
@@ -190,10 +198,9 @@ pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Requ
         let u=r.upstreams.get(text(&payload,"upstream_id")).ok_or_else(||Failure::new(404,"upstream not found"))?;
         if !(identity.admin || !u.owner.is_empty() && u.owner==identity.owner) {return Err(Failure::new(403,"only the owner or an administrator can set model access keys"));}
         let m=r.model_by_id(u,text(&payload,"model"),identity).ok_or_else(||Failure::new(404,"model not found"))?;
-        // Embedded and legacy ModelInfer register with a VOS application
-        // subject. The VOS user directory can validate the issuing admin.
-        let administrator_owned = u.owner.is_empty() || (u.source == "registered"
-            && matches!(u.owner.as_str(), "com.ictrek.v-scheduler" | "com.ictrek.modelinfer"));
+        // Application subjects have no user-directory row. Validate the
+        // issuing VOS administrator for application-owned or built-in models.
+        let administrator_owned = u.owner.is_empty() || application_owner(&u.owner, &u.source);
         let key_owner = if administrator_owned { &identity.owner } else { &u.owner };
         (key_owner.clone(), format!("{}/{}",u.id,m.id), u.owner.clone(), u.source.clone(), administrator_owned)
     };

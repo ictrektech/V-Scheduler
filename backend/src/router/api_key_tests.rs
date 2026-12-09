@@ -175,6 +175,40 @@ async fn embedded_registered_model_uses_verified_administrator_as_key_owner() {
 }
 
 #[tokio::test]
+async fn app_owned_upstream_uses_administrator_for_named_key_management() {
+    let (g, mut admin, user, task) = fixture().await;
+    let path = "/api/v1/models/access-key";
+    for (source, owner) in [("api", "com.ictrek.v-scheduler"), ("registered", "com.ictrek.asr")] {
+        let mut upstream = tests::upstream("app-provider");
+        upstream.owner = owner.into();
+        upstream.source = source.into();
+        upstream.visibility = "private".into();
+        upstream.model_prefix = "app-provider".into();
+        g.registry.lock().unwrap().put(upstream, vec![tests::model("target"), tests::model("other")]);
+        let query = format!("{path}?upstream_id=app-provider&model=app-provider%2Ftarget");
+        admin.admin = false;
+        assert_eq!(api_keys::model_access(&g, &admin, request("GET", &query, json!({}))).await.unwrap_err().status, 403);
+        admin.admin = true;
+        user.lock().unwrap()["role_code"] = json!("user");
+        assert_eq!(api_keys::model_access(&g, &admin, request("GET", &query, json!({}))).await.unwrap_err().status, 403);
+        user.lock().unwrap()["role_code"] = json!("system_admin");
+        let created = value(api_keys::model_access(&g, &admin, request("POST", path, json!({
+            "upstream_id": "app-provider", "model": "app-provider/target", "name": "App client"
+        }))).await.unwrap()).await;
+        let identity = api_keys::authenticate(&g, created["api_key"].as_str().unwrap()).await.unwrap();
+        assert_eq!(identity.owner, admin.owner);
+        assert_eq!(identity.key_models, Some(vec!["app-provider/target".into()]));
+        assert_eq!(g.registry.lock().unwrap().list_models(&identity).len(), 1);
+        let listed = value(api_keys::model_access(&g, &admin, request("GET", &query, json!({}))).await.unwrap()).await;
+        assert!(listed["keys"].as_array().unwrap().contains(&created["key"]));
+        let revoke = format!("{query}&key_id={}", created["key"]["id"].as_str().unwrap());
+        api_keys::model_access(&g, &admin, request("DELETE", &revoke, json!({}))).await.unwrap();
+        assert!(api_keys::authenticate(&g, created["api_key"].as_str().unwrap()).await.is_err());
+    }
+    task.abort();
+}
+
+#[tokio::test]
 async fn expired_keys_and_insecure_stores_do_not_authorize_private_access() {
     let (g,alice,_,task)=fixture().await;let result=create(&g,&alice).await;let key=result["api_key"].as_str().unwrap();
     let mut snapshot=serde_json::to_value(&*g.api_keys.lock().unwrap()).unwrap();
