@@ -1,8 +1,44 @@
 # Auto 自动选模型
 
-Auto 在现有网关内选择真实模型，再走原有实例并发、队列、输入预算和资源许可。不下载模型，不改变管理员已批准的 direct/cloud/permit 策略。显式模型调用不变。支持 `/v1/chat/completions` 和 `/v1/messages`（JSON、函数工具和 SSE）。OpenAI Chat Completions 与 Anthropic Messages 客户端都可使用 OpenAI 或 Anthropic 聊天上游，网关负责转换请求、JSON 响应和 SSE。跨协议请求使用可转换的字段。
+Auto 在现有网关内选择真实模型，再走原有实例并发、队列、输入预算和资源许可。不下载模型，不改变管理员已批准的 direct/cloud/permit 策略。显式模型调用不变。对话专项策略支持 `/v1/chat/completions` 和 `/v1/messages`（JSON、函数工具和 SSE）。其他模型推理能力有各自的候选配置。OpenAI Chat Completions 与 Anthropic Messages 客户端都可使用 OpenAI 或 Anthropic 聊天上游，网关负责转换请求、JSON 响应和 SSE。跨协议请求使用可转换的字段。
 
 Auto 选用 Ollama 时，Chat Completions 和 Messages 默认关闭隐式思考，让输出预算用于正文。Chat Completions 客户端可显式传入 `reasoning_effort` 使用模型支持的思考模式。
+
+## 按推理能力配置 / Configure by inference capability
+
+打开「Auto 自动选型 → 推理能力」，选择能力、勾选候选模型并保存。每种能力独立保存。候选留空时自动发现兼容的模型。指定候选后只在该名单中选择。请求使用原接口和原格式，将 `model` 填成 `auto`。例如 OCR 使用 `POST /v1/ocr`，请求为 `multipart/form-data`，包含 `model=auto` 和单个 `image`。图片、语音与流式请求仍按各自接口传输。查询式流式转写请求在查询参数传 `model=auto`。
+
+Open **Auto routing → Inference capability**, choose the capability, select models and save. Each capability stores its own list. An empty list discovers all compatible models, while a populated list restricts selection to those entries. Send `model=auto` in the existing request format. For OCR, send a multipart `POST /v1/ocr` with `model=auto` and one `image`. Streaming transcription endpoints accept `model=auto` in their query string.
+
+| 能力 / Capability | API suffix | 配置键 / Configuration key |
+| --- | --- | --- |
+| 对话 / Chat | `POST /v1/chat/completions`, `POST /v1/messages` | Existing `candidates` |
+| 文本补全 / Text completion | `POST /v1/completions` | `completions` |
+| Responses and context compaction | `POST /v1/responses`, `POST /v1/responses/compact` | `responses`, `responses/compact` |
+| 向量和重排序 / Embeddings and reranking | `POST /v1/embeddings`, `POST /v1/rerank` | `embeddings`, `rerank` |
+| 统一 OCR / Unified OCR | `POST /v1/ocr` | `ocr` |
+| 图片和视频生成 / Image and video generation | `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations`, `POST /v1/videos/generations` | `images/generations`, `images/edits`, `images/variations`, `videos/generations` |
+| 语音和音乐 / Audio and music | `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`, `POST /v1/audio/translations`, `POST /v1/audio/music/generations` | `audio/speech`, `audio/transcriptions`, `audio/translations`, `audio/music/generations` |
+| 流式转写 / Streaming transcription | `POST /v1/audio/streaming/transcriptions`, `GET /v1/audio/streaming/ws` | `audio/streaming/transcriptions`, `audio/streaming/ws` |
+| 说话人识别 / Speaker identification | `POST /v1/audio/speakers/identify` | `audio/speakers/identify` |
+| 审核、视频结构化和决策 / Moderation, video structure and decisions | `POST /v1/moderations`, `POST /v1/ml/video/structure`, `POST /v1/systemone`, `POST /v1/decisions` | `moderations`, `ml/video/structure`, `systemone`, `decisions` |
+| ML Server 图片预测 / ML Server image prediction | `POST /v1/ml/predictions` | `ml/predictions/image_embedding`, `ml/predictions/face_recognition`, `ml/predictions/person_reid`, `ml/predictions/ocr` |
+
+`POST /v1/ml/predictions` 使用 `model=auto` 时必须传 `X-VScheduler-Auto-Capability`，准确填写 `image_embedding`、`face_recognition`、`person_reid` 或 `ocr`。缺省、空值和其他值返回 422。统一 OCR 接口按 API 即可确定能力。状态轮询、说话人校验等绑定已有资源的接口继续使用该资源所属的模型。
+
+For `POST /v1/ml/predictions`, Auto requires `X-VScheduler-Auto-Capability` with one exact value from `image_embedding`, `face_recognition`, `person_reid` and `ocr`. Missing, empty or unknown values return 422. Unified OCR determines the capability from the path. Polling and speaker verification continue to use the model associated with the existing resource.
+
+管理 API 仍使用原有基址（VOS 同源 `/api/com.ictrek.v-scheduler`、容器网 `http://v-scheduler:8080` 或宿主机配置端口）及管理员权限。用 `GET /api/v1/auto-routing/candidates` 读取 `capability_routes[]`（`id`、完整相对路径 `path`、`method` 和可空的 `prediction`）及每个模型的 `auto_endpoints[]` 和 `auto_capabilities[]`。读取 `GET /api/v1/auto-routing`，将 `capability_candidates`（键为上表配置键，值为最多 256 个 `{model,upstream_id}`，均为必填非空字符串）连同最新 `revision` 和其余配置提交到 `PUT /api/v1/auto-routing`。省略该对象保留已有配置，提交 `{}` 清除全部能力名单。空数组与未配置等效。未知能力、重复条目和不兼容模型返回 422，版本冲突返回 409。
+
+Management uses the existing VOS same-origin prefix `/api/com.ictrek.v-scheduler`, container address `http://v-scheduler:8080`, or configured host port and requires administrative access. Read `GET /api/v1/auto-routing/candidates` for `capability_routes[]` with `id`, `path`, `method` and nullable `prediction`, plus each model's `auto_endpoints[]` and `auto_capabilities[]`. Read the latest configuration and revision with `GET /api/v1/auto-routing`. Submit the full configuration to `PUT /api/v1/auto-routing` with `capability_candidates`, mapping each key in the table to up to 256 objects with nonempty `model` and `upstream_id` strings. Omitting the field preserves saved lists. Send `{}` to clear all lists. An empty list behaves like an unset key. Unknown capabilities, duplicate entries and incompatible targets return 422. A stale revision returns 409.
+
+```json
+{"capability_candidates":{"ocr":[{"model":"paddle/pp-ocr-v5","upstream_id":"paddle"}]}}
+```
+
+非对话选型按接口能力、可见性、路由可用性、云端许可和资源策略过滤，再优先选取加权并发负载较低的候选。无可用候选返回 `503 TEMPORARILY_UNAVAILABLE`。成功响应通过 `X-VScheduler-Auto-Model` 和 `X-VScheduler-Auto-Decision-ID` 标识路由结果。请求可用 `X-VScheduler-Auto-Local-Only: true` 收紧为本地，不能与 `X-VRouter-Upstream` 同用。对话策略、会话粘性和试选 API 仍用于对话。
+
+Other capabilities filter by endpoint compatibility, caller visibility, availability, cloud permission and resource policy. They prefer lower weighted in-flight load and return `503 TEMPORARILY_UNAVAILABLE` with no eligible candidate. `X-VScheduler-Auto-Model` and `X-VScheduler-Auto-Decision-ID` identify the route on successful responses. Set `X-VScheduler-Auto-Local-Only: true` to restrict routing to local models. Requests using Auto cannot set `X-VRouter-Upstream`. Chat routing policy, session affinity and the routing test API apply to chat.
 
 ## 界面配置
 

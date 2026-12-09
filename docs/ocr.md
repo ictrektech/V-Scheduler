@@ -21,6 +21,8 @@ curl -fsS http://v-scheduler:8080/v1/ocr \
   -F 'image=@scan.png'
 ```
 
+要自动选模型，以管理员身份打开「Auto 自动选型 → 推理能力 → 文字识别（OCR）」，勾选 OCR 模型并保存。留空时，从调用者可见且通过云端许可和准入检查的 OCR 模型中自动选择。调用时把上例替换为 `-F 'model=auto'`，其余字段保持一致。响应正文的 `model` 和响应头 `X-VScheduler-Auto-Model` 都给出实际模型 ID。无可用候选返回 503。管理 API 可设置 `capability_candidates.ocr`，见 [Auto API](auto-routing.md#按推理能力配置--configure-by-inference-capability)。
+
 每次上传一张 PNG、JPEG 或 WebP，最大 10 MiB。接口同步返回 `object: "ocr.result"`、`model`、按识别顺序换行拼接的 `text`、`coordinate_space` 和 `blocks`。每个块含 `text`、`polygon` 和 `confidence`。Immich 的坐标使用 `normalized`（0 到 1），PaddleOCR 使用原图 `pixels`。置信度范围为 0 到 1。缺少的多边形或置信度为 `null`，视觉语言模型只返回文字，`coordinate_space` 为 `null`。没有识别到文字时返回空字符串和空数组。上游返回无效、拒答或截断结果时返回 HTTP 502。旧版 `POST /v1/ml/predictions` 仍返回 Immich 原格式。
 
 ## Connect and call
@@ -36,5 +38,7 @@ Go to **Models & upstreams → Add single model** and add an OCR backend. Copy i
 **Check configuration** validates the PaddleOCR URL and model settings. Send an image to verify the backend after saving. For API registration, send the protocol, service URL and `models` to `POST /api/v1/upstreams`. For example, use `{"name":"Paddle","protocol":"paddleocr","base_url":"http://paddleocr:8080","models":[{"id":"pp-ocr-v5"}]}`. An OpenAI-compatible entry can declare `{"id":"vision-model","capabilities":["ocr","vision"],"endpoints":["chat_completions"]}`.
 
 Use a VOS user token or V-Scheduler Key with access to the selected model. Catalog visibility and scheduling still apply. Use the example above from an application container on `vos_default`. From other clients, use the VOS application gateway or the LAN address shown in the invocation examples.
+
+For automatic selection, sign in as an administrator and open **Auto routing → Inference capability → Text recognition (OCR)**. Select candidates and save. Leave the list empty to use any visible OCR backend that meets cloud access and admission rules. Change the example to `-F 'model=auto'` and keep the image field. Both the response `model` and the `X-VScheduler-Auto-Model` header identify the selected model. If no candidate is eligible, the gateway returns 503. Set `capability_candidates.ocr` for API-based configuration. [Auto API](auto-routing.md#按推理能力配置--configure-by-inference-capability)
 
 Upload one PNG, JPEG or WebP image up to 10 MiB. The synchronous response contains `object: "ocr.result"`, `model`, newline-separated `text` in recognition order, `coordinate_space` and `blocks`. Each block contains `text`, `polygon` and `confidence`. Immich uses `normalized` coordinates (0 to 1). PaddleOCR uses input-image `pixels`. Confidence ranges from 0 to 1. Missing polygons and scores are `null`. Vision-language models return text only and set `coordinate_space` to `null`. An image with no recognized text produces an empty string and empty array. Invalid upstream output, refusals and truncation return HTTP 502. The existing `POST /v1/ml/predictions` continues to return the native Immich format.

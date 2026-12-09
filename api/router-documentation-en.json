@@ -74,7 +74,7 @@
         },
         {
           "auth": "inference",
-          "desc": "OpenAI-compatible. Routes to embedding upstreams, such as Model Hub bge-m3 or discovered ML Server Qwen3/CLIP text embeddings. ML Server does not report tokenizer usage, so usage is omitted without failing the request.",
+          "desc": "OpenAI-compatible. Routes to embedding upstreams, such as Model Hub bge-m3 or discovered ML Server Qwen3/CLIP text embeddings. ML Server does not report tokenizer usage, so usage is omitted without failing the request. For automatic selection send model=auto in the existing request format. The gateway uses the independent embeddings allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/embeddings \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"model-hub/bge-m3\",\"input\":\"Hello\"}'",
           "method": "POST",
           "path": "/v1/embeddings",
@@ -90,15 +90,15 @@
         },
         {
           "auth": "inference",
-          "desc": "Upload one PNG, JPEG or WebP (10 MiB max) with a qualified model. Returns text and blocks with optional geometry and recognition confidence. Supports Immich ML Server, PaddleOCR Serving and OCR-capable OpenAI vision models.",
-          "example": "curl http://<vos-host>:22888/v1/ocr -H 'Authorization: Bearer <key>' -F 'model=ml-server/PP-OCRv5_server' -F image=@image.png",
+          "desc": "Upload one PNG, JPEG or WebP (10 MiB max) with a qualified model. Returns text and blocks with optional geometry and recognition confidence. Supports Immich ML Server, PaddleOCR Serving and OCR-capable OpenAI vision models. For automatic selection send model=auto in the existing request format. The gateway uses the independent ocr allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
+          "example": "curl http://<vos-host>:22888/v1/ocr -H 'Authorization: Bearer <key>' -F 'model=auto' -F image=@image.png",
           "method": "POST",
           "path": "/v1/ocr",
           "summary": "OCR (V-Scheduler extension)"
         },
         {
           "auth": "inference",
-          "desc": "multipart/form-data requires model and image. Adapts ml-server models for CLIP image embeddings, face recognition, person ReID or OCR. Optional: min_score, max_resolution, score_mode. Responses retain the Immich ML Server format; embedding remains a JSON-array string.",
+          "desc": "multipart/form-data requires model and image. Adapts ml-server models for CLIP image embeddings, face recognition, person ReID or OCR. Optional: min_score, max_resolution, score_mode. Responses retain the Immich ML Server format; embedding remains a JSON-array string. For automatic selection send model=auto in the existing request format. The gateway uses the independent allowlist for the requested capability and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For model=auto, X-VScheduler-Auto-Capability is required: image_embedding, face_recognition, person_reid or ocr. The candidate key is ml/predictions/<capability>. Missing or invalid values return 422.",
           "example": "curl http://<vos-host>:22888/v1/ml/predictions -F model=ml-server/PP-OCRv5_server -F image=@image.jpg -F min_score=0.5",
           "method": "POST",
           "path": "/v1/ml/predictions",
@@ -106,7 +106,7 @@
         },
         {
           "auth": "inference",
-          "desc": "V-Router extension. JSON requires model=ml-server/video-structure, asset_id and video_path; detection and per-scene tasks are optional. video_path must already exist on shared storage accessible to ML Server.",
+          "desc": "V-Router extension. JSON requires model=ml-server/video-structure, asset_id and video_path; detection and per-scene tasks are optional. video_path must already exist on shared storage accessible to ML Server. For automatic selection send model=auto in the existing request format. The gateway uses the independent ml/video/structure allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/ml/video/structure -H 'Content-Type: application/json' -d '{\"model\":\"ml-server/video-structure\",\"asset_id\":\"asset-001\",\"video_path\":\"video/example.mp4\"}'",
           "method": "POST",
           "path": "/v1/ml/video/structure",
@@ -122,7 +122,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent completions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/completions -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"prompt\":\"Hello\"}'",
           "method": "POST",
           "path": "/v1/completions",
@@ -130,7 +130,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Native upstreams are forwarded directly. For Model Hub/chat_completions-only upstreams, Rust converts text, image input, function tools, structured output and SSE. store must be false or omitted. previous_response_id, background, hosted tools and server-side state are unsupported; unsupported fields return 400. Pinned upstreams still use their configured conversion and native model names. Chat conversion accepts omitted include, null, an empty array, or an array containing only reasoning.encrypted_content. Converted responses have no encrypted reasoning items. Other selectors and invalid shapes return 400 INVALID_REQUEST. Use a native Responses upstream for encrypted reasoning context.",
+          "desc": "Native upstreams are forwarded directly. For Model Hub/chat_completions-only upstreams, Rust converts text, image input, function tools, structured output and SSE. store must be false or omitted. previous_response_id, background, hosted tools and server-side state are unsupported; unsupported fields return 400. Pinned upstreams still use their configured conversion and native model names. Chat conversion accepts omitted include, null, an empty array, or an array containing only reasoning.encrypted_content. Converted responses have no encrypted reasoning items. Other selectors and invalid shapes return 400 INVALID_REQUEST. Use a native Responses upstream for encrypted reasoning context. For automatic selection send model=auto in the existing request format. The gateway uses the independent responses allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/responses -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"input\":\"Hello\"}'",
           "method": "POST",
           "path": "/v1/responses",
@@ -138,7 +138,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent responses/compact allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/responses/compact -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"input\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'",
           "method": "POST",
           "path": "/v1/responses/compact",
@@ -146,7 +146,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent images/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/images/generations -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"prompt\":\"A mountain\"}'",
           "method": "POST",
           "path": "/v1/images/generations",
@@ -154,7 +154,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent images/edits allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/images/edits -F model='<model>' -F image=@image.png -F prompt='A mountain'",
           "method": "POST",
           "path": "/v1/images/edits",
@@ -162,7 +162,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent images/variations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/images/variations -F model='<model>' -F image=@image.png",
           "method": "POST",
           "path": "/v1/images/variations",
@@ -170,7 +170,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. A 2xx response containing id records the task creator. Later queries/cancellation through /v1/videos/{id} enforce ownership and reject cross-account access.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. A 2xx response containing id records the task creator. Later queries/cancellation through /v1/videos/{id} enforce ownership and reject cross-account access. For automatic selection send model=auto in the existing request format. The gateway uses the independent videos/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/videos/generations -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"prompt\":\"A kitten running on the moon\"}'",
           "method": "POST",
           "path": "/v1/videos/generations",
@@ -178,7 +178,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.",
+          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/transcriptions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/audio/transcriptions -F model='<model>' -F file=@audio.wav -F response_format=verbose_json -F 'timestamp_granularities[]=word' -F hotwords='V-Voice,sherpa-onnx' -F hotwords_file=@hotwords.txt -F hotwords_score=1.5",
           "method": "POST",
           "path": "/v1/audio/transcriptions",
@@ -186,7 +186,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.",
+          "desc": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/translations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/audio/translations -F model='<model>' -F file=@audio.wav -F response_format=verbose_json -F 'timestamp_granularities[]=word' -F hotwords='V-Voice,sherpa-onnx' -F hotwords_file=@hotwords.txt -F hotwords_score=1.5",
           "method": "POST",
           "path": "/v1/audio/translations",
@@ -194,7 +194,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/speech allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/audio/speech -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"input\":\"Hello\",\"voice\":\"alloy\"}' --output speech.mp3",
           "method": "POST",
           "path": "/v1/audio/speech",
@@ -202,7 +202,7 @@
         },
         {
           "auth": "inference",
-          "desc": "OpenAI-style extension (OpenAI has no official music generation endpoint). Routes v-music/<model key> and restores the native key. Other JSON fields and WAV/FLAC binary responses are forwarded unchanged.",
+          "desc": "OpenAI-style extension (OpenAI has no official music generation endpoint). Routes v-music/<model key> and restores the native key. Other JSON fields and WAV/FLAC binary responses are forwarded unchanged. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/music/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/audio/music/generations -H 'Content-Type: application/json' -d '{\"model\":\"v-music/stable-audio-3-small-music\",\"prompt\":\"warm cinematic ambient music\",\"duration\":10,\"instrumental\":true,\"response_format\":\"wav\"}' --output music.wav",
           "method": "POST",
           "path": "/v1/audio/music/generations",
@@ -210,7 +210,7 @@
         },
         {
           "auth": "inference",
-          "desc": "1:N speaker attribution. Multipart: model (required, v-voice/-qualified speaker model ID), file (required), threshold (optional, 0..1, default 0.6). Returns identified, speaker ({id,name,score}, null if no match), score, threshold and ranked (Top-5). Speakers are registered in V-Voice and shared at host level; V-Router does not proxy registration.",
+          "desc": "1:N speaker attribution. Multipart: model (required, v-voice/-qualified speaker model ID), file (required), threshold (optional, 0..1, default 0.6). Returns identified, speaker ({id,name,score}, null if no match), score, threshold and ranked (Top-5). Speakers are registered in V-Voice and shared at host level; V-Router does not proxy registration. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/speakers/identify allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/audio/speakers/identify -F model='<model>' -F file=@sample.wav -F threshold=0.6",
           "method": "POST",
           "path": "/v1/audio/speakers/identify",
@@ -226,7 +226,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent moderations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/moderations -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"input\":\"Hello\"}'",
           "method": "POST",
           "path": "/v1/moderations",
@@ -234,7 +234,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+          "desc": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. For automatic selection send model=auto in the existing request format. The gateway uses the independent rerank allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://<vos-host>:22888/v1/rerank -H 'Content-Type: application/json' -d '{\"model\":\"<model>\",\"query\":\"Question\",\"documents\":[\"Document\"]}'",
           "method": "POST",
           "path": "/v1/rerank",
@@ -242,7 +242,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Requires a model declaring streaming capability. model is a query parameter: v-voice/<model key>. The body is a chunked audio byte stream (format=pcm|wav|auto; PCM defaults to 16 kHz s16le). Forwarded end to end without full buffering or an overall timeout. Query parameters hotwords, hotwords_set (repeatable), hotwords_score, response_format, speaker_model (qualified ID restored to native), speaker_threshold are forwarded. Ending the body returns the final transcription; verbose_json matches batch transcription plus streaming:true. The connection occupies one model concurrency slot.",
+          "desc": "Requires a model declaring streaming capability. model is a query parameter: v-voice/<model key>. The body is a chunked audio byte stream (format=pcm|wav|auto; PCM defaults to 16 kHz s16le). Forwarded end to end without full buffering or an overall timeout. Query parameters hotwords, hotwords_set (repeatable), hotwords_score, response_format, speaker_model (qualified ID restored to native), speaker_threshold are forwarded. Ending the body returns the final transcription; verbose_json matches batch transcription plus streaming:true. The connection occupies one model concurrency slot. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/streaming/transcriptions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl -N -X POST 'http://<vos-host>:22888/v1/audio/streaming/transcriptions?model=v-voice/zipformer-zh-streaming&format=pcm' --header 'Transfer-Encoding: chunked' --data-binary @audio.pcm",
           "method": "POST",
           "path": "/v1/audio/streaming/transcriptions",
@@ -250,7 +250,7 @@
         },
         {
           "auth": "inference",
-          "desc": "WebSocket upgrade with model query parameter; format is pcm|wav only. Send s16le mono PCM binary chunks; receive {type:partial,text,is_endpoint}. Sending {type:finish} as a text frame or disconnecting returns {type:final,text,tokens,timestamps}. final includes speaker attribution if speaker_model was supplied. Close codes: 4404 (unknown model), 4409 (not ready), 4422 (parameter mismatch), 4500 (inference failure). Frames and close codes are forwarded unchanged. The connection occupies one model concurrency slot.",
+          "desc": "WebSocket upgrade with model query parameter; format is pcm|wav only. Send s16le mono PCM binary chunks; receive {type:partial,text,is_endpoint}. Sending {type:finish} as a text frame or disconnecting returns {type:final,text,tokens,timestamps}. final includes speaker attribution if speaker_model was supplied. Close codes: 4404 (unknown model), 4409 (not ready), 4422 (parameter mismatch), 4500 (inference failure). Frames and close codes are forwarded unchanged. The connection occupies one model concurrency slot. For automatic selection send model=auto in the existing request format. The gateway uses the independent audio/streaming/ws allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "method": "GET",
           "path": "/v1/audio/streaming/ws",
           "summary": "Streaming ASR (realtime WebSocket)"
@@ -475,7 +475,7 @@
           "method": "PUT",
           "path": "/api/v1/auto-routing",
           "summary": "Set Auto routing",
-          "desc": "Administrators replace the full Auto configuration using the latest GET revision; conflicts return 409. candidates=[] selects the automatic pool; explicit candidates bind qualified model and upstream_id. policy accepts balanced/fast/quality/economy; defaults are balanced and rules. OpenAI Decisions and Jev use classifier=systemone with jev_model, jev_upstream_id and classifier_timeout_ms. Cloud classification needs allow_cloud_classifier=true; answer-model allow_cloud is independent. enabled is retained for legacy clients, always true, and does not control discovery. Model domains: see the Model domains group for shared categories, registration defaults, single/batch editing, Auto per-step matching and permissions.",
+          "desc": "Administrators replace the full Auto configuration using the latest GET revision; conflicts return 409. candidates=[] selects the automatic pool; explicit candidates bind qualified model and upstream_id. policy accepts balanced/fast/quality/economy; defaults are balanced and rules. OpenAI Decisions and Jev use classifier=systemone with jev_model, jev_upstream_id and classifier_timeout_ms. Cloud classification needs allow_cloud_classifier=true; answer-model allow_cloud is independent. enabled is retained for legacy clients, always true, and does not control discovery. Model domains: see the Model domains group for shared categories, registration defaults, single/batch editing, Auto per-step matching and permissions. Independent candidate allowlists by capability. An omitted field preserves stored lists on PUT. An empty object clears all lists. Empty lists discover eligible models.",
           "example": "curl -fsS http://v-scheduler:8080/api/v1/auto-routing -H \"Authorization: Bearer $VOS_TOKEN\" -X PUT -H \"Content-Type: application/json\" --data-binary @auto-config.json"
         },
         {
@@ -483,7 +483,7 @@
           "method": "POST",
           "path": "/api/v1/auto-routing/test",
           "summary": "Test Auto routing",
-          "desc": "Uses the same selector as inference. Does not run the answering model. Configured Jev classification may incur fees; unavailable candidates remain excluded. Model domains: see the Model domains group for shared categories, registration defaults, single/batch editing, Auto per-step matching and permissions.",
+          "desc": "Uses the same selector as inference. Does not run the answering model. Configured Jev classification may incur fees; unavailable candidates remain excluded. Model domains: see the Model domains group for shared categories, registration defaults, single/batch editing, Auto per-step matching and permissions. This endpoint tests chat routing.",
           "example": "curl -fsS http://v-scheduler:8080/api/v1/auto-routing/test -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"model\":\"auto\",\"messages\":[{\"role\":\"user\",\"content\":\"Summarize this text\"}],\"max_tokens\":256}'"
         },
         {
@@ -491,7 +491,7 @@
           "method": "GET",
           "path": "/api/v1/auto-routing/candidates",
           "summary": "Auto candidate catalog",
-          "desc": "Administrator lists physical model instances and decision classifiers.",
+          "desc": "Administrator lists physical model instances and decision classifiers. An administrator can read capability_routes (id, path, method, nullable prediction) and models[].auto_endpoints and auto_capabilities to configure capability_candidates.",
           "example": "curl -fsS http://v-scheduler:8080/api/v1/auto-routing/candidates -H \"Authorization: Bearer $VOS_TOKEN\""
         },
         {
@@ -1626,7 +1626,7 @@
       "endpoints": [
         {
           "auth": "inference",
-          "desc": "Forwards OpenAI input and questions. Returns the native answers array.",
+          "desc": "Forwards OpenAI input and questions. Returns the native answers array. For automatic selection send model=auto in the existing request format. The gateway uses the independent decisions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "group": "typesafe",
           "method": "POST",
           "path": "/v1/decisions",
@@ -1634,7 +1634,7 @@
         },
         {
           "auth": "inference",
-          "desc": "Proxies the native TypeSafe System One request, preserving state, questions and assets while rewriting the selected model ID. Provider credentials remain server-side. Returns native answers, probabilities, confidence and usage without a chat conversion. Requires typesafe protocol; SSE is not supported.",
+          "desc": "Proxies the native TypeSafe System One request, preserving state, questions and assets while rewriting the selected model ID. Provider credentials remain server-side. Returns native answers, probabilities, confidence and usage without a chat conversion. Requires typesafe protocol; SSE is not supported. For automatic selection send model=auto in the existing request format. The gateway uses the independent systemone allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
           "example": "curl http://v-scheduler:8080/v1/systemone -H \"Content-Type: application/json\" -d '{\"model\":\"ai.typesafe.api/jev-latest\",\"state\":\"I was charged twice\",\"questions\":{\"billing\":{\"type\":\"noul\",\"instructions\":\"Is this about billing?\"}}}'",
           "group": "typesafe",
           "method": "POST",

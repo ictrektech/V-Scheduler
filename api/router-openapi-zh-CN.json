@@ -78,6 +78,20 @@
           "type": "string",
           "maxLength": 96
         }
+      },
+      "AutoLocalOnly": {
+        "name": "X-VScheduler-Auto-Local-Only",
+        "in": "header",
+        "required": false,
+        "description": "仅在 model=auto 时适用。省略或 false 沿用已配置的云端权限，true 仅在本地选型。",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ],
+          "default": "false"
+        }
       }
     },
     "schemas": {
@@ -1207,6 +1221,63 @@
               "general"
             ],
             "description": "Auto 允许领域。初始 [general] 不限制领域；选专业后按模型标注限制候选，保留 general 允许通用回退。省略保留已存选择，[] 重置 general。ID 来自 GET /api/v1/model-domains。每个新步骤按领域和复杂度重新选型，未结束的工具轮保持会话模型。"
+          },
+          "capability_candidates": {
+            "type": "object",
+            "default": {},
+            "description": "按推理能力保存独立候选名单。PUT 省略字段保留已有配置，空对象清除所有名单。空列表自动发现合格模型。",
+            "propertyNames": {
+              "enum": [
+                "ml/predictions/image_embedding",
+                "ml/predictions/face_recognition",
+                "ml/predictions/person_reid",
+                "ml/predictions/ocr",
+                "completions",
+                "responses",
+                "responses/compact",
+                "embeddings",
+                "rerank",
+                "ocr",
+                "images/generations",
+                "images/edits",
+                "images/variations",
+                "videos/generations",
+                "audio/speech",
+                "audio/transcriptions",
+                "audio/translations",
+                "audio/music/generations",
+                "audio/streaming/transcriptions",
+                "audio/streaming/ws",
+                "audio/speakers/identify",
+                "moderations",
+                "ml/video/structure",
+                "systemone",
+                "decisions"
+              ]
+            },
+            "additionalProperties": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "upstream_id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "model",
+                  "upstream_id"
+                ],
+                "additionalProperties": false
+              }
+            }
           }
         },
         "required": [
@@ -4387,6 +4458,21 @@
           "observed_seconds"
         ],
         "additionalProperties": false
+      }
+    },
+    "headers": {
+      "AutoModel": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "model=auto 选中的实际目录模型 ID。"
+      },
+      "AutoDecisionID": {
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "model=auto 的网关选型 ID。"
       }
     }
   },
@@ -8418,7 +8504,7 @@
     },
     "/v1/audio/music/generations": {
       "post": {
-        "description": "OpenAI 风格扩展（OpenAI 官方当前无音乐生成端点）。V-Router 按 v-music/<模型 key> 自动路由并将 model 还原为原生 key，其余 JSON 字段和 WAV/FLAC 二进制响应原样透传。",
+        "description": "OpenAI 风格扩展（OpenAI 官方当前无音乐生成端点）。V-Router 按 v-music/<模型 key> 自动路由并将 model 还原为原生 key，其余 JSON 字段和 WAV/FLAC 二进制响应原样透传。\n\n传入 model=auto 时，网关按 audio/music/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -8428,6 +8514,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -8643,7 +8732,7 @@
     },
     "/v1/audio/speakers/identify": {
       "post": {
-        "description": "1:N 说话人归属。multipart 字段：model 必填（v-voice/ 前缀声纹模型 ID）、file 必填、threshold 可选（0..1，默认 0.6）。响应包含 identified（是否超过阈值命中）、speaker（{id,name,score}，未命中为 null）、score、threshold 与 ranked（Top-5）。声纹经 V-Voice 管理面注册（宿主机级共享），V-Router 不代理注册接口。",
+        "description": "1:N 说话人归属。multipart 字段：model 必填（v-voice/ 前缀声纹模型 ID）、file 必填、threshold 可选（0..1，默认 0.6）。响应包含 identified（是否超过阈值命中）、speaker（{id,name,score}，未命中为 null）、score、threshold 与 ranked（Top-5）。声纹经 V-Voice 管理面注册（宿主机级共享），V-Router 不代理注册接口。\n\n传入 model=auto 时，网关按 audio/speakers/identify 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -8653,6 +8742,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -8837,7 +8929,7 @@
     },
     "/v1/audio/speech": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 audio/speech 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -8859,6 +8951,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -8886,6 +8981,14 @@
                   "type": "string",
                   "format": "binary"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -8934,7 +9037,7 @@
     },
     "/v1/audio/streaming/transcriptions": {
       "post": {
-        "description": "仅声明 streaming capability 的模型（model 为查询参数，v-voice/<模型 key>）。请求体是 chunked 音频字节流（format=pcm|wav|auto，pcm 默认 16kHz s16le），V-Router 边到边透传、不整体缓冲，也不设置整体超时；hotwords、hotwords_set（可重复）、hotwords_score、response_format、speaker_model（v-voice/ 前缀 ID，转发时还原原生）、speaker_threshold 均经查询参数透传。body 结束后返回最终转写，verbose_json 字段与整句接口一致并附加 streaming:true；流式连接存续期间占用该模型一个并发槽。",
+        "description": "仅声明 streaming capability 的模型（model 为查询参数，v-voice/<模型 key>）。请求体是 chunked 音频字节流（format=pcm|wav|auto，pcm 默认 16kHz s16le），V-Router 边到边透传、不整体缓冲，也不设置整体超时；hotwords、hotwords_set（可重复）、hotwords_score、response_format、speaker_model（v-voice/ 前缀 ID，转发时还原原生）、speaker_threshold 均经查询参数透传。body 结束后返回最终转写，verbose_json 字段与整句接口一致并附加 streaming:true；流式连接存续期间占用该模型一个并发槽。\n\n传入 model=auto 时，网关按 audio/streaming/transcriptions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -8944,6 +9047,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9031,7 +9137,7 @@
     },
     "/v1/audio/streaming/ws": {
       "get": {
-        "description": "WebSocket 升级连接（model 为查询参数，format 仅 pcm|wav）。客户端发送 s16le 单声道 PCM 二进制分片，服务端回 {type:partial,text,is_endpoint}，客户端发文本帧 {type:finish} 或断开后回 {type:final,text,tokens,timestamps}；连接参数带 speaker_model 时 final 附带 speaker 归属块。错误按 4404（模型不存在）、4409（未就绪）、4422（参数不匹配）、4500（推理失败）关闭，V-Router 原样透传帧与关闭码。连接存续期间占用该模型一个并发槽。",
+        "description": "WebSocket 升级连接（model 为查询参数，format 仅 pcm|wav）。客户端发送 s16le 单声道 PCM 二进制分片，服务端回 {type:partial,text,is_endpoint}，客户端发文本帧 {type:finish} 或断开后回 {type:final,text,tokens,timestamps}；连接参数带 speaker_model 时 final 附带 speaker 归属块。错误按 4404（模型不存在）、4409（未就绪）、4422（参数不匹配）、4500（推理失败）关闭，V-Router 原样透传帧与关闭码。连接存续期间占用该模型一个并发槽。\n\n传入 model=auto 时，网关按 audio/streaming/ws 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -9041,6 +9147,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "responses": {
@@ -9108,7 +9217,7 @@
     },
     "/v1/audio/transcriptions": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。\n\n传入 model=auto 时，网关按 audio/transcriptions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -9130,6 +9239,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9198,6 +9310,14 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -9338,7 +9458,7 @@
     },
     "/v1/audio/translations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。\n\n传入 model=auto 时，网关按 audio/translations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -9360,6 +9480,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9428,6 +9551,14 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -11099,7 +11230,7 @@
     },
     "/v1/completions": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\ndata: JSON completion chunks; terminal data: [DONE]. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\ndata: JSON completion chunks; terminal data: [DONE]. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 completions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -11109,6 +11240,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -11135,6 +11269,14 @@
                   "type": "string"
                 },
                 "description": "data: JSON completion chunks; terminal data: [DONE]."
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -12311,7 +12453,7 @@
     },
     "/v1/embeddings": {
       "post": {
-        "description": "OpenAI 兼容。路由到 embedding 角色的上游（如 Model Hub 的 bge-m3，或自动发现 ML Server 的 Qwen3/CLIP 文本向量）。ML Server 不报告 tokenizer 用量，因此响应省略 usage，调用仍正常完成。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。",
+        "description": "OpenAI 兼容。路由到 embedding 角色的上游（如 Model Hub 的 bge-m3，或自动发现 ML Server 的 Qwen3/CLIP 文本向量）。ML Server 不报告 tokenizer 用量，因此响应省略 usage，调用仍正常完成。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 embeddings 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -12339,6 +12481,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -12359,6 +12504,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/EmbeddingResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -13801,7 +13954,7 @@
     },
     "/v1/images/edits": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 images/edits 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -13823,6 +13976,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -13929,7 +14085,7 @@
     },
     "/v1/images/generations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n调用内置 Image Studio 时，compute_deployment_id 可填 32 位小写十六进制字符串，指定已登记的远端部署。省略、空字符串或 JSON null 使用原有部署路径。指定远端部署需要 VOS 用户 Bearer token。通过 Image Studio 任务接口跟踪结果，通过调度任务的 node_id 核对实际执行节点。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n调用内置 Image Studio 时，compute_deployment_id 可填 32 位小写十六进制字符串，指定已登记的远端部署。省略、空字符串或 JSON null 使用原有部署路径。指定远端部署需要 VOS 用户 Bearer token。通过 Image Studio 任务接口跟踪结果，通过调度任务的 node_id 核对实际执行节点。\n\n传入 model=auto 时，网关按 images/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -13951,6 +14107,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -13997,6 +14156,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/ImageGenerationResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -14059,6 +14226,14 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
+              }
             }
           },
           "400": {
@@ -14089,7 +14264,7 @@
     },
     "/v1/images/variations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 images/variations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -14099,6 +14274,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -15087,7 +15265,7 @@
     "/v1/ocr": {
       "post": {
         "summary": "文字识别（V-Scheduler 扩展）",
-        "description": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。",
+        "description": "上传一张 PNG、JPEG 或 WebP（最多 10 MiB），填写完整模型 ID。返回文本、文本块以及后端提供的多边形和置信度。支持 Immich ML Server、PaddleOCR Serving、声明 OCR 的 OpenAI 兼容视觉模型。\n\n传入 model=auto 时，网关按 ocr 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "security": [
           {
             "bearerAuth": []
@@ -15106,6 +15284,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -15210,6 +15391,14 @@
                     }
                   }
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -15339,7 +15528,7 @@
     },
     "/v1/ml/predictions": {
       "post": {
-        "description": "multipart/form-data：model 与 image 必填。按 ml-server 模型自动适配 CLIP 图片向量、人脸识别、行人 ReID 或 OCR；可选 min_score、max_resolution、score_mode。上游返回保持 Immich ML Server 格式，embedding 字段仍是 JSON 数组字符串。",
+        "description": "multipart/form-data：model 与 image 必填。按 ml-server 模型自动适配 CLIP 图片向量、人脸识别、行人 ReID 或 OCR；可选 min_score、max_resolution、score_mode。上游返回保持 Immich ML Server 格式，embedding 字段仍是 JSON 数组字符串。\n\n传入 model=auto 时，网关按 对应能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 传 model=auto 时必须设置 X-VScheduler-Auto-Capability，取 image_embedding、face_recognition、person_reid 或 ocr。配置键为 ml/predictions/<能力>。缺失或无效返回 422。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -15349,6 +15538,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-VScheduler-Auto-Capability",
+            "in": "header",
+            "required": false,
+            "description": "传 model=auto 时必须设置 X-VScheduler-Auto-Capability，取 image_embedding、face_recognition、person_reid 或 ocr。配置键为 ml/predictions/<能力>。缺失或无效返回 422。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "image_embedding",
+                "face_recognition",
+                "person_reid",
+                "ocr"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -15460,7 +15667,7 @@
     },
     "/v1/ml/video/structure": {
       "post": {
-        "description": "V-Router 扩展接口。JSON 中 model=ml-server/video-structure，asset_id、video_path 必填，可选 detection 与逐场景 tasks；video_path 必须已存在于 ML Server 可访问的共享存储。",
+        "description": "V-Router 扩展接口。JSON 中 model=ml-server/video-structure，asset_id、video_path 必填，可选 detection 与逐场景 tasks；video_path 必须已存在于 ML Server 可访问的共享存储。\n\n传入 model=auto 时，网关按 ml/video/structure 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -15470,6 +15677,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -16184,7 +16394,7 @@
     },
     "/v1/moderations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 moderations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -16194,6 +16404,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -16845,7 +17058,7 @@
     },
     "/v1/rerank": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 rerank 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -16873,6 +17086,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -16893,6 +17109,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/RerankResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -17124,7 +17348,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "原生上游直接转发；Model Hub/仅 chat_completions 上游由 Go 转换文本、图片输入、function tools、结构化输出和 SSE，须 store=false 或省略。转换不支持 previous_response_id、background、托管工具或服务端状态，不支持的字段返回 400。显式上游仍按配置转换，使用原生模型名。\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。",
+        "description": "原生上游直接转发；Model Hub/仅 chat_completions 上游由 Go 转换文本、图片输入、function tools、结构化输出和 SSE，须 store=false 或省略。转换不支持 previous_response_id、background、托管工具或服务端状态，不支持的字段返回 400。显式上游仍按配置转换，使用原生模型名。\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 responses 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -17152,6 +17376,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -17178,6 +17405,14 @@
                   "type": "string"
                 },
                 "description": "Named Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully."
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -17226,7 +17461,7 @@
     },
     "/v1/responses/compact": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。\n\n传入 model=auto 时，网关按 responses/compact 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -17236,6 +17471,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -20143,7 +20381,7 @@
     },
     "/v1/videos/generations": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 上游返回 2xx 且含 id 时记录任务创建者；后续经 /v1/videos/{id} 的查询、取消按资源归属拦截跨账户访问。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。",
+        "description": "按 model 路由并替换原生模型名；支持 application/json，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 上游返回 2xx 且含 id 时记录任务创建者；后续经 /v1/videos/{id} 的查询、取消按资源归属拦截跨账户访问。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 videos/generations 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -20165,6 +20403,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -21084,7 +21325,7 @@
     "/v1/decisions": {
       "post": {
         "summary": "OpenAI Decisions",
-        "description": "通过已注册的 OpenAI Decisions 上游透传原生决策请求及 answers 数组。使用带前缀的模型 ID。此接口不支持流式响应。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。",
+        "description": "通过已注册的 OpenAI Decisions 上游透传原生决策请求及 answers 数组。使用带前缀的模型 ID。此接口不支持流式响应。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 decisions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "requestBody": {
           "required": true,
           "content": {
@@ -21104,6 +21345,14 @@
                   "$ref": "#/components/schemas/DecisionResult"
                 }
               }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
+              }
             }
           },
           "default": {
@@ -21114,12 +21363,17 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
+          }
         ]
       }
     },
     "/v1/systemone": {
       "post": {
-        "description": "TypeSafe / Jev 原生结构化决策转发。请求保留 state、questions、assets 等原生字段，仅重写已选模型 ID；供应商密钥由网关保存。返回 answers、概率、置信度及 usage，不转换为聊天文本。支持 TypeSafe 及提供 systemone 接口的 Ollama 模型，不支持 SSE。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。",
+        "description": "TypeSafe / Jev 原生结构化决策转发。请求保留 state、questions、assets 等原生字段，仅重写已选模型 ID；供应商密钥由网关保存。返回 answers、概率、置信度及 usage，不转换为聊天文本。支持 TypeSafe 及提供 systemone 接口的 Ollama 模型，不支持 SSE。 上游 HTTP 响应包含 X-VScheduler-Upstream-Responded: true。网关传输错误返回 502 UPSTREAM_NETWORK_UNREACHABLE 或 UPSTREAM_UNAVAILABLE，超时返回 504 UPSTREAM_REQUEST_TIMEOUT；X-VRouter-Upstream 标识尝试连接的上游。\n\n传入 model=auto 时，网关按 systemone 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -21147,6 +21401,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -21167,6 +21424,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/SystemOneResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -21504,6 +21769,63 @@
                       "general"
                     ],
                     "description": "Auto 允许领域。初始 [general] 不限制领域；选专业后按模型标注限制候选，保留 general 允许通用回退。省略保留已存选择，[] 重置 general。ID 来自 GET /api/v1/model-domains。每个新步骤按领域和复杂度重新选型，未结束的工具轮保持会话模型。"
+                  },
+                  "capability_candidates": {
+                    "type": "object",
+                    "default": {},
+                    "description": "按推理能力保存独立候选名单。PUT 省略字段保留已有配置，空对象清除所有名单。空列表自动发现合格模型。",
+                    "propertyNames": {
+                      "enum": [
+                        "ml/predictions/image_embedding",
+                        "ml/predictions/face_recognition",
+                        "ml/predictions/person_reid",
+                        "ml/predictions/ocr",
+                        "completions",
+                        "responses",
+                        "responses/compact",
+                        "embeddings",
+                        "rerank",
+                        "ocr",
+                        "images/generations",
+                        "images/edits",
+                        "images/variations",
+                        "videos/generations",
+                        "audio/speech",
+                        "audio/transcriptions",
+                        "audio/translations",
+                        "audio/music/generations",
+                        "audio/streaming/transcriptions",
+                        "audio/streaming/ws",
+                        "audio/speakers/identify",
+                        "moderations",
+                        "ml/video/structure",
+                        "systemone",
+                        "decisions"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "array",
+                      "maxItems": 256,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "upstream_id": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "model",
+                          "upstream_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
                   }
                 }
               }
@@ -21622,7 +21944,7 @@
     "/api/v1/auto-routing/candidates": {
       "get": {
         "summary": "Auto 候选目录",
-        "description": "管理员读取全部真实模型及实例，用于勾选候选和 Jev 分类器。",
+        "description": "管理员读取全部真实模型及实例，用于勾选候选和 Jev 分类器。 管理员可读取 capability_routes（id、path、method、可空 prediction）和 models[].auto_endpoints、auto_capabilities，以配置 capability_candidates。",
         "tags": [
           "manage"
         ],
@@ -21642,7 +21964,59 @@
                     "models": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/GatewayModel"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/GatewayModel"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "auto_endpoints": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "auto_capabilities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ml/predictions/image_embedding",
+                                    "ml/predictions/face_recognition",
+                                    "ml/predictions/person_reid",
+                                    "ml/predictions/ocr",
+                                    "completions",
+                                    "responses",
+                                    "responses/compact",
+                                    "embeddings",
+                                    "rerank",
+                                    "ocr",
+                                    "images/generations",
+                                    "images/edits",
+                                    "images/variations",
+                                    "videos/generations",
+                                    "audio/speech",
+                                    "audio/transcriptions",
+                                    "audio/translations",
+                                    "audio/music/generations",
+                                    "audio/streaming/transcriptions",
+                                    "audio/streaming/ws",
+                                    "audio/speakers/identify",
+                                    "moderations",
+                                    "ml/video/structure",
+                                    "systemone",
+                                    "decisions"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "auto_endpoints",
+                              "auto_capabilities"
+                            ]
+                          }
+                        ]
                       }
                     },
                     "domain_catalog": {
@@ -21650,11 +22024,74 @@
                       "items": {
                         "$ref": "#/components/schemas/ModelDomain"
                       }
+                    },
+                    "capability_routes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "enum": [
+                              "ml/predictions/image_embedding",
+                              "ml/predictions/face_recognition",
+                              "ml/predictions/person_reid",
+                              "ml/predictions/ocr",
+                              "completions",
+                              "responses",
+                              "responses/compact",
+                              "embeddings",
+                              "rerank",
+                              "ocr",
+                              "images/generations",
+                              "images/edits",
+                              "images/variations",
+                              "videos/generations",
+                              "audio/speech",
+                              "audio/transcriptions",
+                              "audio/translations",
+                              "audio/music/generations",
+                              "audio/streaming/transcriptions",
+                              "audio/streaming/ws",
+                              "audio/speakers/identify",
+                              "moderations",
+                              "ml/video/structure",
+                              "systemone",
+                              "decisions"
+                            ]
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "method": {
+                            "enum": [
+                              "GET",
+                              "POST"
+                            ]
+                          },
+                          "prediction": {
+                            "enum": [
+                              "image_embedding",
+                              "face_recognition",
+                              "person_reid",
+                              "ocr",
+                              null
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "path",
+                          "method",
+                          "prediction"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "models",
-                    "domain_catalog"
+                    "domain_catalog",
+                    "capability_routes"
                   ],
                   "additionalProperties": true
                 }

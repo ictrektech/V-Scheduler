@@ -845,8 +845,8 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
     if path=="/api/v1/auto-routing/candidates" && method=="GET" {
         if !id.admin {return Err(Failure::new(403,"Auto candidate management requires an administrator"));}
         let r=g.registry.lock().unwrap();
-        let models:Vec<Value>=r.models.values().flatten().filter(|m|r.upstreams.get(&m.upstream_id).is_some_and(|u|u.visible(id))).map(|m|{let mut v=model_view(&r,m,id);v["protocol"]=json!(r.upstreams[&m.upstream_id].protocol);v}).collect();
-        return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r)})).into_response());
+        let models:Vec<Value>=r.models.values().flatten().filter(|m|r.upstreams.get(&m.upstream_id).is_some_and(|u|u.visible(id))).map(|m|{let mut v=model_view(&r,m,id);v["protocol"]=json!(r.upstreams[&m.upstream_id].protocol);v["auto_endpoints"]=json!(auto::model_endpoints(&r.upstreams[&m.upstream_id],m));v["auto_capabilities"]=json!(auto::model_capabilities(&r.upstreams[&m.upstream_id],m));v}).collect();
+        return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r),"capability_routes":auto::capability_routes()})).into_response());
     }
     if path=="/api/v1/auto-routing" && method=="GET" { return Ok(Json(auto::configuration(g,id)?).into_response()); }
     if method == "GET" {

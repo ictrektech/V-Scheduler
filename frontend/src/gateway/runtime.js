@@ -777,7 +777,7 @@ const app = {
     const methods = known.filter(path => {
       if (voicePlacement) return path === "/audio/transcriptions";
       if (placement && path !== "/images/generations") return false;
-      if (model.virtual) return ["/chat/completions", "/messages"].includes(path);
+      if (model.virtual) return path !== "/ml/predictions" && declared.includes(this.normalizeEndpoint(path));
       if (!upstream || !PG_ENDPOINTS.some(endpoint => endpoint.path === path)) {
         return declared.includes(this.normalizeEndpoint(path));
       }
@@ -1226,7 +1226,7 @@ const app = {
   playgroundCandidates(value, endpoint) {
     if (!value || !endpoint) return [];
     const rows = this.state.models.filter(m => !m.short && m.qualified === value);
-    if (rows.some(m => m.virtual)) return rows.some(m => m.endpoints?.includes(endpoint.id === 'chat' ? 'chat_completions' : endpoint.id)) ? [{id:'auto',name:'Auto'}] : [];
+    if (rows.some(m => m.virtual)) return rows.some(m => m.endpoints?.some(value=>this.normalizeEndpoint(value)===this.normalizeEndpoint(endpoint.path))) ? [{id:'auto',name:'Auto'}] : [];
     const seen = new Set();
     const out = [];
     for (const row of rows) {

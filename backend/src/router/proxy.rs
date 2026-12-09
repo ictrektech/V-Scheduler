@@ -101,6 +101,7 @@ fn clean_headers(headers: &HeaderMap) -> HeaderMap {
         "x-vscheduler-request-id",
         "x-vscheduler-auto-policy",
         "x-vscheduler-auto-local-only",
+        "x-vscheduler-auto-capability",
         "x-vscheduler-auto-task",
         "x-vscheduler-session-id",
         "x-vscheduler-auto-model",
@@ -559,25 +560,37 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     if ["/v1/systemone", "/v1/decisions"].contains(&path.as_str()) && value["stream"] == true {
         return Err(Failure::new(400, "Decision endpoints do not support streaming"));
     }
+    let suffix = path.strip_prefix("/v1").unwrap_or(&path).to_string();
     let mut auto_decision = None;
+    let mut chat_auto = false;
     let requested = if requested == "auto" {
         api_keys::auto_access(&g, &id)?;
-        let endpoint = match (classifier, method.as_str(), path.as_str()) {
-            (false, "POST", "/v1/chat/completions") => "/chat/completions",
-            (false, "POST", "/v1/messages") => "/messages",
-            _ => return Err(Failure::new(400, "Auto supports Chat Completions and Messages")),
+        chat_auto = !classifier && method == "POST"
+            && matches!(suffix.as_str(), "/chat/completions" | "/messages");
+        let decision = if chat_auto {
+            // A nested classifier must be able to acquire a regular inference slot.
+            slot.take();
+            let decision = auto::resolve_for(&g, &id, &value, &headers, &suffix).await?;
+            if decision.resolved_model.is_empty() {
+                return Err(Failure::new(503, "no eligible Auto candidate; inspect test routing"));
+            }
+            slot = Some(g.slots.clone().try_acquire_owned()
+                .map_err(|_| Failure::new(429, "gateway request capacity exhausted"))?);
+            if value.get("max_tokens").is_none() && value.get("max_completion_tokens").is_none() {
+                value["max_tokens"] = json!(1024);
+            }
+            decision
+        } else if !classifier && path.starts_with("/v1/") && auto::supports_capability_endpoint(&suffix, method.as_str()) {
+            auto::resolve_capability(&g, &id, &headers, &suffix)?
+        } else {
+            return Err(Failure::new(400, "Auto is not supported on this endpoint"));
         };
-        // A nested classifier uses a normal inference slot. Do not hold the
-        // answering slot while waiting, which could deadlock at full capacity.
-        slot.take();
-        let decision = auto::resolve_for(&g, &id, &value, &headers, endpoint).await?;
-        if decision.resolved_model.is_empty() {return Err(Failure::new(503,"no eligible Auto candidate; inspect test routing"));}
-        slot=Some(g.slots.clone().try_acquire_owned().map_err(|_|Failure::new(429,"gateway request capacity exhausted"))?);
-        if value.get("max_tokens").is_none() && value.get("max_completion_tokens").is_none() {value["max_tokens"]=json!(1024);}
-        let resolved=decision.resolved_model.clone();
-        auto_decision=Some(decision);
+        let resolved = decision.resolved_model.clone();
+        auto_decision = Some(decision);
         resolved
-    } else { requested };
+    } else {
+        requested
+    };
     if !pinned.is_empty() && !classifier {
         let listed_inference=method=="POST" && route(&path,method.as_str()).is_some_and(|r|r["auth"]=="inference") && {
             let r=g.registry.lock().unwrap();
@@ -588,7 +601,6 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         // Legacy arbitrary pinned passthrough still requires verified identity.
         if !listed_inference {auth::identity(&g, &headers, true).await?;}
     }
-    let suffix = path.strip_prefix("/v1").unwrap_or(&path).to_string();
     let (mut u, native) = if business {
         let service = if path.contains("/scenes/") {
             "video-structure-detect"
@@ -753,7 +765,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     }
     // Ollama can spend the entire output budget on implicit thinking before writing an answer.
     // Apply the same default after Messages conversion and honor explicit OpenAI/Ollama controls.
-    if auto_decision.is_some()
+    if chat_auto
         && u.protocol == "ollama"
         && ["think", "reasoning", "reasoning_effort"].iter().all(|key| value[*key].is_null())
     {
@@ -860,7 +872,9 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         if let Some(slot)=exchange.lease.as_mut().and_then(|lease|lease.request_slot.take()) {exchange._slot=Some(slot);}
     }
     if let Some((backend, image)) = ocr {
-        return super::ocr::forward(exchange, &headers, backend, image).await;
+        let mut response = super::ocr::forward(exchange, &headers, backend, image).await?;
+        auto_response_headers(response.headers_mut(), auto_decision.as_ref());
+        return Ok(response);
     }
     if conversion != "chat" {
         exchange.bridge_request = bridge::context(&value);
@@ -912,11 +926,14 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         url = target.to_string();
     }
     if is_websocket {
-        return websocket(g, exchange, url, headers, approval, request_parts).await;
+        let mut response = websocket(g, exchange, url, headers, approval, request_parts).await?;
+        auto_response_headers(response.headers_mut(), auto_decision.as_ref());
+        return Ok(response);
     }
     if ["offline_asr", "image_studio", "async_task", "ml_server"].contains(&u.protocol.as_str()) {
-        return super::adapters::forward(g, exchange, method, headers, suffix, rewritten, value, compute_deployment_id)
-            .await;
+        let mut response = super::adapters::forward(g, exchange, method, headers, suffix, rewritten, value, compute_deployment_id).await?;
+        auto_response_headers(response.headers_mut(), auto_decision.as_ref());
+        return Ok(response);
     }
     if u.protocol == "pi" {
         if method != axum::http::Method::POST || actual_suffix != "/chat/completions" {
@@ -927,7 +944,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         let response=lease::guard(exchange.lease.as_ref(),provider_runtime::response(&g,&u,"chat",value)).await?;
         exchange.status=response.status().as_u16();
         g.registry.lock().unwrap().result(&u.id,response.status().is_success());
-        if response.status().is_success(){if let Some(decision)=&auto_decision {auto::remember(&g,&id,&headers,decision);}}
+        if chat_auto && response.status().is_success(){if let Some(decision)=&auto_decision {auto::remember(&g,&id,&headers,decision);}}
         return finish_response(exchange,response,conversion).await;
     }
     if asynchronous {
@@ -978,7 +995,7 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             return Err(error);
         }
     };
-    if response.status().is_success() { if let Some(decision)=&auto_decision {auto::remember(&g,&id,&headers,decision);} }
+    if chat_auto && response.status().is_success() { if let Some(decision)=&auto_decision {auto::remember(&g,&id,&headers,decision);} }
     if adapt_decisions && response.status().is_success() {
         exchange.status = response.status().as_u16();
         let result = lease::guard(exchange.lease.as_ref(), async {
@@ -999,6 +1016,18 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     }
     finish_response(exchange, response, conversion).await
 }
+fn auto_response_headers(headers: &mut HeaderMap, decision: Option<&auto::Decision>) {
+    if let Some(decision) = decision {
+        headers.insert("x-vrouter-routing", "auto".parse().unwrap());
+        if let Ok(value) = decision.resolved_model.parse() {
+            headers.insert("x-vscheduler-auto-model", value);
+        }
+        if let Ok(value) = decision.id.parse() {
+            headers.insert("x-vscheduler-auto-decision-id", value);
+        }
+    }
+}
+
 pub(super) async fn finish_response(
     mut exchange: Exchange,
     response: reqwest::Response,

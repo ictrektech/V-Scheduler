@@ -311,16 +311,17 @@ async fn ml(
             options["minScore"] = json!(n);
         }
         let model = &e.native;
-        let is_ocr = g.registry.lock().unwrap().models.get(&e.u.id).into_iter().flatten()
-            .any(|row| row.id == *model && row.visible(&e.u, &e.id) && row.capabilities.iter().any(|cap| cap.eq_ignore_ascii_case("ocr")));
-        let entries = if !is_ocr && (model.to_ascii_lowercase().contains("siglip") || model.starts_with("ViT-"))
-        {
+        let capability = g.registry.lock().unwrap().models.get(&e.u.id).into_iter().flatten()
+            .find(|row| row.id == *model && row.visible(&e.u, &e.id))
+            .and_then(prediction_capability)
+            .or_else(|| prediction_model_name(model));
+        let entries = if capability == Some("image_embedding") {
             json!({"clip":{"visual":{"modelName":model}}})
-        } else if !is_ocr && (model.starts_with("buffalo_") || model == "antelopev2") {
+        } else if capability == Some("face_recognition") {
             json!({"facial-recognition":{"detection":{"modelName":model,"options":options},"recognition":{"modelName":model}}})
-        } else if !is_ocr && model.starts_with("osnet_") {
+        } else if capability == Some("person_reid") {
             json!({"person-reid":{"modelName":model}})
-        } else if is_ocr || model.to_ascii_lowercase().contains("ocr") {
+        } else if capability == Some("ocr") {
             let recognition = options.clone();
             let resolution = value("max_resolution");
             if !resolution.is_empty() {
@@ -714,3 +715,26 @@ async fn async_task(
     }
 }
 use std::time::Instant;
+
+
+pub(super) fn prediction_capability(model: &Model) -> Option<&'static str> {
+    if model.capabilities.iter().any(|cap| cap.eq_ignore_ascii_case("ocr")) {
+        Some("ocr")
+    } else {
+        prediction_model_name(&model.id)
+    }
+}
+
+fn prediction_model_name(model: &str) -> Option<&'static str> {
+    if model.to_ascii_lowercase().contains("siglip") || model.starts_with("ViT-") {
+        Some("image_embedding")
+    } else if model.starts_with("buffalo_") || model == "antelopev2" {
+        Some("face_recognition")
+    } else if model.starts_with("osnet_") {
+        Some("person_reid")
+    } else if model.to_ascii_lowercase().contains("ocr") {
+        Some("ocr")
+    } else {
+        None
+    }
+}

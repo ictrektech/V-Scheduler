@@ -13,9 +13,9 @@ Under **Node Management → Remote Node Backends**, choose a different host and 
 
 分节点使用主节点 NFS 时，只显示共享权重和运行模型。变更节点设置后，若挂载方式待应用，在分节点后端选择「应用权重方式」。该操作保留权重，需等当前任务结束。For primary NFS the node shows shared weights and running models. After changing node settings, select **Apply weight mode** if the mount is pending. The operation preserves weights and requires an idle backend.
 
-统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。使用目录模型 ID 和图片即可调用。
+统一 OCR 接口 `POST /v1/ocr` 支持 PaddleOCR Serving、Immich ML Server 和显式声明 OCR 能力的 OpenAI 兼容视觉模型。上传图片时可填写目录模型 ID，或在「Auto 自动选型 → 文字识别（OCR）」配置候选后使用 `model=auto`。每种推理能力的候选独立配置。
 
-The unified `POST /v1/ocr` API uses a catalog model ID and an image across PaddleOCR Serving, Immich ML Server and OpenAI-compatible vision backends configured for OCR. [接入与调用 / Setup and invocation](docs/ocr.md)
+The unified `POST /v1/ocr` API accepts an image and a catalog model ID or `model=auto`. Configure OCR candidates under **Auto routing → Text recognition (OCR)**. Each inference capability has a separate candidate list. The API supports PaddleOCR Serving, Immich ML Server and OpenAI-compatible vision backends configured for OCR. [接入与调用 / Setup and invocation](docs/ocr.md)
 
 打开「API 文档 → 应用接入 → 为接入应用指定执行节点」，在内置文档中查看目标节点部署、权重校验、模型登记以及指定节点执行的流程与请求示例。Scheduler API 契约保持一致。
 

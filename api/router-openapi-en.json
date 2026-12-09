@@ -78,6 +78,20 @@
           "type": "string",
           "maxLength": 96
         }
+      },
+      "AutoLocalOnly": {
+        "name": "X-VScheduler-Auto-Local-Only",
+        "in": "header",
+        "required": false,
+        "description": "Only applies to model=auto. Omitted or false uses the configured cloud permission. true restricts selection to local models.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true",
+            "false"
+          ],
+          "default": "false"
+        }
       }
     },
     "schemas": {
@@ -1207,6 +1221,63 @@
               "general"
             ],
             "description": "Allowed Auto domains. Initially [general] (unrestricted). Specialties restrict the pool to matching annotations; retain general to permit General fallback. Omission preserves the stored selection; [] resets to general. IDs come from GET /api/v1/model-domains. Each fresh step is reranked by domain and complexity; unfinished tool turns retain their session model."
+          },
+          "capability_candidates": {
+            "type": "object",
+            "default": {},
+            "description": "Independent candidate allowlists by capability. An omitted field preserves stored lists on PUT. An empty object clears all lists. Empty lists discover eligible models.",
+            "propertyNames": {
+              "enum": [
+                "ml/predictions/image_embedding",
+                "ml/predictions/face_recognition",
+                "ml/predictions/person_reid",
+                "ml/predictions/ocr",
+                "completions",
+                "responses",
+                "responses/compact",
+                "embeddings",
+                "rerank",
+                "ocr",
+                "images/generations",
+                "images/edits",
+                "images/variations",
+                "videos/generations",
+                "audio/speech",
+                "audio/transcriptions",
+                "audio/translations",
+                "audio/music/generations",
+                "audio/streaming/transcriptions",
+                "audio/streaming/ws",
+                "audio/speakers/identify",
+                "moderations",
+                "ml/video/structure",
+                "systemone",
+                "decisions"
+              ]
+            },
+            "additionalProperties": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "upstream_id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "model",
+                  "upstream_id"
+                ],
+                "additionalProperties": false
+              }
+            }
           }
         },
         "required": [
@@ -4387,6 +4458,21 @@
           "observed_seconds"
         ],
         "additionalProperties": false
+      }
+    },
+    "headers": {
+      "AutoModel": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "Actual catalog model ID for model=auto."
+      },
+      "AutoDecisionID": {
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Gateway decision ID for model=auto."
       }
     }
   },
@@ -8418,7 +8504,7 @@
     },
     "/v1/audio/music/generations": {
       "post": {
-        "description": "OpenAI-style extension (OpenAI has no official music generation endpoint). Routes v-music/<model key> and restores the native key. Other JSON fields and WAV/FLAC binary responses are forwarded unchanged.",
+        "description": "OpenAI-style extension (OpenAI has no official music generation endpoint). Routes v-music/<model key> and restores the native key. Other JSON fields and WAV/FLAC binary responses are forwarded unchanged.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/music/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -8428,6 +8514,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -8643,7 +8732,7 @@
     },
     "/v1/audio/speakers/identify": {
       "post": {
-        "description": "1:N speaker attribution. Multipart: model (required, v-voice/-qualified speaker model ID), file (required), threshold (optional, 0..1, default 0.6). Returns identified, speaker ({id,name,score}, null if no match), score, threshold and ranked (Top-5). Speakers are registered in V-Voice and shared at host level; V-Router does not proxy registration.",
+        "description": "1:N speaker attribution. Multipart: model (required, v-voice/-qualified speaker model ID), file (required), threshold (optional, 0..1, default 0.6). Returns identified, speaker ({id,name,score}, null if no match), score, threshold and ranked (Top-5). Speakers are registered in V-Voice and shared at host level; V-Router does not proxy registration.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/speakers/identify allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -8653,6 +8742,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -8837,7 +8929,7 @@
     },
     "/v1/audio/speech": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/speech allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -8859,6 +8951,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -8886,6 +8981,14 @@
                   "type": "string",
                   "format": "binary"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -8934,7 +9037,7 @@
     },
     "/v1/audio/streaming/transcriptions": {
       "post": {
-        "description": "Requires a model declaring streaming capability. model is a query parameter: v-voice/<model key>. The body is a chunked audio byte stream (format=pcm|wav|auto; PCM defaults to 16 kHz s16le). Forwarded end to end without full buffering or an overall timeout. Query parameters hotwords, hotwords_set (repeatable), hotwords_score, response_format, speaker_model (qualified ID restored to native), speaker_threshold are forwarded. Ending the body returns the final transcription; verbose_json matches batch transcription plus streaming:true. The connection occupies one model concurrency slot.",
+        "description": "Requires a model declaring streaming capability. model is a query parameter: v-voice/<model key>. The body is a chunked audio byte stream (format=pcm|wav|auto; PCM defaults to 16 kHz s16le). Forwarded end to end without full buffering or an overall timeout. Query parameters hotwords, hotwords_set (repeatable), hotwords_score, response_format, speaker_model (qualified ID restored to native), speaker_threshold are forwarded. Ending the body returns the final transcription; verbose_json matches batch transcription plus streaming:true. The connection occupies one model concurrency slot.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/streaming/transcriptions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -8944,6 +9047,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9031,7 +9137,7 @@
     },
     "/v1/audio/streaming/ws": {
       "get": {
-        "description": "WebSocket upgrade with model query parameter; format is pcm|wav only. Send s16le mono PCM binary chunks; receive {type:partial,text,is_endpoint}. Sending {type:finish} as a text frame or disconnecting returns {type:final,text,tokens,timestamps}. final includes speaker attribution if speaker_model was supplied. Close codes: 4404 (unknown model), 4409 (not ready), 4422 (parameter mismatch), 4500 (inference failure). Frames and close codes are forwarded unchanged. The connection occupies one model concurrency slot.",
+        "description": "WebSocket upgrade with model query parameter; format is pcm|wav only. Send s16le mono PCM binary chunks; receive {type:partial,text,is_endpoint}. Sending {type:finish} as a text frame or disconnecting returns {type:final,text,tokens,timestamps}. final includes speaker attribution if speaker_model was supplied. Close codes: 4404 (unknown model), 4409 (not ready), 4422 (parameter mismatch), 4500 (inference failure). Frames and close codes are forwarded unchanged. The connection occupies one model concurrency slot.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/streaming/ws allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -9041,6 +9147,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "responses": {
@@ -9108,7 +9217,7 @@
     },
     "/v1/audio/transcriptions": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.",
+        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/transcriptions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -9130,6 +9239,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9198,6 +9310,14 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -9338,7 +9458,7 @@
     },
     "/v1/audio/translations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.",
+        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. Hotword-capable models accept hotwords text, a UTF-8 hotwords_file, saved hotwords_set IDs (repeatable, merged and deduplicated with text/files by the server) and hotwords_score. V-Router does not parse or rewrite hotwords. timestamp_granularities[] is forwarded unchanged. V-Voice verbose_json can return OpenAI-style words/segments; discovered metadata determines support. speaker_model (a v-voice/-qualified speaker model ID, restored to its native ID) and speaker_threshold are also forwarded; when provided, verbose_json includes speaker attribution without trimming.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent audio/translations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -9360,6 +9480,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -9428,6 +9551,14 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -11099,7 +11230,7 @@
     },
     "/v1/completions": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\ndata: JSON completion chunks; terminal data: [DONE]. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\ndata: JSON completion chunks; terminal data: [DONE]. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent completions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -11109,6 +11240,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -11135,6 +11269,14 @@
                   "type": "string"
                 },
                 "description": "data: JSON completion chunks; terminal data: [DONE]."
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -12311,7 +12453,7 @@
     },
     "/v1/embeddings": {
       "post": {
-        "description": "OpenAI-compatible. Routes to embedding upstreams, such as Model Hub bge-m3 or discovered ML Server Qwen3/CLIP text embeddings. ML Server does not report tokenizer usage, so usage is omitted without failing the request. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.",
+        "description": "OpenAI-compatible. Routes to embedding upstreams, such as Model Hub bge-m3 or discovered ML Server Qwen3/CLIP text embeddings. ML Server does not report tokenizer usage, so usage is omitted without failing the request. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent embeddings allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -12339,6 +12481,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -12359,6 +12504,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/EmbeddingResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -13801,7 +13954,7 @@
     },
     "/v1/images/edits": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/edits allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -13823,6 +13976,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -13929,7 +14085,7 @@
     },
     "/v1/images/generations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor the built-in Image Studio upstream, pass compute_deployment_id as a 32-character lowercase hexadecimal string to use a registered remote deployment. Omit it, use an empty string, or send JSON null for the usual placement. A remote placement requires a VOS user Bearer token. Use the VOS user’s Image Studio job endpoint to track the job, and inspect the Scheduler task node_id to verify the actual node.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor the built-in Image Studio upstream, pass compute_deployment_id as a 32-character lowercase hexadecimal string to use a registered remote deployment. Omit it, use an empty string, or send JSON null for the usual placement. A remote placement requires a VOS user Bearer token. Use the VOS user’s Image Studio job endpoint to track the job, and inspect the Scheduler task node_id to verify the actual node.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -13951,6 +14107,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -13997,6 +14156,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/ImageGenerationResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -14059,6 +14226,14 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
+              }
             }
           },
           "400": {
@@ -14089,7 +14264,7 @@
     },
     "/v1/images/variations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+        "description": "Routes by model and restores the native model name. Supports multipart/form-data; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent images/variations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -14099,6 +14274,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -15087,7 +15265,7 @@
     "/v1/ocr": {
       "post": {
         "summary": "OCR (V-Scheduler extension)",
-        "description": "Upload one PNG, JPEG or WebP (10 MiB max) with a qualified model. Returns text and blocks with optional geometry and recognition confidence. Supports Immich ML Server, PaddleOCR Serving and OCR-capable OpenAI vision models.",
+        "description": "Upload one PNG, JPEG or WebP (10 MiB max) with a qualified model. Returns text and blocks with optional geometry and recognition confidence. Supports Immich ML Server, PaddleOCR Serving and OCR-capable OpenAI vision models.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent ocr allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "security": [
           {
             "bearerAuth": []
@@ -15106,6 +15284,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -15210,6 +15391,14 @@
                     }
                   }
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -15339,7 +15528,7 @@
     },
     "/v1/ml/predictions": {
       "post": {
-        "description": "multipart/form-data requires model and image. Adapts ml-server models for CLIP image embeddings, face recognition, person ReID or OCR. Optional: min_score, max_resolution, score_mode. Responses retain the Immich ML Server format; embedding remains a JSON-array string.",
+        "description": "multipart/form-data requires model and image. Adapts ml-server models for CLIP image embeddings, face recognition, person ReID or OCR. Optional: min_score, max_resolution, score_mode. Responses retain the Immich ML Server format; embedding remains a JSON-array string.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent allowlist for the requested capability and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models. For model=auto, X-VScheduler-Auto-Capability is required: image_embedding, face_recognition, person_reid or ocr. The candidate key is ml/predictions/<capability>. Missing or invalid values return 422.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -15349,6 +15538,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-VScheduler-Auto-Capability",
+            "in": "header",
+            "required": false,
+            "description": "For model=auto, X-VScheduler-Auto-Capability is required: image_embedding, face_recognition, person_reid or ocr. The candidate key is ml/predictions/<capability>. Missing or invalid values return 422.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "image_embedding",
+                "face_recognition",
+                "person_reid",
+                "ocr"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -15460,7 +15667,7 @@
     },
     "/v1/ml/video/structure": {
       "post": {
-        "description": "V-Router extension. JSON requires model=ml-server/video-structure, asset_id and video_path; detection and per-scene tasks are optional. video_path must already exist on shared storage accessible to ML Server.",
+        "description": "V-Router extension. JSON requires model=ml-server/video-structure, asset_id and video_path; detection and per-scene tasks are optional. video_path must already exist on shared storage accessible to ML Server.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent ml/video/structure allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -15470,6 +15677,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -16184,7 +16394,7 @@
     },
     "/v1/moderations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent moderations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -16194,6 +16404,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -16845,7 +17058,7 @@
     },
     "/v1/rerank": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent rerank allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -16873,6 +17086,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -16893,6 +17109,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/RerankResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -17124,7 +17348,7 @@
         "x-native-passthrough": true
       },
       "post": {
-        "description": "Native upstreams are forwarded directly. For Model Hub/chat_completions-only upstreams, Go converts text, image input, function tools, structured output and SSE. store must be false or omitted. previous_response_id, background, hosted tools and server-side state are unsupported; unsupported fields return 400. Pinned upstreams still use their configured conversion and native model names.\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.",
+        "description": "Native upstreams are forwarded directly. For Model Hub/chat_completions-only upstreams, Go converts text, image input, function tools, structured output and SSE. store must be false or omitted. previous_response_id, background, hosted tools and server-side state are unsupported; unsupported fields return 400. Pinned upstreams still use their configured conversion and native model names.\nNamed Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully. Client disconnect requests cancellation; do not assume upstream resources are released until the execution stop is confirmed. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent responses allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -17152,6 +17376,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -17178,6 +17405,14 @@
                   "type": "string"
                 },
                 "description": "Named Responses API events including response.output_text.delta, response.output_item.added and response.completed; inspect failed/incomplete terminal states instead of assuming all SSE ends successfully."
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -17226,7 +17461,7 @@
     },
     "/v1/responses/compact": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent responses/compact allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -17236,6 +17471,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -20143,7 +20381,7 @@
     },
     "/v1/videos/generations": {
       "post": {
-        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. A 2xx response containing id records the task creator. Later queries/cancellation through /v1/videos/{id} enforce ownership and reject cross-account access. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.",
+        "description": "Routes by model and restores the native model name. Supports application/json; upstream responses (including SSE, binary content and errors) are forwarded unchanged. Upload limit: 32 MiB. Capabilities and parameters depend on the upstream. X-VRouter-Upstream requires authentication and an upstream-native body; model may be omitted. A 2xx response containing id records the task creator. Later queries/cancellation through /v1/videos/{id} enforce ownership and reject cross-account access. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent videos/generations allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -20165,6 +20403,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -21084,7 +21325,7 @@
     "/v1/decisions": {
       "post": {
         "summary": "OpenAI Decisions",
-        "description": "Forwards OpenAI Decisions requests and native answers arrays through a registered OpenAI Decisions upstream. Use the qualified model ID. Streaming is unsupported. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.",
+        "description": "Forwards OpenAI Decisions requests and native answers arrays through a registered OpenAI Decisions upstream. Use the qualified model ID. Streaming is unsupported. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent decisions allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21104,6 +21345,14 @@
                   "$ref": "#/components/schemas/DecisionResult"
                 }
               }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
+              }
             }
           },
           "default": {
@@ -21114,12 +21363,17 @@
           {
             "bearerAuth": []
           }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
+          }
         ]
       }
     },
     "/v1/systemone": {
       "post": {
-        "description": "Proxies the native TypeSafe System One request, preserving state, questions and assets while rewriting the selected model ID. Provider credentials remain server-side. Returns native answers, probabilities, confidence and usage without a chat conversion. Supports TypeSafe and Ollama models exposing the systemone endpoint; SSE is not supported. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.",
+        "description": "Proxies the native TypeSafe System One request, preserving state, questions and assets while rewriting the selected model ID. Provider credentials remain server-side. Returns native answers, probabilities, confidence and usage without a chat conversion. Supports TypeSafe and Ollama models exposing the systemone endpoint; SSE is not supported. HTTP upstream responses include X-VScheduler-Upstream-Responded: true. Gateway transport errors use 502 UPSTREAM_NETWORK_UNREACHABLE or UPSTREAM_UNAVAILABLE, or 504 UPSTREAM_REQUEST_TIMEOUT; X-VRouter-Upstream identifies the attempted upstream.\n\nFor automatic selection send model=auto in the existing request format. The gateway uses the independent systemone allowlist and selects a compatible visible upstream with available capacity. This requires Auto access and must not be combined with X-VRouter-Upstream. An empty list discovers compatible models. No eligible candidate returns 503. X-VScheduler-Auto-Model and X-VScheduler-Auto-Decision-ID identify the selection. X-VScheduler-Auto-Local-Only=true restricts it to local models.",
         "parameters": [
           {
             "description": "Pins an upstream ID without fallback; requires identity and native model names. Otherwise matches model, protocol and health, selecting by in-flight requests/weight. Ties use smooth weighted rotation within the current model/interface. Returns 429 if all candidates are full. A prefix limits source; short names span sources, including cloud. Required for resource APIs.",
@@ -21147,6 +21401,9 @@
           },
           {
             "$ref": "#/components/parameters/SchedulingForceAdmission"
+          },
+          {
+            "$ref": "#/components/parameters/AutoLocalOnly"
           }
         ],
         "requestBody": {
@@ -21167,6 +21424,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/SystemOneResult"
                 }
+              }
+            },
+            "headers": {
+              "X-VScheduler-Auto-Model": {
+                "$ref": "#/components/headers/AutoModel"
+              },
+              "X-VScheduler-Auto-Decision-ID": {
+                "$ref": "#/components/headers/AutoDecisionID"
               }
             }
           },
@@ -21504,6 +21769,63 @@
                       "general"
                     ],
                     "description": "Allowed Auto domains. Initially [general] (unrestricted). Specialties restrict the pool to matching annotations; retain general to permit General fallback. Omission preserves the stored selection; [] resets to general. IDs come from GET /api/v1/model-domains. Each fresh step is reranked by domain and complexity; unfinished tool turns retain their session model."
+                  },
+                  "capability_candidates": {
+                    "type": "object",
+                    "default": {},
+                    "description": "Independent candidate allowlists by capability. An omitted field preserves stored lists on PUT. An empty object clears all lists. Empty lists discover eligible models.",
+                    "propertyNames": {
+                      "enum": [
+                        "ml/predictions/image_embedding",
+                        "ml/predictions/face_recognition",
+                        "ml/predictions/person_reid",
+                        "ml/predictions/ocr",
+                        "completions",
+                        "responses",
+                        "responses/compact",
+                        "embeddings",
+                        "rerank",
+                        "ocr",
+                        "images/generations",
+                        "images/edits",
+                        "images/variations",
+                        "videos/generations",
+                        "audio/speech",
+                        "audio/transcriptions",
+                        "audio/translations",
+                        "audio/music/generations",
+                        "audio/streaming/transcriptions",
+                        "audio/streaming/ws",
+                        "audio/speakers/identify",
+                        "moderations",
+                        "ml/video/structure",
+                        "systemone",
+                        "decisions"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "array",
+                      "maxItems": 256,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "model": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "upstream_id": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "model",
+                          "upstream_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
                   }
                 }
               }
@@ -21622,7 +21944,7 @@
     "/api/v1/auto-routing/candidates": {
       "get": {
         "summary": "Auto candidate catalog",
-        "description": "Administrator lists physical model instances and decision classifiers.",
+        "description": "Administrator lists physical model instances and decision classifiers. An administrator can read capability_routes (id, path, method, nullable prediction) and models[].auto_endpoints and auto_capabilities to configure capability_candidates.",
         "tags": [
           "manage"
         ],
@@ -21642,7 +21964,59 @@
                     "models": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/GatewayModel"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/GatewayModel"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "auto_endpoints": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "auto_capabilities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ml/predictions/image_embedding",
+                                    "ml/predictions/face_recognition",
+                                    "ml/predictions/person_reid",
+                                    "ml/predictions/ocr",
+                                    "completions",
+                                    "responses",
+                                    "responses/compact",
+                                    "embeddings",
+                                    "rerank",
+                                    "ocr",
+                                    "images/generations",
+                                    "images/edits",
+                                    "images/variations",
+                                    "videos/generations",
+                                    "audio/speech",
+                                    "audio/transcriptions",
+                                    "audio/translations",
+                                    "audio/music/generations",
+                                    "audio/streaming/transcriptions",
+                                    "audio/streaming/ws",
+                                    "audio/speakers/identify",
+                                    "moderations",
+                                    "ml/video/structure",
+                                    "systemone",
+                                    "decisions"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "auto_endpoints",
+                              "auto_capabilities"
+                            ]
+                          }
+                        ]
                       }
                     },
                     "domain_catalog": {
@@ -21650,11 +22024,74 @@
                       "items": {
                         "$ref": "#/components/schemas/ModelDomain"
                       }
+                    },
+                    "capability_routes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "enum": [
+                              "ml/predictions/image_embedding",
+                              "ml/predictions/face_recognition",
+                              "ml/predictions/person_reid",
+                              "ml/predictions/ocr",
+                              "completions",
+                              "responses",
+                              "responses/compact",
+                              "embeddings",
+                              "rerank",
+                              "ocr",
+                              "images/generations",
+                              "images/edits",
+                              "images/variations",
+                              "videos/generations",
+                              "audio/speech",
+                              "audio/transcriptions",
+                              "audio/translations",
+                              "audio/music/generations",
+                              "audio/streaming/transcriptions",
+                              "audio/streaming/ws",
+                              "audio/speakers/identify",
+                              "moderations",
+                              "ml/video/structure",
+                              "systemone",
+                              "decisions"
+                            ]
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "method": {
+                            "enum": [
+                              "GET",
+                              "POST"
+                            ]
+                          },
+                          "prediction": {
+                            "enum": [
+                              "image_embedding",
+                              "face_recognition",
+                              "person_reid",
+                              "ocr",
+                              null
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "path",
+                          "method",
+                          "prediction"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "models",
-                    "domain_catalog"
+                    "domain_catalog",
+                    "capability_routes"
                   ],
                   "additionalProperties": true
                 }

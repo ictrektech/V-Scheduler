@@ -35,6 +35,13 @@ impl Default for Candidate {
         }
     }
 }
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Target {
+    pub model: String,
+    pub upstream_id: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Config {
@@ -43,6 +50,7 @@ pub(super) struct Config {
     pub allow_cloud: bool,
     pub domains: Vec<String>,
     pub candidates: Vec<Candidate>,
+    pub capability_candidates: BTreeMap<String, Vec<Target>>,
     pub classifier: String,
     pub jev_model: String,
     pub jev_upstream_id: String,
@@ -61,6 +69,7 @@ impl Default for Config {
             allow_cloud: false,
             domains: vec!["general".into()],
             candidates: vec![],
+            capability_candidates: BTreeMap::new(),
             classifier: "rules".into(),
             jev_model: String::new(),
             jev_upstream_id: String::new(),
@@ -115,6 +124,7 @@ pub(super) fn configure(g: &Gateway, id: &Identity, payload: Value) -> Api<Value
         return Err(error(403, "Auto configuration requires an administrator"));
     }
     let selected_domains=payload.get("domains").map(|v|domains::validate(&g.registry.lock().unwrap(),v)).transpose()?;
+    let keep_capabilities = payload.get("capability_candidates").is_none();
     let mut config: Config = serde_json::from_value(payload)
         .map_err(|_| error(422, "invalid Auto configuration fields or types"))?;
     if !policy(&config.policy)
@@ -145,6 +155,30 @@ pub(super) fn configure(g: &Gateway, id: &Identity, payload: Value) -> Api<Value
     for c in &mut config.candidates {
         c.model = r.catalog_ref(&c.upstream_id, &c.model, id);
     }
+    if keep_capabilities {
+        config.capability_candidates = r.auto.capability_candidates.clone();
+    }
+    for (capability, targets) in &mut config.capability_candidates {
+        if !capability_routes().iter().any(|route| route["id"] == *capability) || targets.len() > 256 {
+            return Err(error(422, "invalid Auto capability or candidate count"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for target in targets {
+            target.model = r.catalog_ref(&target.upstream_id, &target.model, id);
+            let known = r.upstreams.get(&target.upstream_id).is_some_and(|u| {
+                u.visible(id) && r.model_by_id(u, &target.model, id)
+                    .is_some_and(|model| model_capabilities(u, model).contains(capability))
+            });
+            let retained = r.auto.capability_candidates.get(capability).is_some_and(|old| {
+                old.iter().any(|row| row.upstream_id == target.upstream_id
+                    && r.catalog_ref(&row.upstream_id, &row.model, id) == target.model)
+            });
+            if !seen.insert((&target.upstream_id, &target.model)) || target.model == "auto" || (!known && !retained) {
+                return Err(error(422, "invalid, duplicate or incompatible Auto capability candidate"));
+            }
+        }
+    }
+    config.capability_candidates.retain(|_, targets| !targets.is_empty());
     config.jev_model = r.catalog_ref(&config.jev_upstream_id, &config.jev_model, id);
     let mut seen = std::collections::BTreeSet::new();
     for c in &config.candidates {
@@ -221,6 +255,9 @@ fn config_view(r: &Registry, mut config: Config, id: &Identity) -> Value {
     for c in &mut config.candidates {
         c.model = r.catalog_ref(&c.upstream_id, &c.model, id);
     }
+    for target in config.capability_candidates.values_mut().flatten() {
+        target.model = r.catalog_ref(&target.upstream_id, &target.model, id);
+    }
     config.jev_model = r.catalog_ref(&config.jev_upstream_id, &config.jev_model, id);
     json!(config)
 }
@@ -288,8 +325,82 @@ fn candidate_pool(r: &Registry, config: &Config) -> Vec<Candidate> {
         })
     }).collect()
 }
+const CAPABILITY_ENDPOINTS: &[&str] = &[
+    "/completions", "/responses", "/responses/compact", "/embeddings", "/rerank", "/ocr",
+    "/images/generations", "/images/edits", "/images/variations", "/videos/generations",
+    "/audio/speech", "/audio/transcriptions", "/audio/translations", "/audio/music/generations",
+    "/audio/streaming/transcriptions", "/audio/streaming/ws", "/audio/speakers/identify",
+    "/moderations", "/ml/predictions", "/ml/video/structure", "/systemone", "/decisions",
+];
+
+const PREDICTION_CAPABILITIES: &[&str] = &["image_embedding", "face_recognition", "person_reid", "ocr"];
+
+fn capability_method(path: &str) -> &'static str {
+    if path == "/audio/streaming/ws" { "GET" } else { "POST" }
+}
+
+pub(super) fn supports_capability_endpoint(path: &str, method: &str) -> bool {
+    CAPABILITY_ENDPOINTS.contains(&path) && method == capability_method(path)
+}
+
+fn capability_id(path: &str, prediction: Option<&str>) -> String {
+    let id = registry::endpoint(path);
+    prediction.map_or_else(|| id.clone(), |task| format!("{id}/{task}"))
+}
+
+pub(super) fn capability_routes() -> Vec<Value> {
+    CAPABILITY_ENDPOINTS.iter().flat_map(|&path| {
+        let options: &[&str] = if path == "/ml/predictions" { PREDICTION_CAPABILITIES } else { &[""] };
+        options.iter().map(move |&task| {
+            let prediction = (!task.is_empty()).then_some(task);
+            json!({"id":capability_id(path,prediction),"path":format!("/v1{path}"),
+                "method":capability_method(path),"prediction":prediction})
+        })
+    }).collect()
+}
+
+fn supports_capability(u: &Upstream, model: &Model, path: &str) -> bool {
+    if !registry::supports(u, model, path) {
+        return false;
+    }
+    match path {
+        "/ocr" | "/decisions" => true,
+        "/ml/predictions" => u.protocol == "ml_server" && adapters::prediction_capability(model).is_some(),
+        "/systemone" if u.protocol == "openai_decisions" => true,
+        "/responses" if u.chat_only() => !model.endpoints.is_empty(),
+        _ if model.endpoints.is_empty() => !model.capabilities.is_empty()
+            && matches!(path, "/completions" | "/embeddings" | "/rerank" | "/images/generations"
+                | "/images/edits" | "/images/variations" | "/videos/generations" | "/audio/speech"
+                | "/audio/transcriptions" | "/audio/translations" | "/audio/music/generations"
+                | "/moderations" | "/ml/video/structure" | "/systemone"),
+        _ => true,
+    }
+}
+
+pub(super) fn model_endpoints(u: &Upstream, model: &Model) -> Vec<String> {
+    ["/chat/completions", "/messages"].into_iter()
+        .filter(|path| registry::supports(u, model, path))
+        .chain(CAPABILITY_ENDPOINTS.iter().copied().filter(|path| supports_capability(u, model, path)))
+        .map(registry::endpoint)
+        .collect()
+}
+
+pub(super) fn model_capabilities(u: &Upstream, model: &Model) -> Vec<String> {
+    model_endpoints(u, model).into_iter().filter_map(|endpoint| {
+        match endpoint.as_str() {
+            "chat_completions" | "messages" => None,
+            "ml/predictions" => adapters::prediction_capability(model)
+                .map(|task| capability_id("/ml/predictions", Some(task))),
+            _ => Some(endpoint),
+        }
+    }).collect()
+}
+
 pub(super) fn model_view() -> Value {
-    json!({"id":"auto","qualified":"auto","upstream_id":"auto","kind":"chat","capabilities":["chat","completion"],"endpoints":["chat_completions","messages"],"owned_by":"v-scheduler","upstream_name":"Auto","upstream_kind":"virtual","upstream_source":"auto","model_prefix":"auto","domains":["general"],"virtual":true,"configuration_url":"/api/v1/auto-routing","candidates_url":"/api/v1/auto-routing/candidates"})
+    let endpoints: Vec<_> = ["/chat/completions", "/messages"].into_iter()
+        .chain(CAPABILITY_ENDPOINTS.iter().copied())
+        .map(registry::endpoint).collect();
+    json!({"id":"auto","qualified":"auto","upstream_id":"auto","kind":"chat","capabilities":["chat","completion","ocr","embedding","rerank"],"endpoints":endpoints,"owned_by":"v-scheduler","upstream_name":"Auto","upstream_kind":"virtual","upstream_source":"auto","model_prefix":"auto","domains":["general"],"virtual":true,"configuration_url":"/api/v1/auto-routing","candidates_url":"/api/v1/auto-routing/candidates"})
 }
 
 #[derive(Clone, Serialize)]
@@ -376,6 +487,78 @@ pub(super) struct Decision {
     pub candidates: Vec<Value>,
     pub session_reused: bool,
 }
+pub(super) fn resolve_capability(
+    g: &Gateway,
+    id: &Identity,
+    headers: &HeaderMap,
+    endpoint: &str,
+) -> Api<Decision> {
+    if headers.contains_key("x-vrouter-upstream") {
+        return Err(error(400, "Auto cannot be combined with a pinned upstream"));
+    }
+    let local_only = headers.get("x-vscheduler-auto-local-only")
+        .map(|value| value.to_str().unwrap_or("")).unwrap_or("false");
+    if !["true", "false"].contains(&local_only) {
+        return Err(error(422, "Auto local-only must be true or false"));
+    }
+    let prediction = if endpoint == "/ml/predictions" {
+        Some(headers.get("x-vscheduler-auto-capability")
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| PREDICTION_CAPABILITIES.contains(value))
+            .ok_or_else(|| error(422, "Auto image prediction requires X-VScheduler-Auto-Capability"))?)
+    } else {
+        None
+    };
+    let r = g.registry.lock().unwrap().clone();
+    let config = &r.auto;
+    let capability = capability_id(endpoint, prediction);
+    let targets = config.capability_candidates.get(&capability);
+    let method = capability_method(endpoint);
+    let websocket = method == "GET";
+    let selected = r.upstreams.values().filter(|u| {
+        available(&r, u)
+            && (u.source != "ollama-node" || crate::controller::ollama_nodes::routable(&u.id))
+            && (config.allow_cloud && local_only != "true" || !external(u))
+    }).flat_map(|u| r.models.get(&u.id).into_iter().flatten().map(move |model| (u, model)))
+        .filter(|(u, model)| {
+            model.visible(u, id)
+                && supports_capability(u, model, endpoint)
+                && prediction.is_none_or(|capability| adapters::prediction_capability(model) == Some(capability))
+                && targets.is_none_or(|targets| targets.is_empty() || targets.iter().any(|target| {
+                    target.upstream_id == u.id
+                        && configured_model(&r, u, &target.model, id).is_some_and(|row| row.id == model.id)
+                }))
+                && r.routing.get(&u.id).is_none_or(|policy| policy.direct || policy.max_inflight == 0
+                    || r.inflight.get(&u.id).copied().unwrap_or(0) < policy.max_inflight)
+                && lease::approval(g, u, &model.id, method, endpoint, websocket).is_ok()
+        })
+        .min_by(|(a, ma), (b, mb)| {
+            let load = |u: &Upstream| r.inflight.get(&u.id).copied().unwrap_or(0) as u128;
+            let weight = |u: &Upstream| r.routing.get(&u.id).map_or(1, |p| p.weight.max(1)) as u128;
+            (load(a) * weight(b)).cmp(&(load(b) * weight(a)))
+                .then(a.id.cmp(&b.id)).then(ma.qualified.cmp(&mb.qualified))
+        })
+        .ok_or_else(|| error(503, "no eligible Auto candidate for this endpoint"))?;
+    let (upstream, model) = selected;
+    Ok(Decision {
+        id: uuid::Uuid::new_v4().to_string(),
+        requested_model: "auto".into(),
+        resolved_model: r.catalog_id(model, upstream, id),
+        upstream_id: upstream.id.clone(),
+        policy: "least-inflight".into(),
+        revision: config.revision,
+        classification: Classification {
+            task: capability,
+            complexity: String::new(), domains: vec![], domain_source: String::new(),
+            domain_confidence: None, source: "endpoint".into(), confidence: None,
+            fallback: false, elapsed_ms: 0,
+        },
+        reason: "endpoint_capability".into(),
+        candidates: vec![],
+        session_reused: false,
+    })
+}
+
 fn requirements(body: &Value) -> Api<(u64, u64, usize)> {
     let messages = body["messages"]
         .as_array()

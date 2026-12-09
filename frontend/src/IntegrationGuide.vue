@@ -139,8 +139,8 @@ curl -i "$GATEWAY/v1/chat/completions" -H "Authorization: Bearer $VOS_TOKEN" -H 
   <p>{{t('Auto 的 Messages 请求使用可转换的字段。thinking、提示缓存和服务端工具请使用支持这些能力的原生模型。指定模型示例中的 ID 以本机模型目录为准。')}}</p>
   <pre>{{anthropicExamples}}</pre>
   <h3 id="integration-auto" tabindex="-1">{{t('Auto 自动选型')}}</h3>
-  <p>{{t('Auto 是始终可发现的模型。默认按均衡策略自动选择可用聊天模型；本地调用继续经过资源准入。')}}</p>
-  <p>{{t('不勾选候选时使用自动候选池；勾选后仅使用指定模型，并按配置的能力档位筛选。规则无需额外模型。')}}</p>
+  <p>{{t('每种推理能力有独立的 Auto 候选。客户端在对应 API 传 model=auto，由网关使用该能力的配置。')}}</p>
+  <p>{{t('此能力留空时使用所有可用且支持该接口的模型。勾选后只在所选模型中路由，无可用候选时返回 503。')}}</p>
   <p>{{t('自动候选排序相同时，优先使用已核验权重占用较小的模型；手工候选设置不变。')}}</p>
   <p>{{t('管理员在 Auto 页面勾选候选模型，或用 GET/PUT /api/v1/auto-routing 设置同一份配置。候选绑定 model 和 upstream_id；PUT 完整替换，revision 从最新 GET 读取，冲突返回 409。')}}</p>
   <pre>POST /v1/chat/completions
@@ -149,6 +149,10 @@ curl -i "$GATEWAY/v1/chat/completions" -H "Authorization: Bearer $VOS_TOKEN" -H 
   <p>{{t('Auto 路由方式可选 rules、request_type、context_size、llm、systemone/jev。前三种无需分类模型；请求类型用 X-VScheduler-Auto-Task 与 request_type_tiers，长度策略用 context_simple_max_tokens/context_standard_max_tokens。聊天分类 llm 从现有 Chat Completions 上游选择，沿用 jev_model/jev_upstream_id，云端须单独许可；所有方式共用候选白名单与资源准入。')}}</p>
   <p>{{t('选择已发现的 systemone 决策模型，设置 classifier=systemone（兼容 jev）、jev_model 和 jev_upstream_id。本地 Ollama 模型无需云端许可，经过资源准入，分类后卸载再调用回答模型；Local-Only 允许本地分类。云端 Jev 可通过 TypeSafe 或 OpenRouter /api/v1 接入，须另开 allow_cloud_classifier=true；失败回退规则。')}}</p>
   <pre>{{autoExamples}}</pre>
+  <pre>curl -fsS "$GATEWAY/v1/ocr" -H "Authorization: Bearer $VOS_TOKEN" -F "model=auto" -F "image=@scan.png"
+GET /api/v1/auto-routing/candidates
+PUT /api/v1/auto-routing
+{"capability_candidates":{"ocr":[{"model":"paddle/pp-ocr-v5","upstream_id":"paddle"}]}}</pre>
   <p>{{t('X-VScheduler-Auto-Policy 支持 balanced/fast/quality/economy；X-VScheduler-Auto-Local-Only=true 只能收紧策略。响应头 X-VScheduler-Auto-Model 与 X-VScheduler-Auto-Decision-ID 标识实际选型。工具续轮须使用同一 X-VScheduler-Session-ID，失效返回 409，不静默换模型。')}}</p>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/auto-routing.md" target="_blank" rel="noopener">{{t('Auto 配置与 API 完整指南')}}</a></p>
   <h3 id="integration-providers" tabindex="-1">{{t('模型与上游')}}</h3>

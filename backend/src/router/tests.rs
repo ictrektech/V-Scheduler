@@ -2873,7 +2873,7 @@ async fn unified_ocr_routes_each_wire_protocol_and_preserves_legacy_immich() {
     g.registry.lock().unwrap().put(plain, vec![model("text-only")]);
     let call = |path: &str, id: &str, image: &[u8]| {
         let fields = [
-            ("model", format!("manual/{id}").into_bytes(), None, None),
+            ("model", if id == "auto" { "auto".into() } else { format!("manual/{id}") }.into_bytes(), None, None),
             ("image", image.to_vec(), Some("scan.png".into()), Some("image/png".into())),
         ];
         let (body, mime) = adapters::form(&fields);
@@ -2906,6 +2906,37 @@ async fn unified_ocr_routes_each_wire_protocol_and_preserves_legacy_immich() {
     assert_eq!(denied.upstream.as_deref(), Some("pipeline"));
     assert!(denied.upstream_responded);
     assert!(!denied.message.contains("private upstream diagnostic"));
+
+    let admin = Identity { admin: true, ..principal("admin") };
+    let config = json!({
+        "allow_cloud":true,
+        "candidates":[{"model":"manual/text-only","upstream_id":"text-only"}],
+        "capability_candidates":{"ocr":[{"model":"manual/pipeline","upstream_id":"pipeline"}]}
+    });
+    let mut wrong = config.clone();
+    wrong["capability_candidates"]["ocr"] = json!([{"model":"manual/text-only","upstream_id":"text-only"}]);
+    assert_eq!(auto::configure(&g, &admin, wrong).err().unwrap().status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut saved = auto::configure(&g, &admin, config).unwrap();
+    saved.as_object_mut().unwrap().remove("capability_candidates");
+    let preserved = auto::configure(&g, &admin, saved).unwrap();
+    assert_eq!(preserved["capability_candidates"]["ocr"][0]["model"], "manual/pipeline");
+
+    let response = dispatch(g.clone(), call("/v1/ocr", "auto", IMAGE)).await.unwrap();
+    assert_eq!(response.headers()["x-vscheduler-auto-model"], "manual/pipeline");
+    assert_eq!(response.headers()["x-vrouter-routing"], "auto");
+    let raw = axum::body::to_bytes(response.into_body(), 65536).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap()["text"], "detected");
+    g.registry.lock().unwrap().routing.entry("pipeline".into()).or_default().disabled = true;
+    let error = dispatch(g.clone(), call("/v1/ocr", "auto", IMAGE)).await.err().unwrap();
+    assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+    g.registry.lock().unwrap().routing.entry("pipeline".into()).or_default().disabled = false;
+
+    let mut prediction = call("/v1/ml/predictions", "auto", IMAGE);
+    prediction.headers_mut().insert("x-vscheduler-auto-capability", "ocr".parse().unwrap());
+    let response = dispatch(g.clone(), prediction).await.unwrap();
+    assert_eq!(response.headers()["x-vscheduler-auto-model"], "manual/plain-native");
+    let error = dispatch(g.clone(), call("/v1/ml/predictions", "auto", IMAGE)).await.err().unwrap();
+    assert_eq!(error.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let legacy = dispatch(g.clone(), call("/v1/ml/predictions", "plain-native", IMAGE)).await.unwrap();
     let raw = axum::body::to_bytes(legacy.into_body(), 65536).await.unwrap();
