@@ -562,7 +562,8 @@ impl Registry {
                 continue;
             }
             live = true;
-            if (pinned.is_empty() || path == "/ocr" || u.protocol == "paddleocr" || u.source=="ollama-node") && !supports(u, &model, path) {
+            if (pinned.is_empty() || path == "/ocr" || u.protocol == "paddleocr" || u.source=="ollama-node"
+                || ocr::only(&model) || ocr::ollama_ocr_name(u, &model.id)) && !supports(u, &model, path) {
                 continue;
             }
             compatible = true;
@@ -649,6 +650,9 @@ impl Registry {
     }
 }
 pub(super) fn supports(u: &Upstream, m: &Model, path: &str) -> bool {
+    if ocr::ollama_ocr_name(u, &m.id) || ocr::only(m) {
+        return path == "/ocr" && ocr::backend(u, m).is_some();
+    }
     if path == "/ocr" || u.protocol == "paddleocr" {
         return path == "/ocr" && ocr::backend(u, m).is_some();
     }
@@ -845,7 +849,9 @@ pub(super) fn normalize_model(model: &mut Model) {
 /// Publish useful, conservative defaults for catalogs without metadata. Never
 /// advertise tools, vision or native Responses support merely from a provider name.
 pub(super) fn normalize_upstream_model(model: &mut Model, u: &Upstream) {
-    if u.protocol == "paddleocr" {
+    if ocr::ollama_ocr_name(u, &model.id) {
+        ocr::set_only(model);
+    } else if u.protocol == "paddleocr" {
         model.endpoints = vec!["ocr".into()];
         model.capabilities = vec!["ocr".into(), "vision".into()];
         model.kind = "unknown".into();

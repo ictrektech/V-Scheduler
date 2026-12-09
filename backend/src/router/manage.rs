@@ -716,6 +716,10 @@ async fn enrich_ollama_models(g: &Gateway, u: &Upstream, rows: &mut [Model]) {
             .json(&json!({"model":row.id})).timeout(Duration::from_secs(5)).send().await else {continue;};
         if !response.status().is_success() {continue;}
         let Ok(value)=read_json(response,1<<20).await else {continue;};
+        if ocr::ollama_ocr_metadata(&value) {
+            ocr::set_only(row);
+            continue;
+        }
         let mut capabilities=strings(&value["capabilities"]);
         // Older multimodal Ollama versions may expose a projector but no list.
         if value["projector_info"].as_object().is_some_and(|p|!p.is_empty()) && !capabilities.iter().any(|c|c=="vision") {capabilities.push("vision".into());}

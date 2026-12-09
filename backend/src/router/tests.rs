@@ -3072,3 +3072,46 @@ async fn v_lens_auto_has_a_reserved_catalog_id_and_an_ocr_only_route() {
     assert_eq!(auto::resolve_capability(&g, &caller, &HeaderMap::new(), "/ocr").ok().unwrap().resolved_model, "v-lens-auto");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn ollama_ocr_architecture_is_not_a_conversation_model() {
+    assert!(ocr::ollama_ocr_metadata(&json!({
+        "model_info": {"general.architecture": "glmocr"},
+        "capabilities": ["completion", "vision", "tools"]
+    })));
+    assert!(!ocr::ollama_ocr_metadata(&json!({
+        "model_info": {"general.architecture": "qwen3vl"},
+        "capabilities": ["completion", "vision", "tools"]
+    })));
+
+    let identity = principal("caller");
+    let mut qa = upstream("qa");
+    qa.protocol = "ollama".into();
+    qa.source = "v-scheduler".into();
+    let mut registry = Registry::default();
+    let vision = |id| Model {
+        capabilities: vec!["chat".into(), "completion".into(), "tools".into(), "vision".into()],
+        endpoints: vec!["chat_completions".into()],
+        ..model(id)
+    };
+    registry.put(qa.clone(), vec![vision("glm-ocr:q8_0"), vision("qwen3-vl:8b")]);
+    let ocr = registry.models[&qa.id].first().unwrap();
+    assert_eq!(ocr.capabilities, ["ocr", "vision"]);
+    assert_eq!(ocr.endpoints, ["ocr"]);
+    assert_eq!(ocr.kind, "unknown");
+    assert!(registry::supports(&qa, ocr, "/ocr"));
+    for path in ["/chat/completions", "/responses", "/messages", "/completions"] {
+        let error = registry.acquire("glm-ocr:q8_0", path, &qa.id, &identity).err().unwrap();
+        assert_eq!(error.status, StatusCode::BAD_REQUEST);
+        assert!(registry.acquire("manual/glm-ocr:q8_0", path, "", &identity).is_err());
+    }
+    assert!(registry.acquire("qwen3-vl:8b", "/chat/completions", &qa.id, &identity).is_ok());
+    let mut child = qa.clone();
+    child.source = "ollama-node".into();
+    child.protocol = "chat_completions".into();
+    let mut child_ocr = vision("glm-ocr:q8_0");
+    registry::normalize_upstream_model(&mut child_ocr, &child);
+    assert_eq!(child_ocr.endpoints, ["ocr"]);
+    assert!(!registry::supports(&child, &child_ocr, "/chat/completions"));
+    assert!(registry::supports(&child, &child_ocr, "/ocr"));
+}

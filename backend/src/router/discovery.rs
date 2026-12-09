@@ -158,10 +158,28 @@ pub(super) async fn remote_ollama(g: &Gateway) {
     let mut keep=std::collections::BTreeSet::new();
     let results=futures_util::future::join_all(sources.into_iter().map(|source| async move {
         let response=get(g,format!("{}/api/ps",source.origin),None).await;
-        (source,response)
+        let models = response.as_ref().and_then(|value| value["models"].as_array());
+        let mut ocr_models = std::collections::BTreeMap::new();
+        if source.role == "qa" {
+            let checks = futures_util::future::join_all(models.into_iter().flatten().filter_map(|model| {
+                let name = model["name"].as_str().or_else(|| model["model"].as_str())?;
+                let client = &g.client;
+                let origin = &source.origin;
+                Some(async move {
+                    if ocr::ollama_ocr_metadata(model) { return Some((name, true)); }
+                    let reply = client.post(format!("{origin}/api/show")).json(&json!({"model":name}))
+                        .timeout(Duration::from_secs(2)).send().await.ok()?.error_for_status().ok()?;
+                    let body = read_limited(reply, 1 << 20).await.ok()?;
+                    let metadata = serde_json::from_slice::<Value>(&body).ok()?;
+                    Some((name, ocr::ollama_ocr_metadata(&metadata)))
+                })
+            })).await;
+            ocr_models.extend(checks.into_iter().flatten().map(|(name, only)| (name.to_owned(), only)));
+        }
+        (source,response,ocr_models)
     })).await;
     let mut registry=g.registry.lock().unwrap();
-    for (source,result) in results {
+    for (source,result,ocr_models) in results {
         let id=format!("ollama-node-{}-{}",source.node_id,source.role);
         keep.insert(id.clone());
         let rows=result.as_ref().and_then(|value|value["models"].as_array());
@@ -172,8 +190,14 @@ pub(super) async fn remote_ollama(g: &Gateway) {
         };
         let models=rows.into_iter().flatten().filter_map(|model| {
             let name=model["name"].as_str().or_else(||model["model"].as_str())?;
-            (!name.is_empty()).then(||Model{id:name.into(),kind:kind.into(),capabilities:vec![cap.into()],
-                endpoints:endpoints.iter().map(|name|(*name).into()).collect(),..Default::default()})
+            if name.is_empty() { return None; }
+            let mut row=Model{id:name.into(),kind:kind.into(),capabilities:vec![cap.into()],
+                endpoints:endpoints.iter().map(|name|(*name).into()).collect(),..Default::default()};
+            let was_ocr = || registry.models.get(&id).is_some_and(|models| {
+                models.iter().any(|model| model.id == name && ocr::only(model))
+            });
+            if ocr_models.get(name).copied().unwrap_or_else(was_ocr) { ocr::set_only(&mut row); }
+            Some(row)
         }).collect();
         let upstream=Upstream {id:id.clone(), name:format!("{} · Ollama {}",source.name,source.role),
             kind:"local".into(), role:role.into(), model_prefix:id, source:"ollama-node".into(),

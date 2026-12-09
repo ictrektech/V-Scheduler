@@ -14,6 +14,32 @@ pub(super) fn v_lens_auto(upstream: &Upstream, model: &str) -> bool {
         && upstream.base_url == V_LENS_AUTO_ORIGIN
 }
 
+// Ollama exposes the GGUF architecture independently of serving capabilities.
+pub(super) fn ollama_ocr_metadata(row: &Value) -> bool {
+    [row["model_info"]["general.architecture"].as_str(), row["details"]["family"].as_str()]
+        .into_iter().flatten().any(|family| family.eq_ignore_ascii_case("glmocr"))
+}
+
+// Older Ollama builds expose the canonical GLM-OCR weights as glm4.
+pub(super) fn ollama_ocr_name(upstream: &Upstream, name: &str) -> bool {
+    if upstream.protocol != "ollama" && upstream.source != "ollama-node" {
+        return false;
+    }
+    let name = name.rsplit('/').next().unwrap_or(name);
+    name.split(':').next().is_some_and(|base| base.eq_ignore_ascii_case("glm-ocr"))
+}
+
+pub(super) fn only(model: &Model) -> bool {
+    model.endpoints.as_slice() == ["ocr"]
+}
+
+pub(super) fn set_only(model: &mut Model) {
+    model.kind = "unknown".into();
+    model.capabilities = vec!["ocr".into(), "vision".into()];
+    model.endpoints = vec!["ocr".into()];
+    model.reasoning_control = None;
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Backend {
     Immich,
@@ -32,8 +58,8 @@ pub(super) fn backend(upstream: &Upstream, model: &Model) -> Option<Backend> {
         "ml_server" if declared || model.id.to_ascii_lowercase().contains("ocr") => {
             Some(Backend::Immich)
         }
-        "openai" | "chat_completions" if declared => {
-            if model
+        "openai" | "chat_completions" | "ollama" if declared => {
+            if only(model) || model
                 .endpoints
                 .iter()
                 .any(|e| registry::endpoint(e) == "chat_completions")
