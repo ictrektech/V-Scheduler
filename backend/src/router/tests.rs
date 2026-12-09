@@ -3128,7 +3128,9 @@ fn ollama_ocr_architecture_is_not_a_conversation_model() {
     assert_eq!(ocr.capabilities, ["ocr", "vision"]);
     assert_eq!(ocr.endpoints, ["ocr"]);
     assert_eq!(ocr.kind, "unknown");
-    assert!(registry::supports(&qa, ocr, "/ocr"));
+    let catalog_path = discovery::ollama_catalog_endpoint("qa", ocr);
+    assert_eq!(catalog_path, "/ocr");
+    assert!(registry::supports(&qa, ocr, catalog_path));
     for path in ["/chat/completions", "/responses", "/messages", "/completions"] {
         let error = registry.acquire("glm-ocr:q8_0", path, &qa.id, &identity).err().unwrap();
         assert_eq!(error.status, StatusCode::BAD_REQUEST);

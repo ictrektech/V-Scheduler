@@ -279,6 +279,16 @@ pub(super) fn start(g: Arc<Gateway>) -> Vec<tokio::task::JoinHandle<()>> {
     }));
     tasks
 }
+pub(super) fn ollama_catalog_endpoint(role: &str, model: &Model) -> &'static str {
+    match role {
+        "embedding" => "/embeddings",
+        "rerank" => "/rerank",
+        _ if ocr::only(model) => "/ocr",
+        _ if model.endpoints.iter().any(|endpoint| endpoint == "systemone") => "/systemone",
+        _ => "/chat/completions",
+    }
+}
+
 pub(super) async fn ollama(g: &Gateway, role: &str) {
     let base = env(
         &format!("V_SCHEDULER_OLLAMA_{}_URL", role.to_ascii_uppercase()),
@@ -314,16 +324,7 @@ pub(super) async fn ollama(g: &Gateway, role: &str) {
     };
     rows.retain(|m| {
         !m.capabilities.is_empty()
-            && registry::supports(
-                &u,
-                m,
-                match role {
-                    "embedding" => "/embeddings",
-                    "rerank" => "/rerank",
-                    _ if m.endpoints.iter().any(|e| e == "systemone") => "/systemone",
-                    _ => "/chat/completions",
-                },
-            )
+            && registry::supports(&u, m, ollama_catalog_endpoint(role, m))
             && (role == "rerank"
                 || !m
                     .capabilities
