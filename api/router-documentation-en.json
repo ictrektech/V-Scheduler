@@ -540,10 +540,37 @@
         {
           "auth": "manage",
           "group": "manage",
+          "method": "GET",
+          "path": "/api/v1/models/access-key",
+          "summary": "List a model’s access keys",
+          "desc": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Lists keys scoped to the selected model, including legacy, expired and revoked keys. Returns keys:[] when empty. Metadata never contains secrets or their hashes.",
+          "example": "curl -X GET \"$GATEWAY/api/v1/models/access-key?upstream_id=source&model=example%2Fmodel\" -H \"Authorization: Bearer $VOS_TOKEN\""
+        },
+        {
+          "auth": "manage",
+          "group": "manage",
+          "method": "POST",
+          "path": "/api/v1/models/access-key",
+          "summary": "Create a named model access key",
+          "desc": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Adds a key without replacing another. name is trimmed and must contain 1–80 characters with no controls. expires_in_days defaults to 0 (no expiry), or is an integer from 1 through 3650. Omit access_key or send null to generate a secret returned once as api_key. A custom key consists of 16–512 printable non-space ASCII characters and is never echoed. Up to 32 active keys per model and 4096 total records. Duplicate or previously revoked secrets are rejected. A retry can create a second key.",
+          "example": "curl -X POST \"$GATEWAY/api/v1/models/access-key\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"upstream_id\":\"source\",\"model\":\"example/model\",\"name\":\"External Agent\",\"expires_in_days\":90}'"
+        },
+        {
+          "auth": "manage",
+          "group": "manage",
+          "method": "DELETE",
+          "path": "/api/v1/models/access-key",
+          "summary": "Revoke one model access key",
+          "desc": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Pass key_id from the model key list. Revokes the selected key. For a legacy key shared with other models, removes only the requested model from its scope. Returns updated metadata. Repeating revocation of an already revoked single-model key succeeds. Once detached, a shared key returns 404 for that model.",
+          "example": "curl -X DELETE \"$GATEWAY/api/v1/models/access-key?upstream_id=source&model=example%2Fmodel&key_id=KEY_ID\" -H \"Authorization: Bearer $VOS_TOKEN\""
+        },
+        {
+          "auth": "manage",
+          "group": "manage",
           "method": "PUT",
           "path": "/api/v1/models/access-key",
-          "summary": "Set, rotate or revoke a model access key",
-          "desc": "Requires the model owner’s or administrator’s VOS token. access_key=true generates a key, a string sets a 16..512 printable ASCII secret, null revokes it. Authorizes only this model; replaces its previous key. Does not change public/private visibility or the upstream provider api_key. Only generation returns model_access_keys[].api_key once. Custom keys are not echoed; revocation returns key:null. Subsequent list queries never return secrets. A VOS administrator can manage keys for models registered by the V-Scheduler or ModelInfer application identity. The issuing VOS administrator owns the key.",
+          "summary": "Rotate or revoke the legacy model access key",
+          "desc": "Legacy PUT and registration rotate or revoke the legacy slot only. Named keys created by POST continue working. Anonymous Auto access resumes when no active Auto key remains. Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. access_key=true generates a key, a string sets it, and null revokes it.",
           "example": "curl -X PUT \"$GATEWAY/api/v1/models/access-key\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"upstream_id\":\"deepseek\",\"model\":\"api.deepseek.com/deepseek-flash\",\"access_key\":true}'"
         },
         {

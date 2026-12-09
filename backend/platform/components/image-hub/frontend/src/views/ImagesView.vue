@@ -22,7 +22,7 @@ import { useTasks } from '@/composables/useTasks';
 
 const { t } = useI18n();
 const router = useRouter();
-const { port, addresses, selectedIp, registryHost, registryUrl, reload: reloadAddress } = useRegistryAddress();
+const { port, addresses, selectedIp, registryHost, registryUrl, localOnly, reload: reloadAddress } = useRegistryAddress();
 
 const loading = ref(false);
 const deleting = ref(false);
@@ -228,7 +228,7 @@ onMounted(load);
           </a-input>
         </div>
       </div>
-      <div class="addr-note ih-muted">{{ t('images.registry.note') }}</div>
+      <div class="addr-note ih-muted">{{ t(localOnly ? 'guide.loopbackOnly' : 'images.registry.note') }}</div>
     </div>
 
     <!-- 搜索 -->

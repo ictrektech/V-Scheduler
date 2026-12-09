@@ -262,3 +262,67 @@ async fn auto_key_is_admin_managed_and_does_not_delegate_private_model_access() 
     assert!(auto::advertised(&g, &anon));
     task.abort();
 }
+
+#[tokio::test]
+async fn named_model_keys_coexist_with_legacy_and_revoke_individually() {
+    let (g, alice, _, task) = fixture().await;
+    let mut upstream = tests::upstream("source");
+    upstream.owner = "alice".into();
+    upstream.visibility = "private".into();
+    g.registry.lock().unwrap().put(upstream, vec![tests::model("one"), tests::model("two")]);
+
+    let path = "/api/v1/models/access-key";
+    let list_path = format!("{path}?upstream_id=source&model=manual%2Fone");
+    assert!(route(path, "GET").is_some());
+    assert!(route(path, "POST").is_some());
+    assert!(route(path, "DELETE").is_some());
+    let legacy = value(api_keys::model_access(&g, &alice, request("PUT", path,
+        json!({"upstream_id":"source","model":"manual/one","access_key":true}))).await.unwrap()).await;
+    let legacy_secret = legacy["model_access_keys"][0]["api_key"].as_str().unwrap();
+
+    let create_model = |name: &str| request("POST", path,
+        json!({"upstream_id":"source","model":"manual/one","name":name,"expires_in_days":30}));
+    let first = value(api_keys::model_access(&g, &alice, create_model("Development")).await.unwrap()).await;
+    let second = value(api_keys::model_access(&g, &alice, create_model("Production")).await.unwrap()).await;
+    let personal = create(&g, &alice).await;
+    let another_personal = create(&g, &alice).await;
+    let first_id = first["key"]["id"].as_str().unwrap();
+    let first_secret = first["api_key"].as_str().unwrap();
+    let second_secret = second["api_key"].as_str().unwrap();
+    assert_ne!(first_secret, second_secret);
+    assert!(api_keys::authenticate(&g, legacy_secret).await.is_ok());
+    for secret in [first_secret, second_secret] {
+        let identity = api_keys::authenticate(&g, secret).await.unwrap();
+        assert_eq!(identity.key_models, Some(vec!["source/one".into()]));
+        assert_eq!(g.registry.lock().unwrap().list_models(&identity).len(), 1);
+    }
+    for key in [&personal, &another_personal] {
+        assert!(api_keys::authenticate(&g, key["api_key"].as_str().unwrap()).await.is_ok());
+    }
+    let response = api_keys::model_access(&g, &alice, request("GET", &list_path, json!({}))).await.unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let listed = value(response).await;
+    assert_eq!(listed["keys"].as_array().unwrap().len(), 3);
+    assert!(!listed.to_string().contains(first_secret));
+    assert!(!listed.to_string().contains("hash"));
+
+    let mut bob = tests::principal("bob");
+    bob.vos_user = true;
+    assert_eq!(api_keys::model_access(&g, &bob, create_model("Unauthorized")).await.err().unwrap().status, 403);
+    let wrong_target = format!("{path}?upstream_id=source&model=manual%2Ftwo&key_id={first_id}");
+    assert_eq!(api_keys::model_access(&g, &alice, request("DELETE", &wrong_target, json!({}))).await.err().unwrap().status, 404);
+    let target = format!("{list_path}&key_id={first_id}");
+    let revoked = value(api_keys::model_access(&g, &alice, request("DELETE", &target, json!({}))).await.unwrap()).await;
+    assert_eq!(revoked["key"]["active"], false);
+    assert!(api_keys::authenticate(&g, first_secret).await.is_err());
+    assert!(api_keys::authenticate(&g, second_secret).await.is_ok());
+    assert!(api_keys::authenticate(&g, legacy_secret).await.is_ok());
+
+    api_keys::model_access(&g, &alice, request("PUT", path,
+        json!({"upstream_id":"source","model":"manual/one","access_key":null}))).await.unwrap();
+    assert!(api_keys::authenticate(&g, legacy_secret).await.is_err());
+    assert!(api_keys::authenticate(&g, second_secret).await.is_ok());
+    assert!(api_keys::Store::open(&g.state_path).is_ok());
+    task.abort();
+    std::fs::remove_dir_all(g.state_path.parent().unwrap()).unwrap();
+}

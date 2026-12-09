@@ -22459,7 +22459,7 @@
     "/api/v1/models/access-key": {
       "put": {
         "summary": "设置、轮换或撤销模型 Key",
-        "description": "仅模型所属 VOS 用户或管理员凭 VOS token 可修改。access_key=true 生成，字符串设置（16..512 位可打印 ASCII），null 撤销。只授权该模型，旧 Key 立即失效；不改变 public/private，不修改上游厂商 api_key。 Only access_key=true returns the generated secret once in model_access_keys[].api_key. A custom string returns metadata WITHOUT an api_key field; null returns key:null. GET /api/v1/api-keys never retrieves complete keys. Response model is internal upstream_id/native_model_id. 由 V-Scheduler 或 ModelInfer 应用身份登记的模型可由 VOS 管理员设置，模型 Key 由签发管理员的 VOS 账户持有。 Auto 的 upstream_id 和 model 均填写 auto，需当前 VOS 管理员。响应标识为 auto/auto。设置后关闭匿名 Auto 调用，专用 Key 只对公开候选选型。撤销后恢复匿名调用。Auto Key 不与实体模型共用。",
+        "description": "旧版 PUT 和注册操作只轮换或撤销旧 Key。POST 新增的具名 Key 继续有效。最后一把有效 Auto Key 失效后恢复匿名 Auto 调用。 使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 access_key 为 true 时生成并仅返回一次明文，16–512 位可打印非空白 ASCII 字符串设置自定义 Key，null 撤销。",
         "tags": [
           "manage"
         ],
@@ -22536,6 +22536,478 @@
           }
         },
         "x-contract-source": "backend/src/router/api_keys.rs"
+      },
+      "get": {
+        "tags": [
+          "manage"
+        ],
+        "x-gateway-auth": "manage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-contract-source": "backend/src/router/api_keys.rs",
+        "summary": "列出模型的访问 Key",
+        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 列出作用域包含目标模型的 Key，包括已有、过期和撤销的 Key。空列表返回 keys:[]。元数据不返回密钥或哈希。",
+        "responses": {
+          "200": {
+            "description": "网关自身生成的成功 JSON 响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/APIKeyMetadata"
+                      }
+                    }
+                  },
+                  "required": [
+                    "keys"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "网关错误；检查 HTTP 状态、code 与 request_id。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS 身份失效或不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无管理权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "上游、模型或 Key 不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "所有权、重复 Key 或容量冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VOS 身份服务不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "upstream_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "manage"
+        ],
+        "x-gateway-auth": "manage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-contract-source": "backend/src/router/api_keys.rs",
+        "summary": "新增具名模型访问 Key",
+        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 新增 Key 并保留其他 Key。name 去掉首尾空白后为 1–80 字符且不能含控制字符。expires_in_days 默认 0（不过期），也可填写 1–3650 的有效天数整数。省略 access_key 或填 null 时生成密钥，明文仅在 api_key 返回一次。自定义 Key 为 16–512 位可打印且不含空白的 ASCII 字符，只返回元数据。单模型最多 32 把有效 Key，全局最多 4096 条记录。重复或已撤销的密钥不能复用。重试可能新增第二把。",
+        "responses": {
+          "200": {
+            "description": "网关自身生成的成功 JSON 响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "api_key": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/APIKeyMetadata"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "网关错误；检查 HTTP 状态、code 与 request_id。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS 身份失效或不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无管理权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "上游、模型或 Key 不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "所有权、重复 Key 或容量冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VOS 身份服务不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求超过 8192 字节",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "保存或生成 Key 失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "expires_in_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3650
+                  },
+                  "upstream_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "access_key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 16,
+                    "maxLength": 512,
+                    "pattern": "^[!-~]+$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "upstream_id",
+                  "model"
+                ]
+              },
+              "example": {
+                "name": "External Agent",
+                "expires_in_days": 0,
+                "upstream_id": "source",
+                "model": "example/model"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "manage"
+        ],
+        "x-gateway-auth": "manage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-contract-source": "backend/src/router/api_keys.rs",
+        "summary": "撤销指定模型访问 Key",
+        "description": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 使用模型 Key 列表中的 key_id 撤销指定 Key。旧 Key 若由多个模型共用，仅移除本次请求指定的模型。返回更新后的元数据。重复撤销已撤销的单模型 Key 仍成功。已解绑的共享 Key 再次对该模型撤销返回 404。",
+        "responses": {
+          "200": {
+            "description": "网关自身生成的成功 JSON 响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "$ref": "#/components/schemas/APIKeyMetadata"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "网关错误；检查 HTTP 状态、code 与 request_id。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS 身份失效或不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无管理权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "上游、模型或 Key 不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "所有权、重复 Key 或容量冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VOS 身份服务不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "保存或生成 Key 失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "upstream_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "key_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
       }
     },
     "/api/v1/model-routing": {

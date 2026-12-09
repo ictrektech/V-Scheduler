@@ -1,6 +1,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { fetchAddresses, fetchRegistryInfo } from '@/api/imageHub';
 import { addressListOrFallback } from '@/utils/ip';
+import { isDirectRegistry, registryAddress } from '@/utils/commands';
 
 /**
  * registry 地址选择（NIC 下拉）：端口来自后端配置，IP 列表来自平台设备网卡，
@@ -32,7 +33,8 @@ function saveIp(ip: string): void {
 }
 
 export function useRegistryAddress() {
-  const port = ref(import.meta.env.VITE_SCHEDULER_IMAGE_HUB === 'true' ? 36113 : 19913);
+  const schedulerImageHub = import.meta.env.VITE_SCHEDULER_IMAGE_HUB === 'true';
+  const port = ref(schedulerImageHub ? 36113 : 19913);
   const addresses = ref<string[]>([]);
   const selectedIp = ref('');
 
@@ -45,7 +47,8 @@ export function useRegistryAddress() {
       if (info?.registry_port) port.value = info.registry_port;
       publishedAddress = info?.published_address;
     } catch {
-      // 后端不可用时保留默认端口
+      // Embedded registry may be bound to loopback or a custom port.
+      if (schedulerImageHub) return;
     }
     if (publishedAddress && publishedAddress !== '0.0.0.0' && publishedAddress !== '::') {
       addresses.value = [publishedAddress];
@@ -69,11 +72,13 @@ export function useRegistryAddress() {
   watch(selectedIp, (v) => saveIp(v));
 
   const registryHost = computed(() =>
-    selectedIp.value ? `${selectedIp.value}:${port.value}` : '',
+    selectedIp.value ? registryAddress(selectedIp.value, port.value) : '',
   );
   const registryUrl = computed(() => (registryHost.value ? `http://${registryHost.value}` : ''));
 
+  const localOnly = computed(() => isDirectRegistry(selectedIp.value));
+
   onMounted(reload);
 
-  return { port, addresses, selectedIp, registryHost, registryUrl, reload };
+  return { port, addresses, selectedIp, registryHost, registryUrl, localOnly, reload };
 }

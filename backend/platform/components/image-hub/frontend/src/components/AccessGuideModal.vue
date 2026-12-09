@@ -12,6 +12,8 @@ import {
   buildScriptDownload,
   commandStepTitle,
   scriptUrlFrom,
+  isDirectRegistry,
+  registryAddress,
 } from '@/utils/commands';
 import { parseImageRef, upstreamReference, upstreamRepository } from '@/utils/image';
 
@@ -55,7 +57,7 @@ const pushMode = ref<Mode>('one');
 const pullMode = ref<Mode>('one');
 
 /** 示例镜像名（可编辑）；形如 `docker.io/foo/bar:tag` */
-const imageRef = ref('docker.io/foo/bar:tag');
+const imageRef = ref('');
 
 /** 归一后的上游镜像引用信息（与后端 / 前端 image.ts 规则一致） */
 const parsed = computed(() => parseImageRef(imageRef.value));
@@ -64,9 +66,12 @@ const repository = computed(() => (parsed.value ? upstreamRepository(parsed.valu
 const tag = computed(() => parsed.value?.tag ?? '');
 
 /** image-hub 地址（`<ip>:<port>`，与所选网卡地址一致） */
-const ihAddr = computed(() => (props.selectedIp ? `${props.selectedIp}:${props.port}` : ''));
+const ihAddr = computed(() => (props.selectedIp ? registryAddress(props.selectedIp, props.port) : ''));
 
 /** image-hub.sh 下载地址（随前端 dist 同目录托管） */
+const sshForwardExample = computed(() =>
+  `ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:${props.port}:${props.selectedIp}:${props.port} user@VOS_HOST`,
+);
 const scriptUrl = ref('');
 if (typeof window !== 'undefined') {
   scriptUrl.value = scriptUrlFrom(window.location.href);
@@ -77,7 +82,7 @@ const scriptDownloadCmd = computed(() =>
 );
 
 const localPreview = computed(() =>
-  parsed.value ? `127.0.0.1:${props.port}/${repository.value}:${tag.value}` : '',
+  parsed.value && ihAddr.value ? `${ihAddr.value}/${repository.value}:${tag.value}` : '',
 );
 
 const pushOneLiner = computed(() =>
@@ -128,7 +133,7 @@ async function copy(text: string): Promise<void> {
 }
 
 async function copyAddress(): Promise<void> {
-  await copy(props.registryUrl);
+  if (props.registryUrl) await copy(props.registryUrl);
 }
 
 /** 供纯函数使用的翻译闭包（保持 utils 零 i18n 依赖） */
@@ -173,6 +178,17 @@ function stepTitle(step: CommandStep): string {
           </a-input>
         </div>
       </div>
+      <a-alert
+        v-if="isDirectRegistry(selectedIp)"
+        type="warning"
+        show-icon
+        :message="t('guide.loopbackOnly')"
+      >
+        <template #description>
+          <p>{{ t('guide.sshForward') }}</p>
+          <code>{{ sshForwardExample }}</code>
+        </template>
+      </a-alert>
     </div>
 
     <!-- 镜像名输入 -->
@@ -181,12 +197,13 @@ function stepTitle(step: CommandStep): string {
         <span class="ref-label">{{ t('guide.upstream') }}</span>
         <a-input
           v-model:value="imageRef"
-          style="width: 320px"
+          style="width: min(620px, 100%)"
           :placeholder="t('guide.upstreamPlaceholder')"
         />
-        <span v-if="!parsed" class="ref-error">{{ t('guide.invalid') }}</span>
+        <span v-if="imageRef.trim() && !parsed" class="ref-error">{{ t('guide.invalid') }}</span>
       </div>
-      <div v-if="parsed" class="ih-muted ref-hint">
+      <div class="ih-muted ref-hint">{{ t('guide.exactRef') }}</div>
+      <div v-if="localPreview" class="ih-muted ref-hint">
         {{ t('guide.normalized', { ref: upstreamRef, local: localPreview, repository }) }}
       </div>
     </div>

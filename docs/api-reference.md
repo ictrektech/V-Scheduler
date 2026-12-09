@@ -298,7 +298,10 @@ V-Voice 已绑定的网关模型在 GET `/api/v1/models` 的 `models[]` 和 GET 
 | GET | `/api/v1/api-keys` | My API keys |
 | POST | `/api/v1/api-keys` | Create a personal API key |
 | DELETE | `/api/v1/api-keys/{id}` | Revoke an API key |
-| PUT | `/api/v1/models/access-key` | Set, rotate or revoke a model access key |
+| GET | `/api/v1/models/access-key` | List keys for a model / 列出模型 Key |
+| POST | `/api/v1/models/access-key` | Create a named key / 新增具名 Key |
+| DELETE | `/api/v1/models/access-key` | Revoke one key / 撤销指定 Key |
+| PUT | `/api/v1/models/access-key` | Rotate the legacy key / 轮换旧版 Key |
 | PUT | `/api/v1/model-routing` | Set per-model direct admission |
 
 调用内置 Image Studio 时，可在 JSON 或 multipart/form-data 中传入 `compute_deployment_id`，以 32 位小写十六进制 ID 选择已登记的远端部署。指定部署需要 VOS 用户 Bearer token。省略、空字符串或 JSON null 使用原有部署路径。请求返回 202 和原生任务 `image_studio_job`。到 Image Studio 查询任务，在 V-Scheduler 的调度任务中核对 `node_id`。模型尚未登记时返回 `409 COMPUTE_MODEL_NOT_REGISTERED`。

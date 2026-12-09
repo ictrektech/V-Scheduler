@@ -81,7 +81,7 @@ function copyAll(): void {
       </div>
       <pre class="ih-cmd">{{ step.command }}</pre>
     </div>
-    <div style="text-align: right; margin-top: 12px">
+    <div v-if="steps.length" style="text-align: right; margin-top: 12px">
       <a-button @click="copyAll">{{ t('guide.copyAll') }}</a-button>
     </div>
   </a-modal>

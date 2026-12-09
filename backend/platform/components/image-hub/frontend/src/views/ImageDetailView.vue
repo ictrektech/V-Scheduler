@@ -22,7 +22,7 @@ import { useTasks } from '@/composables/useTasks';
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-const { port, addresses, selectedIp, registryHost, registryUrl, reload: reloadAddress } = useRegistryAddress();
+const { port, addresses, selectedIp, registryHost, registryUrl, localOnly, reload: reloadAddress } = useRegistryAddress();
 
 const repository = computed(() => String(route.query.repository ?? ''));
 
@@ -168,9 +168,7 @@ const downloadSteps = computed(() => {
 });
 
 /** registry 地址（`<ip>:<port>`），与页面所选一致 */
-const downloadIhAddr = computed(() =>
-  selectedIp.value ? `${selectedIp.value}:${port.value}` : '',
-);
+const downloadIhAddr = registryHost;
 /** 推荐一键命令（经 image-hub.sh） */
 const downloadOneLiner = computed(() =>
   downloadIhAddr.value && downloadTag.value
@@ -402,7 +400,7 @@ onMounted(() => {
     <CommandModal
       v-model:open="downloadOpen"
       :title="t('detail.download.title', { repository, tag: downloadTag })"
-      :description="t('detail.download.description')"
+      :description="t(localOnly ? 'guide.loopbackOnly' : 'detail.download.description')"
       :one-liner="downloadOneLiner"
       :one-liner-hint="t('detail.download.oneLinerHint')"
       :download-line="downloadLine"

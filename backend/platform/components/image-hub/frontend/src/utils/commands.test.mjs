@@ -15,41 +15,31 @@ import {
   buildPlainText,
 } from './commands.ts';
 
-test('registryAddress / socatForward', () => {
-  assert.equal(registryAddress('192.168.1.100', 19913), '192.168.1.100:19913');
-  assert.equal(
-    socatForward('192.168.1.100', 19913),
-    'socat TCP-LISTEN:19913,fork,reuseaddr TCP:192.168.1.100:19913 &',
-  );
+test('remote relay binds only to loopback and never listens on the upstream port', () => {
+  assert.equal(registryAddress('2001:db8::12', 36113), '[2001:db8::12]:36113');
+  assert.match(socatForward('192.0.2.10', 36113), /TCP-LISTEN:43113,bind=127[.]0[.]0[.]1.*TCP:192[.]0[.]2[.]10:36113/);
+  assert.match(socatForward('192.0.2.10', 43113), /TCP-LISTEN:43114/);
+  assert.match(socatStop(), /IH_SOCAT_PID/);
 });
 
-test('socatStop：按端口精确停止后台 socat 并容忍无匹配', () => {
-  assert.equal(socatStop(19913), "pkill -f 'socat TCP-LISTEN:19913' || true");
+test('remote commands preserve the full upstream name and clean up the local relay tag', () => {
+  const push = buildPushCommands('192.0.2.10', 36113, 'example.org/team/vllm_server', '20261209');
+  assert.equal(push[1].command, 'docker tag example.org/team/vllm_server:20261209 127.0.0.1:43113/example.org/team/vllm_server:20261209');
+  assert.equal(push[2].command, 'docker push 127.0.0.1:43113/example.org/team/vllm_server:20261209');
+  assert.match(push[3].command, /^docker image rm 127[.]0[.]0[.]1:43113/);
+  assert.equal(push[4].command, socatStop());
+  const pull = buildPullCommands('192.0.2.10', 36113, 'example.org/team/vllm_server', '20261209');
+  assert.match(pull[1].command, /^docker pull 127[.]0[.]0[.]1:43113/);
+  assert.equal(pull[2].command, 'docker tag 127.0.0.1:43113/example.org/team/vllm_server:20261209 example.org/team/vllm_server:20261209');
 });
 
-test('localRef：127.0.0.1 免 HTTPS + 保留上游名', () => {
-  assert.equal(
-    localRef(19913, 'docker.io/foo/bar', 'tag'),
-    '127.0.0.1:19913/docker.io/foo/bar:tag',
-  );
-});
-
-test('buildPullCommands：五步且 retag 还原上游名 + 末步停 socat', () => {
-  const steps = buildPullCommands('192.168.1.100', 19913, 'docker.io/foo/bar', 'tag');
-  assert.equal(steps.length, 5);
-  assert.equal(steps[0].command, 'socat TCP-LISTEN:19913,fork,reuseaddr TCP:192.168.1.100:19913 &');
-  assert.equal(steps[1].command, 'docker pull 127.0.0.1:19913/docker.io/foo/bar:tag');
-  assert.equal(steps[2].command, 'docker tag 127.0.0.1:19913/docker.io/foo/bar:tag docker.io/foo/bar:tag');
-  assert.equal(steps[3].command, 'docker rmi 127.0.0.1:19913/docker.io/foo/bar:tag');
-  assert.equal(steps[4].command, "pkill -f 'socat TCP-LISTEN:19913' || true");
-});
-
-test('buildPushCommands：四步且推送名保留上游完整名称 + 末步停 socat', () => {
-  const steps = buildPushCommands('192.168.1.100', 19913, 'docker.io/foo/bar', 'tag');
-  assert.equal(steps.length, 4);
-  assert.equal(steps[1].command, 'docker tag docker.io/foo/bar:tag 127.0.0.1:19913/docker.io/foo/bar:tag');
-  assert.equal(steps[2].command, 'docker push 127.0.0.1:19913/docker.io/foo/bar:tag');
-  assert.equal(steps[3].command, "pkill -f 'socat TCP-LISTEN:19913' || true");
+test('loopback commands use the actual published port and skip socat', () => {
+  const pull = buildPullCommands('127.0.0.1', 36113, 'docker.io/library/alpine', '3');
+  const push = buildPushCommands('127.0.0.1', 36113, 'docker.io/library/alpine', '3');
+  assert.equal(pull[0].command, 'docker pull 127.0.0.1:36113/docker.io/library/alpine:3');
+  assert.equal(push[1].command, 'docker push 127.0.0.1:36113/docker.io/library/alpine:3');
+  assert.ok([...pull, ...push].every((step) => !step.command.includes('socat')));
+  assert.equal(localRef(36113, 'docker.io/library/alpine', '3'), '127.0.0.1:36113/docker.io/library/alpine:3');
 });
 
 test('scriptUrlFrom：hash 路由下解析到 <url-base>/image-hub.sh', () => {
@@ -75,7 +65,7 @@ test('buildOneLiner：含脚本 URL、地址、子命令与上游镜像名，cur
       'pull',
       'docker.io/library/alpine:3',
     ),
-    'curl -k -fsSL https://192.168.8.69:1180/app/com.ictrek.image-hub/image-hub.sh | bash -s -- --ih-addr 10.10.11.90:19913 pull docker.io/library/alpine:3',
+    "bash -o pipefail -c 'curl -k -fsSL https://192.168.8.69:1180/app/com.ictrek.image-hub/image-hub.sh | bash -s -- --ih-addr 10.10.11.90:19913 pull docker.io/library/alpine:3'",
   );
   assert.ok(
     buildOneLiner('https://h/image-hub.sh', 'a:1', 'push', 'docker.io/x/y:1').includes(

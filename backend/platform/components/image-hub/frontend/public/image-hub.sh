@@ -14,7 +14,7 @@
 #   image-hub.sh [--ih-addr <host:port>] pull <IMAGE[:TAG]> [--] [docker 参数...]
 #   image-hub.sh [--ih-addr <host:port>] push <IMAGE[:TAG]> [--] [docker 参数...]
 #
-# 依赖：bash、docker、socat（timeout 为可选增强，缺失时降级）。
+# 依赖：bash、docker。非 IPv4 回环地址另需 socat（timeout 为可选增强）。
 # 安全边界：本脚本不引入任何凭据；image-hub registry 为 HTTP、无认证，仅适用于内网受信环境。
 
 set -euo pipefail
@@ -54,6 +54,7 @@ image-hub.sh — 通过 image-hub 拉取 / 上传 docker 镜像（自动管理 s
 说明:
   pull   从 image-hub 拉取镜像并还原为上游名称/tag，删除本地中转引用
   push   将本地上游镜像上传到 image-hub（registry 中仓库名保留上游完整名称）
+  127.x.x.x 直接访问执行机器上的仓库或本机 SSH 转发端口，无需 socat。
 
 参数:
   --ih-addr <host:port>   image-hub registry 地址（等价于环境变量 IH_ADDR）
@@ -256,11 +257,42 @@ run_docker() {
   return "$rc"
 }
 
+prepare_transfer() {
+  case "$IH_HOST" in
+    127.[0-9]*.[0-9]*.[0-9]*)
+      BOUNCE_REF="${IH_ADDR}/${IH_UPSTREAM_REPO}:${IH_TAG}"
+      ;;
+    *)
+      command -v socat >/dev/null 2>&1 || { err "访问远端仓库需要 socat，请先安装"; exit 4; }
+      pick_and_start_socat
+      BOUNCE_REF="127.0.0.1:${SOCAT_PORT}/${IH_UPSTREAM_REPO}:${IH_TAG}"
+      ;;
+  esac
+}
+
+require_local_image() {
+  if docker image inspect "$IH_UPSTREAM_REF" >/dev/null 2>&1; then
+    return
+  fi
+  local candidates
+  if ! candidates=$(docker image ls --format '{{.Repository}}:{{.Tag}}' "${IH_UPSTREAM_REF%:*}"); then
+    err "无法列出本地镜像，请检查当前 Docker context、守护进程或访问权限"
+    exit 1
+  fi
+  err "本地不存在镜像 ${IH_UPSTREAM_REF}，请核对完整仓库名和标签"
+  if [ -n "$candidates" ]; then
+    err "同仓库的本地标签（请复制需要的完整镜像引用）："
+    printf '%s\n' "$candidates" >&2
+  else
+    err "请在镜像来源机器上用 docker image ls 核对镜像，或先拉取或构建"
+  fi
+  exit 5
+}
+
 run_pull() {
-  pick_and_start_socat
   # 中转引用必须使用「上游完整仓库名」（含 registry host，如 docker.io/library/alpine），
   # 这样 registry 中存储的仓库名才与上游一致（名称保留策略，见 design §3）。
-  BOUNCE_REF="127.0.0.1:${SOCAT_PORT}/${IH_UPSTREAM_REPO}:${IH_TAG}"
+  prepare_transfer
   info "拉取镜像 ${BOUNCE_REF}"
   run_docker docker pull ${docker_args[@]+"${docker_args[@]}"} "$BOUNCE_REF"
   info "还原上游镜像名 ${IH_UPSTREAM_REF}"
@@ -271,12 +303,8 @@ run_pull() {
 }
 
 run_push() {
-  docker image inspect "$IH_UPSTREAM_REF" >/dev/null 2>&1 || {
-    err "本地不存在镜像 ${IH_UPSTREAM_REF}，请先拉取或构建该镜像"
-    exit 5
-  }
-  pick_and_start_socat
-  BOUNCE_REF="127.0.0.1:${SOCAT_PORT}/${IH_UPSTREAM_REPO}:${IH_TAG}"
+  require_local_image
+  prepare_transfer
   info "上传本地镜像 ${IH_UPSTREAM_REF} -> ${BOUNCE_REF}"
   docker tag "$IH_UPSTREAM_REF" "$BOUNCE_REF"
   run_docker docker push ${docker_args[@]+"${docker_args[@]}"} "$BOUNCE_REF"
@@ -360,7 +388,6 @@ main() {
 
   # ---- 依赖校验 ----
   command -v docker >/dev/null 2>&1 || { err "未找到 docker 命令，请先安装 docker 客户端"; exit 4; }
-  command -v socat >/dev/null 2>&1 || { err "未找到 socat 命令，请先安装 socat（如 apt-get install -y socat）"; exit 4; }
 
   # ---- 镜像引用归一 ----
   if ! parse_image_ref "$image"; then

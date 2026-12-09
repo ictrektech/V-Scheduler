@@ -170,8 +170,9 @@ COPY --from=scheduler-node-manager-build /build/target/release/scheduler-node-ma
 FROM scheduler-application AS scheduler-with-modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/modelinfer /usr/local/bin/modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
-RUN rm -rf /opt/v-scheduler/inference-ui
+RUN rm -rf /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui
 COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
+COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
 
 FROM scheduler-core AS backend
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \

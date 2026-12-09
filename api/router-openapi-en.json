@@ -22459,7 +22459,7 @@
     "/api/v1/models/access-key": {
       "put": {
         "summary": "Set, rotate or revoke a model access key",
-        "description": "Requires the model owner’s or administrator’s VOS token. access_key=true generates a key, a string sets a 16..512 printable ASCII secret, null revokes it. Authorizes only this model; replaces its previous key. Does not change public/private visibility or the upstream provider api_key. Only access_key=true returns the generated secret once in model_access_keys[].api_key. A custom string returns metadata WITHOUT an api_key field; null returns key:null. GET /api/v1/api-keys never retrieves complete keys. Response model is internal upstream_id/native_model_id. A VOS administrator can manage keys for models registered by the V-Scheduler or ModelInfer application identity. The issuing VOS administrator owns the key. For Auto, set upstream_id and model to auto. A current VOS administrator is required. Responses identify the target as auto/auto. Setting the key disables anonymous Auto access, and this key routes only to public candidates. Revocation restores anonymous Auto access. Auto keys cannot be reused for physical models.",
+        "description": "Legacy PUT and registration rotate or revoke the legacy slot only. Named keys created by POST continue working. Anonymous Auto access resumes when no active Auto key remains. Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. access_key=true generates and returns api_key once, a printable non-space ASCII string of 16–512 characters sets a custom key, and null revokes it.",
         "tags": [
           "manage"
         ],
@@ -22536,6 +22536,478 @@
           }
         },
         "x-contract-source": "backend/src/router/api_keys.rs"
+      },
+      "get": {
+        "tags": [
+          "manage"
+        ],
+        "x-gateway-auth": "manage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-contract-source": "backend/src/router/api_keys.rs",
+        "summary": "List a model’s access keys",
+        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Lists keys scoped to the selected model, including legacy, expired and revoked keys. Returns keys:[] when empty. Metadata never contains secrets or their hashes.",
+        "responses": {
+          "200": {
+            "description": "Successful gateway-owned JSON response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/APIKeyMetadata"
+                      }
+                    }
+                  },
+                  "required": [
+                    "keys"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Gateway error; inspect HTTP status, code and request_id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or unavailable VOS identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Management permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upstream, model or key not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ownership, duplicate key or capacity conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VOS identity service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "upstream_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "manage"
+        ],
+        "x-gateway-auth": "manage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-contract-source": "backend/src/router/api_keys.rs",
+        "summary": "Create a named model access key",
+        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Adds a key without replacing another. name is trimmed and must contain 1–80 characters with no controls. expires_in_days defaults to 0 (no expiry), or is an integer from 1 through 3650. Omit access_key or send null to generate a secret returned once as api_key. A custom key consists of 16–512 printable non-space ASCII characters and is never echoed. Up to 32 active keys per model and 4096 total records. Duplicate or previously revoked secrets are rejected. A retry can create a second key.",
+        "responses": {
+          "200": {
+            "description": "Successful gateway-owned JSON response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "api_key": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/APIKeyMetadata"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Gateway error; inspect HTTP status, code and request_id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or unavailable VOS identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Management permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upstream, model or key not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ownership, duplicate key or capacity conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VOS identity service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to persist or generate the key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "expires_in_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3650
+                  },
+                  "upstream_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "access_key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 16,
+                    "maxLength": 512,
+                    "pattern": "^[!-~]+$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "upstream_id",
+                  "model"
+                ]
+              },
+              "example": {
+                "name": "External Agent",
+                "expires_in_days": 0,
+                "upstream_id": "source",
+                "model": "example/model"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "manage"
+        ],
+        "x-gateway-auth": "manage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-contract-source": "backend/src/router/api_keys.rs",
+        "summary": "Revoke one model access key",
+        "description": "Use an owner or administrator VOS Bearer token. System and Auto targets require a current VOS administrator. For Auto use upstream_id=auto and model=auto. Other targets use the upstream ID and the qualified model ID from the catalog. The result is JSON with Cache-Control: no-store. Pass key_id from the model key list. Revokes the selected key. For a legacy key shared with other models, removes only the requested model from its scope. Returns updated metadata. Repeating revocation of an already revoked single-model key succeeds. Once detached, a shared key returns 404 for that model.",
+        "responses": {
+          "200": {
+            "description": "Successful gateway-owned JSON response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "$ref": "#/components/schemas/APIKeyMetadata"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Gateway error; inspect HTTP status, code and request_id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or unavailable VOS identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Management permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upstream, model or key not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ownership, duplicate key or capacity conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "VOS identity service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to persist or generate the key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "upstream_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "key_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
       }
     },
     "/api/v1/model-routing": {

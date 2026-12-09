@@ -17,19 +17,31 @@ export interface CommandStep {
   command: string;
 }
 
-/** registry 展示地址（`<ip>:<port>`） */
+/** Format the registry host and port for URLs, Docker and socat. */
 export function registryAddress(ip: string, port: number): string {
-  return `${ip}:${port}`;
+  const host = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
+  return `${host}:${port}`;
 }
 
-/** socat 端口映射命令（将远端 registry 端口映射到本机，docker 对 127.0.0.1 免 HTTPS） */
+function quote(value: string): string {
+  return /^[a-zA-Z0-9_./:@=-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+export function isDirectRegistry(ip: string): boolean {
+  return /^127(?:\.\d{1,3}){3}$/.test(ip);
+}
+
+function relayPort(port: number): number {
+  return port === 43113 ? 43114 : 43113;
+}
+
 export function socatForward(ip: string, port: number): string {
-  return `socat TCP-LISTEN:${port},fork,reuseaddr TCP:${ip}:${port} &`;
+  const listen = `TCP-LISTEN:${relayPort(port)},bind=127.0.0.1,fork,reuseaddr`;
+  return `socat ${listen} ${quote(`TCP:${registryAddress(ip, port)}`)} & IH_SOCAT_PID=$!; sleep 0.3; kill -0 "$IH_SOCAT_PID"`;
 }
 
-/** 停止上面 socatForward 建立的后台进程，避免长期占用本地端口（手动执行时的收尾步骤） */
-export function socatStop(port: number): string {
-  return `pkill -f 'socat TCP-LISTEN:${port}' || true`;
+export function socatStop(): string {
+  return 'kill "${IH_SOCAT_PID:?}" 2>/dev/null || true';
 }
 
 /**
@@ -52,7 +64,7 @@ export const CURL_FETCH = 'curl -k -fsSL';
 
 /** 下载脚本到本地（不执行） */
 export function buildScriptDownload(scriptUrl: string, dest = 'image-hub.sh'): string {
-  return `${CURL_FETCH} ${scriptUrl} -o ${dest}`;
+  return `${CURL_FETCH} ${quote(scriptUrl)} -o ${quote(dest)}`;
 }
 
 /**
@@ -67,7 +79,8 @@ export function buildOneLiner(
   mode: OneLinerMode,
   upstream: string,
 ): string {
-  return `${CURL_FETCH} ${scriptUrl} | bash -s -- --ih-addr ${ihAddr} ${mode} ${upstream}`;
+  const pipeline = `${CURL_FETCH} ${quote(scriptUrl)} | bash -s -- --ih-addr ${quote(ihAddr)} ${mode} ${quote(upstream)}`;
+  return `bash -o pipefail -c ${quote(pipeline)}`;
 }
 
 /** 「先下载再执行」的等价命令（下载 → 赋可执行权限 → 运行） */
@@ -78,7 +91,7 @@ export function buildDownloadAndRun(
   upstream: string,
   dest = 'image-hub.sh',
 ): string {
-  return `${buildScriptDownload(scriptUrl, dest)} && chmod +x ${dest} && ./${dest} --ih-addr ${ihAddr} ${mode} ${upstream}`;
+  return `${buildScriptDownload(scriptUrl, dest)} && chmod +x ${quote(dest)} && ${quote(`./${dest}`)} --ih-addr ${quote(ihAddr)} ${mode} ${quote(upstream)}`;
 }
 
 /** 中转仓库中的本地拉取名（经 127.0.0.1 免 HTTPS） */
@@ -91,55 +104,44 @@ export function upstreamRef(repository: string, tag: string): string {
   return `${repository}:${tag}`;
 }
 
-/**
- * 下载命令（手动执行）：socat 映射 → pull → retag 还原上游名 → rmi 清理中转名 →
- * 停止 socat（避免后台进程残留）
- */
-export function buildPullCommands(
+function buildManualCommands(
+  mode: OneLinerMode,
   ip: string,
   port: number,
   repository: string,
   tag: string,
 ): CommandStep[] {
-  const local = localRef(port, repository, tag);
+  const direct = isDirectRegistry(ip);
+  const local = direct
+    ? `${registryAddress(ip, port)}/${repository}:${tag}`
+    : localRef(relayPort(port), repository, tag);
   const upstream = upstreamRef(repository, tag);
-  return [
-    {
-      titleKey: 'commands.pull.socat',
-      titleParams: { ip, port },
+  const prefix = `commands.${mode}`;
+  const steps: CommandStep[] = [];
+  if (!direct) {
+    steps.push({
+      titleKey: `${prefix}.socat`,
+      titleParams: { ip, port, localPort: relayPort(port) },
       command: socatForward(ip, port),
-    },
-    { titleKey: 'commands.pull.pull', command: `docker pull ${local}` },
-    { titleKey: 'commands.pull.tag', command: `docker tag ${local} ${upstream}` },
-    { titleKey: 'commands.pull.rmi', command: `docker rmi ${local}` },
-    { titleKey: 'commands.pull.stop', command: socatStop(port) },
-  ];
+    });
+  }
+  const tagCommand = mode === 'push'
+    ? `docker tag ${quote(upstream)} ${quote(local)}`
+    : `docker tag ${quote(local)} ${quote(upstream)}`;
+  const tagStep = { titleKey: `${prefix}.tag`, command: tagCommand };
+  const transferStep = { titleKey: `${prefix}.${mode}`, command: `docker ${mode} ${quote(local)}` };
+  steps.push(...(mode === 'push' ? [tagStep, transferStep] : [transferStep, tagStep]));
+  steps.push({ titleKey: 'commands.pull.rmi', command: `docker image rm ${quote(local)}` });
+  if (!direct) steps.push({ titleKey: `${prefix}.stop`, command: socatStop() });
+  return steps;
 }
 
-/**
- * 上传命令（手动执行）：socat 映射 → tag 保留上游完整名称 → push → 停止 socat
- */
-export function buildPushCommands(
-  ip: string,
-  port: number,
-  repository: string,
-  tag: string,
-): CommandStep[] {
-  const local = localRef(port, repository, tag);
-  const upstream = upstreamRef(repository, tag);
-  return [
-    {
-      titleKey: 'commands.push.socat',
-      titleParams: { ip, port },
-      command: socatForward(ip, port),
-    },
-    {
-      titleKey: 'commands.push.tag',
-      command: `docker tag ${upstream} ${local}`,
-    },
-    { titleKey: 'commands.push.push', command: `docker push ${local}` },
-    { titleKey: 'commands.push.stop', command: socatStop(port) },
-  ];
+export function buildPullCommands(ip: string, port: number, repository: string, tag: string): CommandStep[] {
+  return buildManualCommands('pull', ip, port, repository, tag);
+}
+
+export function buildPushCommands(ip: string, port: number, repository: string, tag: string): CommandStep[] {
+  return buildManualCommands('push', ip, port, repository, tag);
 }
 
 /** 步骤标题翻译（`translate` 由调用方传入 i18n 的 `t`，保持本模块零依赖） */
@@ -160,7 +162,11 @@ export function buildPlainText(
   steps: CommandStep[],
   translate: (key: string, params?: Record<string, unknown>) => string,
 ): string {
-  return steps
+  const commands = steps
     .map((s) => `# ${commandStepTitle(s, translate)}\n${s.command}`)
     .join('\n\n');
+  const cleanup = steps.some((step) => step.titleKey.endsWith('.stop'))
+    ? 'trap \'if [ -n "${IH_SOCAT_PID:-}" ]; then kill "$IH_SOCAT_PID" 2>/dev/null || true; fi\' EXIT\n'
+    : '';
+  return `bash -e -c ${quote(cleanup + commands)}`;
 }

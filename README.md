@@ -97,6 +97,10 @@ VOS 管理员打开 **V-Scheduler → 镜像仓库**。用「拉取镜像」把�
 
 部署时，在镜像详情复制标签的部署地址。到 **高级管理 → 节点管理 → 应用后端**，选择应用和节点，部署使用应用清单中的匹配镜像。默认数据端口为本机 `127.0.0.1:36113`。跨节点部署时，在 VOS 应用配置里将 `SCHEDULER_IMAGE_HUB_BIND` 改为该节点可达的宿主机内网地址，并按目标 Docker 的要求配置对此 HTTP 仓库的访问。数据端口供受信网络使用。
 
+在「镜像仓库 → 接入指引」填写从来源机器的 `docker image ls` 复制的完整 `仓库域名/路径:标签`。按「上传镜像」和「下载镜像」分别在来源与目标机器执行。标签写错时，上传脚本会列出同仓库的本地标签供核对。回环地址仅指向执行机器，默认请在 VOS 宿主机运行。若有 SSH 登录权限，可在另一台机器先运行 `ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:36113:127.0.0.1:36113 user@VOS_HOST`，替换登录目标及实际仓库端口，保持连接，再运行复制的命令。也可按上文配置受信内网地址，重新打开指引后复制命令。跨内网直连需要 socat，本机或 SSH 转发只需本机 Docker。管理 API 契约保持不变。
+
+In **Image Registry → Access Guide**, paste the complete `registry.example.org/path:tag` from `docker image ls` on the source machine. Run **Push Image** on the source and **Pull Image** on the destination. If the tag is missing, the push script lists local tags from the same repository. Run loopback commands on the VOS host. With SSH access, run `ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:36113:127.0.0.1:36113 user@VOS_HOST` on the Docker machine, substituting the login target and actual registry port. Keep the connection open and run the copied command in a second terminal. Alternatively, configure a trusted LAN address as described above and reopen the guide. Direct LAN access requires socat. Local access and SSH forwarding use the local Docker daemon directly. The management API contract is unchanged.
+
 删除标签或仓库后，可在「垃圾回收」中先预演，再释放无引用的镜像层。操作范围为 V-Scheduler 的仓库数据。使用中的部署应保留相应标签，方便之后重新拉取。在侧栏打开「API 文档 → 镜像仓库 API」，可查看管理端点、参数和认证方式。请求仍使用 VOS 管理员 Bearer token，API 路径和参数保持原样。
 
 VOS 管理员在「权重管理 → 模型接入状态」可查看权重进度、服务状态和执行位置。内置 Ollama 显示本机 VOS，外部服务显示网关连接的上游主机。若上游使用代理，其后的物理节点无法确认。远程权重标为由上游管理。在「模型与上游」选择模型并点「测试」，发送试聊请求后返回状态页查看实际选中的上游、结果和时间。失败可在试聊中查看可达性、网络、鉴权、模型未加载或超时等原因。同一登录身份在当前浏览器刷新后仍能看到每个模型与上游的最近结果。浏览器清除站点数据或禁用本地存储时，刷新后可能无法恢复。
@@ -526,7 +530,7 @@ V-Voice 自动绑定按 0.0.22 的地址契约边界选择正式 `v-scheduler` �
 
 Auto 是虚拟聊天模型。具备 Auto 调用权限的应用从 `/v1/models` 获取 `auto` 后，直接向 `/v1/chat/completions` 传入 `model: "auto"`。默认采用均衡策略和本地规则，空候选配置自动使用可见聊天模型；指定候选后保留其能力档位限制。云端许可和资源准入保持生效，无可用候选返回 503。旧 `enabled` 字段不再作为开关。详见 [Auto 路由](docs/auto-routing.md)。
 
-管理员可在「高级管理 → Auto 自动选型 → Auto 访问 Key」或「模型与上游 → Auto → 模型设置」生成、设置、替换和撤销 Auto 专用 Key。生成或设置后，按弹窗填写局域网 Base URL、API Key 和模型 ID `auto`。配置专用 Key 后匿名访问关闭，VOS 登录和个人 Key 继续可用。Auto 专用 Key 只在公开候选中选型，撤销后恢复原有访问方式。详见 [Auto 专用 Key](docs/auto-routing.md#auto-access-key--auto-专用-key)。
+管理员可在「高级管理 → Auto 自动选型 → Auto 访问 Key」或「模型与上游 → Auto → 模型设置」生成、设置、替换和撤销 Auto 专用 Key。生成或设置后，按弹窗填写局域网 Base URL、API Key 和模型 ID `auto`。配置专用 Key 后匿名访问关闭，VOS 登录和个人 Key 继续可用。Auto 专用 Key 只在公开候选中选型，最后一把有效 Auto Key 失效后恢复原有访问方式。详见 [Auto 专用 Key](docs/auto-routing.md#auto-access-key--auto-专用-key)。
 
 自动候选池的排序指标相同时，使用已核验绑定中的原生权重大小优先选择占用较小的模型，未知大小后置；不根据模型名称猜测规模，不改变手工候选的排序或能力档位，也不绕过实际资源准入。
 
@@ -542,15 +546,15 @@ Auto 选用 Ollama 时默认关闭隐式思考，让输出 token 用于正文。
 
 ## 安装后管理个人和模型 API Key
 
-界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」只管理当前模型，支持生成、设置、轮换和撤销专用 Key。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。
+界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」可为所选模型生成多把具名 Key、设置有效期并逐把撤销。已有 Key 升级后继续有效。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。
 
-public 模型支持无 Key、有效 Key 和任意 Key；无效凭据只获得匿名 public 权限。private 模型仍须有效用户身份或被授权的 Key。`POST/GET /api/v1/api-keys`、`DELETE /api/v1/api-keys/{id}`、`PUT /api/v1/models/access-key` 均使用 VOS 账户 token。注册模型时可通过 `access_key` 和 `model_access_keys` 同时配置模型访问 Key；厂商 `api_key` 仍只供访问上游。完整示例见[统一接入指南](docs/application-integration.md#api-key安装后的生成设置与修改)和应用内「API 文档 → 应用接入 → API Key 设置与修改」。
+public 模型支持无 Key、有效 Key 和任意 Key；无效凭据只获得匿名 public 权限。private 模型仍须有效用户身份或被授权的 Key。`POST/GET /api/v1/api-keys`、`DELETE /api/v1/api-keys/{id}`、`GET/POST/DELETE /api/v1/models/access-key` 和旧版 `PUT` 均使用 VOS 账户 token。注册模型时可通过 `access_key` 和 `model_access_keys` 同时配置模型访问 Key；厂商 `api_key` 仍只供访问上游。完整示例见[统一接入指南](docs/application-integration.md#api-key安装后的生成设置与修改)和应用内「API 文档 → 应用接入 → API Key 设置与修改」。
 
 ### Complete API documentation
 
 [Full API index](docs/api-reference.md) and [unified application integration](docs/application-integration.md) cover registration, scheduling/direct admission, node heartbeats and resource budgets, model visibility/capabilities, personal/model keys, Auto configuration, selected-file downloads and stop receipts. The application API tabs ship the same contracts. Missing/invalid resource bindings now return specific 503 business codes; registration alone does not approve a model budget.
 
-Registration `scheduler.mode=direct` is now an input alias for the same persisted `routing.direct` setting used by the upstream UI. The API response and UI reflect one value. Generated model keys are returned once; custom keys are not echoed and revoke returns `key:null`. See [full request/response examples](docs/api-reference.md#model-key-response-behavior--模型-key-返回值).
+Registration `scheduler.mode=direct` is now an input alias for the same persisted `routing.direct` setting used by the upstream UI. The API response and UI reflect one value. New model keys are named, can expire independently, and coexist with existing keys. Generated secrets are shown once. Custom secrets are not echoed. Legacy PUT and registration continue to manage the legacy key. See [full request/response examples](docs/api-reference.md#model-key-response-behavior--模型-key-返回值).
 
 网关管理 API 的成功响应使用具名 JSON Schema（包括注册/心跳分支、public/private、路由策略、Auto、个人与模型 Key、驻留和等待队列）。上游创建返回 201，删除上游/注册返回 204 无正文。应用内网关与调度 API 展开后可查看路径/查询参数、嵌套请求及各状态响应字段，不再只列状态码；接口说明按运行版本提供。`scripts/check_api_documentation.py` 同时检查中英文请求/响应结构和管理接口成功响应覆盖。
 

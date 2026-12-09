@@ -11,7 +11,15 @@ const contextual=ref(false),lanAddress=ref('')
 const connection=ref<{model?:string,key:string}|null>(null)
 const connectionPanel=ref<HTMLElement>()
 const locked=computed(()=>busy.value||recovering.value||!ready.value)
-const visibleKeys=computed(()=>keys.value.filter(key=>Array.isArray(key.models)===(mode.value==='model')))
+const activeModel=computed(()=>models.value.find(m=>m.upstream_id+'/'+m.id===model.value))
+const visibleKeys=computed(()=>[...keys.value].sort((a,b)=>Number(b.active)-Number(a.active)||b.created_at.localeCompare(a.created_at)))
+const modelKeyPath='/api/v1/models/access-key'
+function modelQuery(keyId?:string){
+ const target=activeModel.value
+ const query=new URLSearchParams({upstream_id:target.upstream_id,model:target.qualified})
+ if(keyId)query.set('key_id',keyId)
+ return modelKeyPath+'?'+query.toString()
+}
 let session=0,retry:ReturnType<typeof setTimeout>|undefined
 const current=(id:number)=>id===session&&dialog.value?.open
 const request=(path:string,body?:unknown,method?:string)=>gatewayRequest(path,body,method,true)
@@ -41,12 +49,13 @@ function recover(e:unknown,id:number):boolean {
 }
 async function load(id:number,afterWrite=false){
  try{
-  const listed=await request('/api/v1/api-keys')
-  if(!current(id))return
   const catalog=await request('/api/v1/models')
   if(!current(id))return
-  keys.value=listed.keys||[]
   models.value=(catalog.models||[]).filter((m:any)=>m.visibility_manageable)
+  const listed=mode.value==='personal'?await request('/api/v1/api-keys')
+   :activeModel.value?await request(modelQuery()):{keys:[]}
+  if(!current(id))return
+  keys.value=(listed.keys||[]).filter((key:any)=>mode.value==='model'||!Array.isArray(key.models))
   recovering.value=false
   ready.value=true
  }catch(e){
@@ -60,7 +69,7 @@ async function open(target?:string){
  if(dialog.value?.open)return
  dialog.value?.showModal()
  const id=++session
- clearResult();supplied.value='';keys.value=[];models.value=[];confirm.value='';error.value=''
+ clearResult();name.value='';days.value=0;supplied.value='';keys.value=[];models.value=[];confirm.value='';error.value=''
  recovering.value=false;ready.value=false;busy.value=true
  contextual.value=Boolean(target)
  mode.value=target?'model':'personal'
@@ -91,22 +100,33 @@ async function run(action:(id:number)=>Promise<void>){
  catch(e){if(current(id))error.value=recover(e,id)?props.t('连接恢复后可重试，输入已保留。'):safeError(e)}
  finally{if(current(id))busy.value=false}
 }
-async function create(){await run(async id=>{
- const result=await request('/api/v1/api-keys',{name:name.value,expires_in_days:Number(days.value)})
- if(current(id)){name.value='';await showConnection(result.api_key)}
-})}
-async function modelKey(value:string|boolean|null){
+async function changeScope(nextMode=mode.value){
+ mode.value=nextMode
+ clearResult();confirm.value='';keys.value=[];name.value='';days.value=0;supplied.value='';error.value=''
+ const id=session
+ busy.value=true;ready.value=false
+ try{await load(id)}finally{if(current(id))busy.value=false}
+}
+async function create(custom=false){
  await run(async id=>{
-  const target=models.value.find(m=>m.upstream_id+'/'+m.id===model.value)
-  if(!target)return
-  const result=await request('/api/v1/models/access-key',{upstream_id:target.upstream_id,model:target.qualified,access_key:value},'PUT')
+  const data={name:name.value,expires_in_days:Number(days.value)}
+  const target=activeModel.value
+  const result=mode.value==='personal'
+   ?await request('/api/v1/api-keys',data)
+   :await request(modelKeyPath,{...data,upstream_id:target.upstream_id,model:target.qualified,
+       ...(custom?{access_key:supplied.value}:{})},'POST')
   if(!current(id))return
-  const key=typeof value==='string'?value:result.model_access_keys?.[0]?.api_key
-  supplied.value=''
-  if(key)await showConnection(key,target.qualified)
+  name.value='';supplied.value=''
+  if(result.api_key)await showConnection(result.api_key,mode.value==='model'?target.qualified:undefined)
  })
 }
-async function revoke(keyId:string){await run(async id=>{await request('/api/v1/api-keys/'+encodeURIComponent(keyId),undefined,'DELETE');if(current(id))confirm.value=''})}
+async function revoke(keyId:string){
+ await run(async id=>{
+  const path=mode.value==='model'?modelQuery(keyId):'/api/v1/api-keys/'+encodeURIComponent(keyId)
+  await request(path,undefined,'DELETE')
+  if(current(id))confirm.value=''
+ })
+}
 function requested(event:Event){void open((event as CustomEvent<string>).detail)}
 onMounted(()=>window.addEventListener('vscheduler:model-key',requested))
 onUnmounted(()=>{resetDialog();window.removeEventListener('vscheduler:model-key',requested)})
@@ -117,23 +137,21 @@ async function copy(value:string){try{await navigator.clipboard.writeText(value)
  <dialog ref="dialog" class="keys-dialog" @cancel.prevent="close">
   <div class="title"><h2>{{t(contextual?(model==='auto/auto'?'Auto 访问 Key':'模型访问 Key'):'API Key 管理')}}</h2><button class="quiet" :aria-label="t('关闭')" @click="close">×</button></div>
   <p>{{t('外部 Agent 使用 Key 调用；VOS 账户鉴权继续可用。Key 只允许推理和查询模型，不允许管理配置。')}}</p>
-  <div v-if="!contextual" class="tabs"><button class="quiet" :aria-pressed="mode==='personal'" @click="mode='personal';clearResult();confirm=''">{{t('个人 Key')}}</button><button class="quiet" :aria-pressed="mode==='model'" @click="mode='model';clearResult();confirm=''">{{t('模型专用 Key')}}</button></div>
+  <div v-if="!contextual" class="tabs"><button class="quiet" :aria-pressed="mode==='personal'" :disabled="busy || recovering" @click="changeScope('personal')">{{t('个人 Key')}}</button><button class="quiet" :aria-pressed="mode==='model'" :disabled="busy || recovering" @click="changeScope('model')">{{t('模型专用 Key')}}</button></div>
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <p v-if="recovering" role="status">{{t('正在恢复 VOS 会话，已加载的数据仍可查看。')}}</p>
-  <form v-if="mode==='personal'" @submit.prevent="create">
-   <p>{{t('个人 Key 的模型权限跟随所属 VOS 用户，账户停用或 Key 撤销后无法再访问私有模型。')}}</p>
+  <p v-if="mode==='personal'">{{t('个人 Key 的模型权限跟随所属 VOS 用户，账户停用或 Key 撤销后无法再访问私有模型。')}}</p>
+  <section v-else>
+   <p v-if="model==='auto/auto'">{{t('只要还有有效的 Auto 专用 Key，匿名 Auto 调用就会关闭。VOS 登录和个人 Key 仍可调用。')}}</p>
+   <p v-else>{{t('模型专用 Key 仅授权选中的私有模型；public 模型无需 Key，也接受有效或任意填写的 Key。')}}</p>
+   <label>{{t('模型')}}<select v-model="model" :disabled="contextual||locked" @change="changeScope()"><option value="" disabled>{{t('选择模型')}}</option><option v-for="m in models" :key="m.upstream_id+'/'+m.id" :value="m.upstream_id+'/'+m.id">{{m.qualified}}{{m.effective_visibility?' · '+m.effective_visibility:''}}</option></select></label>
+  </section>
+  <form v-if="mode==='personal'||activeModel" @submit.prevent="create()">
    <label>{{t('Key 名称')}}<input v-model="name" required maxlength="80" :placeholder="t('例如：外部 Agent')"></label>
    <label>{{t('有效期')}}<select v-model="days"><option :value="0">{{t('不设到期时间')}}</option><option :value="30">30 {{t('天')}}</option><option :value="90">90 {{t('天')}}</option><option :value="365">365 {{t('天')}}</option></select></label>
    <button type="submit" :disabled="locked||!name.trim()">{{t('生成 Key')}}</button>
   </form>
-  <section v-else>
-   <p v-if="model==='auto/auto'">{{t('设置 Auto 专用 Key 会关闭匿名 Auto 调用。VOS 登录和个人 Key 仍可调用。Auto 专用 Key 只会路由到公开候选模型。撤销后恢复匿名 Auto 调用。')}}</p>
-   <p v-else>{{t('模型专用 Key 仅授权选中的私有模型；public 模型无需 Key，也接受有效或任意填写的 Key。')}}</p>
-   <label>{{t('模型')}}<select v-model="model" :disabled="contextual||locked" @change="clearResult();confirm=''"><option value="" disabled>{{t('选择模型')}}</option><option v-for="m in models" :key="m.upstream_id+'/'+m.id" :value="m.upstream_id+'/'+m.id">{{m.qualified}}{{m.effective_visibility?' · '+m.effective_visibility:''}}</option></select></label>
-   <div class="actions"><button :disabled="locked||!model" @click="modelKey(true)">{{t('生成并替换模型 Key')}}</button><button class="quiet" :disabled="locked||!model" @click="confirm='model'">{{t('撤销模型 Key')}}</button></div>
-   <details><summary>{{t('设置已有 Key')}}</summary><label>{{t('访问 Key（至少 16 个字符）')}}<input v-model="supplied" type="password" autocomplete="off" minlength="16" maxlength="512"></label><button :disabled="locked||!model||supplied.length<16" @click="modelKey(supplied)">{{t('设置并替换')}}</button></details>
-   <div v-if="confirm==='model'" class="actions"><span>{{t(model==='auto/auto'?'撤销后将恢复匿名 Auto 调用，确认撤销？':'撤销后该 Key 无法访问私有模型，确认撤销？')}}</span><button :disabled="locked" @click="modelKey(null);confirm=''">{{t('确认撤销')}}</button><button class="quiet" @click="confirm=''">{{t('取消')}}</button></div>
-  </section>
+  <details v-if="mode==='model'&&activeModel"><summary>{{t('使用自定义 Key')}}</summary><label>{{t('访问 Key（至少 16 个字符）')}}<input v-model="supplied" type="password" autocomplete="off" minlength="16" maxlength="512"></label><button :disabled="locked||!name.trim()||supplied.length<16" @click="create(true)">{{t('新增自定义 Key')}}</button></details>
   <section v-if="connection" ref="connectionPanel" class="new-secret" aria-labelledby="key-lan-title" tabindex="-1">
    <h3 id="key-lan-title">{{t('局域网客户端配置')}}</h3>
    <p>{{t(connection.model?'在客户端选择 OpenAI 兼容接口，并填写下列三项。':'在客户端选择 OpenAI 兼容接口，填写下列地址和 Key。模型 ID 从该 Key 可见的模型列表中选择。')}}</p>
@@ -147,9 +165,9 @@ async function copy(value:string){try{await navigator.clipboard.writeText(value)
    <p v-if="copied" role="status">{{t('已复制')}}</p>
   </section>
   <p>{{t('OpenAI 使用 Authorization: Bearer KEY；Anthropic 使用 x-api-key: KEY。')}}</p>
-  <template v-if="!contextual">
-  <h3>{{t('我的 Key')}}</h3><p v-if="!visibleKeys.length&&!locked">{{t('还没有 API Key。')}}</p>
-  <div v-for="key in visibleKeys" :key="key.id" class="key-row"><div><strong>{{key.name}}</strong><code>{{key.prefix}}…</code><small>{{t(key.active?'可用':'已撤销或已过期')}} · {{key.expires_at?new Date(key.expires_at).toLocaleDateString():t('不设到期时间')}}</small><small v-if="key.models?.length">{{key.models.join(', ')}}</small></div><button v-if="key.active&&confirm!==key.id" class="quiet" :disabled="locked" @click="confirm=key.id">{{t('撤销')}}</button><div v-if="confirm===key.id"><button :disabled="locked" @click="revoke(key.id)">{{t('确认撤销')}}</button><button class="quiet" @click="confirm=''">{{t('取消')}}</button></div></div>
+  <template v-if="mode==='personal'||activeModel">
+  <h3>{{t(mode==='personal'?'我的 Key':'此模型的 Key')}}</h3><p v-if="!visibleKeys.length&&!locked">{{t('还没有 API Key。')}}</p>
+  <div v-for="key in visibleKeys" :key="key.id" class="key-row"><div><strong>{{key.name}}</strong><code>{{key.prefix}}…</code><small>{{t(key.active?'可用':key.revoked_at?'已撤销':'已过期')}} · {{key.expires_at?new Date(key.expires_at).toLocaleDateString():t('不设到期时间')}}</small><small>{{t('创建时间')}} {{new Date(key.created_at).toLocaleDateString()}}</small></div><button v-if="key.active&&confirm!==key.id" class="quiet" :disabled="locked" @click="confirm=key.id">{{t('撤销')}}</button><div v-if="confirm===key.id"><button :disabled="locked" @click="revoke(key.id)">{{t('确认撤销')}}</button><button class="quiet" @click="confirm=''">{{t('取消')}}</button></div></div>
   </template>
  </dialog>
 </template>

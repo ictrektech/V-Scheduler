@@ -33,6 +33,8 @@ struct Key {
     hash: String,
     #[serde(default)]
     models: Option<Vec<String>>,
+    #[serde(default)]
+    managed: bool,
     created_at: DateTime<Utc>,
     expires_at: Option<DateTime<Utc>>,
     revoked_at: Option<DateTime<Utc>>,
@@ -130,12 +132,12 @@ pub(super) fn configure_models(g: &Gateway, owner: &str, settings: Vec<(String,V
             else {Some(value.as_str().filter(|s|s.len()>=16 && s.len()<=512 && s.bytes().all(|c|c.is_ascii_graphic()))
                 .ok_or_else(||Failure::new(422,"access_key must be null, true, or a 16..512 character secret"))?.to_owned())};
         let hash=secret.as_ref().map(|s|format!("{:x}",Sha256::digest(s)));
-        if hash.as_ref().is_some_and(|hash|next.keys.iter().any(|k|safe_secret_eq(&k.hash,hash) && (k.owner!=owner || k.models.is_none() || !k.active() || targets_auto(k.models.as_deref()) != (model == AUTO_MODEL_KEY)))) {
+        if hash.as_ref().is_some_and(|hash|next.keys.iter().any(|k|safe_secret_eq(&k.hash,hash) && (k.owner!=owner || k.models.is_none() || k.managed || !k.active() || targets_auto(k.models.as_deref()) != (model == AUTO_MODEL_KEY)))) {
             return Err(Failure::new(409,"access key is already used or revoked; choose a new secret"));
         }
-        // A model has one active model credential. Rotating it leaves personal
-        // credentials and other models sharing the previous key intact.
+        // Keep the legacy registration/rotation slot separate from named keys.
         for key in &mut next.keys {
+            if key.managed { continue; }
             if let Some(models)=&mut key.models {
                 models.retain(|target|target!=&model);
                 if models.is_empty() && key.revoked_at.is_none() {key.revoked_at=Some(Utc::now());}
@@ -148,7 +150,7 @@ pub(super) fn configure_models(g: &Gateway, owner: &str, settings: Vec<(String,V
             } else {
                 if next.keys.len()>=4096 {return Err(Failure::new(409,"API key store is full"));}
                 let key=Key {id:uuid::Uuid::new_v4().to_string(),owner:owner.into(),name:format!("Model: {model}"),prefix:if secret.starts_with("vs-key-") && secret.len()==71 {secret[..15].into()} else {format!("custom-{}",&hash[..8])},hash,
-                    models:Some(vec![model.clone()]),created_at:Utc::now(),expires_at:None,revoked_at:None};
+                    models:Some(vec![model.clone()]),managed:false,created_at:Utc::now(),expires_at:None,revoked_at:None};
                 let view=key.view();next.keys.push(key);view
             };
             let mut row=json!({"model":model,"key":view});
@@ -162,14 +164,26 @@ pub(super) fn configure_models(g: &Gateway, owner: &str, settings: Vec<(String,V
 
 pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Request) -> Api<Response> {
     if !identity.vos_user || identity.api_key_id.is_some() {return Err(Failure::new(403,"model access key management requires a VOS account token"));}
-    let bytes=axum::body::to_bytes(request.into_body(),8192).await.map_err(|_|Failure::new(413,"model key request too large"))?;
-    let payload:Value=serde_json::from_slice(&bytes).map_err(|_|Failure::new(422,"invalid model key request"))?;
+    let method = request.method().clone();
+    let payload: Value = match method.as_str() {
+        "GET" | "DELETE" => {
+            let axum::extract::Query(query) =
+                axum::extract::Query::<std::collections::HashMap<String, String>>::try_from_uri(request.uri())
+                    .map_err(|_| Failure::new(422, "invalid model key query"))?;
+            json!(query)
+        }
+        "POST" | "PUT" => {
+            let bytes = axum::body::to_bytes(request.into_body(), 8192).await
+                .map_err(|_| Failure::new(413, "model key request too large"))?;
+            serde_json::from_slice(&bytes).map_err(|_| Failure::new(422, "invalid model key request"))?
+        }
+        _ => return Err(Failure::new(405, "method not allowed")),
+    };
     if text(&payload, "upstream_id") == "auto" && text(&payload, "model") == "auto" {
         if !identity.admin || !owner(g, &identity.owner).await?.admin {
             return Err(Failure::new(403, "Auto access key management requires a current VOS administrator"));
         }
-        let value = payload.get("access_key").ok_or_else(|| Failure::new(422, "access_key is required"))?.clone();
-        return Ok(model_key_response(configure_models(g, &identity.owner, vec![(AUTO_MODEL_KEY.into(), value)])?));
+        return Ok(model_key_response(manage_model(g, &identity.owner, AUTO_MODEL_KEY, method.as_str(), &payload)?));
     }
     let target={
         let r=g.registry.lock().unwrap();
@@ -183,17 +197,95 @@ pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Requ
         let key_owner = if administrator_owned { &identity.owner } else { &u.owner };
         (key_owner.clone(), format!("{}/{}",u.id,m.id), u.owner.clone(), u.source.clone(), administrator_owned)
     };
-    let value=payload.get("access_key").ok_or_else(||Failure::new(422,"access_key is required"))?.clone();
     let current_owner=owner(g,&target.0).await?;
     if target.4 && !(identity.admin && current_owner.admin) {return Err(Failure::new(403,"system model keys require a current VOS administrator"));}
     let result={
         let r=g.registry.lock().unwrap();
         let u=r.upstreams.get(text(&payload,"upstream_id")).filter(|u|u.owner==target.2 && u.source==target.3)
             .ok_or_else(||Failure::new(409,"model ownership changed; refresh and retry"))?;
-        if r.model_by_id(u,text(&payload,"model"),identity).is_none(){return Err(Failure::new(404,"model not found"));}
-        configure_models(g,&target.0,vec![(target.1,value)])?
+        let model = r.model_by_id(u, text(&payload, "model"), identity)
+            .ok_or_else(|| Failure::new(404, "model not found"))?;
+        if format!("{}/{}", u.id, model.id) != target.1 {
+            return Err(Failure::new(409, "model changed; refresh and retry"));
+        }
+        manage_model(g, &target.0, &target.1, method.as_str(), &payload)?
     };
     Ok(model_key_response(result))
+}
+
+fn manage_model(g: &Gateway, owner: &str, model: &str, method: &str, payload: &Value) -> Api<Value> {
+    if method == "PUT" {
+        let value = payload.get("access_key").ok_or_else(|| Failure::new(422, "access_key is required"))?;
+        return configure_models(g, owner, vec![(model.into(), value.clone())]);
+    }
+    let targets_model = |key: &Key| key.models.as_ref().is_some_and(|models| models.iter().any(|target| target == model));
+    let mut store = g.api_keys.lock().unwrap();
+    if method == "GET" {
+        return Ok(json!({"keys": store.keys.iter().filter(|key| targets_model(key)).map(Key::view).collect::<Vec<_>>()}));
+    }
+    let mut next = store.clone();
+    let result = if method == "DELETE" {
+        let id = text(payload, "key_id");
+        if id.is_empty() { return Err(Failure::new(422, "key_id is required")); }
+        let key = next.keys.iter_mut().find(|key| key.id == id && targets_model(key))
+            .ok_or_else(|| Failure::new(404, "model key not found"))?;
+        // A legacy custom credential may be shared. Detach only this model.
+        let models = key.models.as_mut().unwrap();
+        if models.len() > 1 {
+            models.retain(|target| target != model);
+        } else if key.revoked_at.is_none() {
+            key.revoked_at = Some(Utc::now());
+        }
+        json!({"key": key.view()})
+    } else {
+        let form: CreateModelKey = serde_json::from_value(payload.clone())
+            .map_err(|_| Failure::new(422, "name and optional expires_in_days or access_key are required"))?;
+        if !valid_name_and_expiry(&form.name, form.expires_in_days) {
+            return Err(Failure::new(422, "invalid API key name or expiry"));
+        }
+        if next.keys.len() >= 4096 || next.keys.iter().filter(|key| targets_model(key) && key.active()).count() >= 32 {
+            return Err(Failure::new(409, "model API key limit reached; revoke unused keys"));
+        }
+        let generated = form.access_key.is_none();
+        let secret = match form.access_key { Some(value) => value, None => secret()? };
+        if !(16..=512).contains(&secret.len()) || !secret.bytes().all(|c| c.is_ascii_graphic()) {
+            return Err(Failure::new(422, "access_key must be a 16..512 character secret"));
+        }
+        let hash = format!("{:x}", Sha256::digest(&secret));
+        if next.keys.iter().any(|key| safe_secret_eq(&key.hash, &hash)) {
+            return Err(Failure::new(409, "access key is already used or revoked; choose a new secret"));
+        }
+        let key = Key {
+            id: uuid::Uuid::new_v4().to_string(), owner: owner.into(), name: form.name.trim().into(),
+            prefix: if generated { secret[..15].into() } else { format!("custom-{}", &hash[..8]) },
+            hash, models: Some(vec![model.into()]), managed: true, created_at: Utc::now(), revoked_at: None,
+            expires_at: expiration(form.expires_in_days),
+        };
+        let mut response = json!({"key":key.view()});
+        if generated { response["api_key"] = json!(secret); }
+        next.keys.push(key);
+        response
+    };
+    next.save()?;
+    *store = next;
+    Ok(result)
+}
+
+#[derive(Deserialize)]
+struct CreateModelKey {
+    name: String,
+    #[serde(default)]
+    expires_in_days: u32,
+    access_key: Option<String>,
+}
+
+fn valid_name_and_expiry(name: &str, days: u32) -> bool {
+    let name = name.trim();
+    !name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control) && days <= 3650
+}
+
+fn expiration(days: u32) -> Option<DateTime<Utc>> {
+    (days > 0).then(|| Utc::now() + chrono::Duration::days(days.into()))
 }
 
 fn model_key_response(result: Value) -> Response {
@@ -245,16 +337,16 @@ pub(super) async fn handle(g: &Gateway, identity: &Identity, request: Request) -
         let bytes=axum::body::to_bytes(request.into_body(),4096).await.map_err(|_|Failure::new(413,"API key request too large"))?;
         let value:Create=serde_json::from_slice(&bytes).map_err(|_|Failure::new(422,"name and optional expires_in_days are required"))?;
         let name=value.name.trim();
-        if name.is_empty() || name.chars().count()>80 || name.chars().any(char::is_control) || value.expires_in_days>3650 {
+        if !valid_name_and_expiry(name, value.expires_in_days) {
             return Err(Failure::new(422,"invalid API key name or expiry"));
         }
         owner(g,&identity.owner).await?;
         let secret=secret()?;
         let key=Key {id:uuid::Uuid::new_v4().to_string(),owner:identity.owner.clone(),name:name.into(),prefix:secret[..15].into(),
-            hash:format!("{:x}",Sha256::digest(&secret)),models:None,created_at:Utc::now(),revoked_at:None,
-            expires_at:if value.expires_in_days==0 {None} else {Some(Utc::now()+chrono::Duration::days(value.expires_in_days.into()))}};
+            hash:format!("{:x}",Sha256::digest(&secret)),models:None,managed:false,created_at:Utc::now(),revoked_at:None,
+            expires_at:expiration(value.expires_in_days)};
         let mut store=g.api_keys.lock().unwrap();
-        if store.keys.len()>=4096 || store.keys.iter().filter(|k|k.owner==identity.owner && k.active()).count()>=32 {
+        if store.keys.len()>=4096 || store.keys.iter().filter(|k|k.owner==identity.owner && k.models.is_none() && k.active()).count()>=32 {
             return Err(Failure::new(409,"API key limit reached; revoke unused keys"));
         }
         let mut next=store.clone();next.keys.push(key.clone());next.save()?;*store=next;

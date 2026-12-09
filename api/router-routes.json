@@ -1907,10 +1907,37 @@
   {
     "auth": "manage",
     "group": "manage",
+    "method": "GET",
+    "path": "/api/v1/models/access-key",
+    "summary": "列出模型的访问 Key",
+    "desc": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 列出作用域包含目标模型的 Key，包括已有、过期和撤销的 Key。空列表返回 keys:[]。元数据不返回密钥或哈希。",
+    "example": "curl -X GET \"$GATEWAY/api/v1/models/access-key?upstream_id=source&model=example%2Fmodel\" -H \"Authorization: Bearer $VOS_TOKEN\""
+  },
+  {
+    "auth": "manage",
+    "group": "manage",
+    "method": "POST",
+    "path": "/api/v1/models/access-key",
+    "summary": "新增具名模型访问 Key",
+    "desc": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 新增 Key 并保留其他 Key。name 去掉首尾空白后为 1–80 字符且不能含控制字符。expires_in_days 默认 0（不过期），也可填写 1–3650 的有效天数整数。省略 access_key 或填 null 时生成密钥，明文仅在 api_key 返回一次。自定义 Key 为 16–512 位可打印且不含空白的 ASCII 字符，只返回元数据。单模型最多 32 把有效 Key，全局最多 4096 条记录。重复或已撤销的密钥不能复用。重试可能新增第二把。",
+    "example": "curl -X POST \"$GATEWAY/api/v1/models/access-key\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"upstream_id\":\"source\",\"model\":\"example/model\",\"name\":\"External Agent\",\"expires_in_days\":90}'"
+  },
+  {
+    "auth": "manage",
+    "group": "manage",
+    "method": "DELETE",
+    "path": "/api/v1/models/access-key",
+    "summary": "撤销指定模型访问 Key",
+    "desc": "使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 使用模型 Key 列表中的 key_id 撤销指定 Key。旧 Key 若由多个模型共用，仅移除本次请求指定的模型。返回更新后的元数据。重复撤销已撤销的单模型 Key 仍成功。已解绑的共享 Key 再次对该模型撤销返回 404。",
+    "example": "curl -X DELETE \"$GATEWAY/api/v1/models/access-key?upstream_id=source&model=example%2Fmodel&key_id=KEY_ID\" -H \"Authorization: Bearer $VOS_TOKEN\""
+  },
+  {
+    "auth": "manage",
+    "group": "manage",
     "method": "PUT",
     "path": "/api/v1/models/access-key",
-    "summary": "设置、轮换或撤销模型 Key",
-    "desc": "仅模型所属 VOS 用户或管理员凭 VOS token 可修改。access_key=true 生成，字符串设置（16..512 位可打印 ASCII），null 撤销。只授权该模型，旧 Key 立即失效；不改变 public/private，不修改上游厂商 api_key。 Auto 的 upstream_id 和 model 均填写 auto，需当前 VOS 管理员。响应标识为 auto/auto。设置后关闭匿名 Auto 调用，专用 Key 只在公开候选中选型。撤销后恢复匿名调用。Auto Key 不与实体模型共用。",
+    "summary": "轮换或撤销旧版模型访问 Key",
+    "desc": "旧版 PUT 和注册操作只轮换或撤销旧 Key。POST 新增的具名 Key 继续有效。最后一把有效 Auto Key 失效后恢复匿名 Auto 调用。 使用上游所有者或管理员的 VOS Bearer token。系统模型和 Auto 仅允许当前 VOS 管理员管理。Auto 的 upstream_id 和 model 均填写 auto，其他目标使用上游 ID 和目录中的完整模型 ID。响应为 JSON，返回 Cache-Control: no-store。 access_key 为 true 生成，字符串设置，null 撤销。",
     "example": "curl -X PUT \"$GATEWAY/api/v1/models/access-key\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"upstream_id\":\"deepseek\",\"model\":\"api.deepseek.com/deepseek-flash\",\"access_key\":true}'"
   },
   {

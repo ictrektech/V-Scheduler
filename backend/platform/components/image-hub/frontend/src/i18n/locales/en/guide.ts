@@ -8,6 +8,9 @@ export default {
       'Relay third-party images through this registry: when pushing, keep the full upstream image name; when pulling, use socat + 127.0.0.1 to avoid HTTPS and retag to restore the upstream name. The image-hub.sh one-liner is recommended (it creates and cleans up socat automatically).',
     address: 'Registry Address',
     addressHint: ' (host-network HTTP, no auth)',
+    loopbackOnly: 'This address works on the VOS host. To run from another machine, set up SSH local port forwarding, or set SCHEDULER_IMAGE_HUB_BIND in the VOS app configuration to a trusted LAN address reachable by the source and destination. Reopen the guide after applying the setting.',
+    sshForward: 'If you have SSH access to the VOS host, run this on the Docker machine. Replace the SSH login target, keep the connection open, then run the commands below in another terminal.',
+    exactRef: 'For push, copy the exact repository and tag from docker image ls on the source machine. Include the upstream registry hostname.',
     chooseAddress: 'Select a NIC address',
     copy: 'Copy',
     upstream: 'Upstream Image',
@@ -18,12 +21,12 @@ export default {
     upload: {
       title: '1. Push Image (run on the image source machine)',
       oneTitle:
-        'One-liner push (the script sets up socat, tags, pushes and cleans up socat automatically)',
+        'Push with one command',
     },
     download: {
       title: '2. Pull Image (run on the target machine; the name matches upstream after pulling)',
       oneTitle:
-        'One-liner pull (the script sets up socat, pulls, restores the upstream name and cleans up socat automatically)',
+        'Pull with one command',
     },
     mode: {
       one: 'One-liner (recommended)',
@@ -32,9 +35,9 @@ export default {
     noCommand: 'Enter a valid upstream image name and select a registry address',
     downloadAlt: 'Or download and run it:',
     prereq:
-      'The target machine needs docker and socat; the script does not hard-code addresses; pass one via --ih-addr.',
+      'Run against the local Docker daemon. Remote LAN addresses also require socat.',
     copyAll: 'Copy All',
-    manualHint: 'Run the steps manually (the last step stops the background socat process)',
+    manualHint: 'Run individual steps in the same Bash session. If a relay was started, run the stop step after completion or failure.',
     principles: {
       title: 'How It Works & Notes',
       colon: ': ',
