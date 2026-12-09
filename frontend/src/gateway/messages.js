@@ -1,5 +1,6 @@
 "use strict";
 export const VRouterMessages = {
+"部署使用完整模型 ID，ACCESS_TOKEN 可填写 VOS 用户 token 或允许该部署的 V-Scheduler Key。":{"en": "Use the full deployment model ID with a VOS user token or a V-Scheduler key authorized for that deployment.", "zh-TW": "部署使用完整模型 ID，ACCESS_TOKEN 可填寫 VOS 使用者權杖或允許該部署的 V-Scheduler Key。"},
 "图像生成成功":{"en": "Image generation succeeded", "zh-TW": "圖像產生成功"},
 "图像任务失败":{"en": "Image generation job failed", "zh-TW": "圖像產生任務失敗"},
 "图像任务返回无效标识":{"en": "The image job returned an invalid ID", "zh-TW": "圖像任務回傳無效 ID"},
