@@ -2699,7 +2699,8 @@
             }
           },
           "max_completion_tokens": {
-            "type": "integer"
+            "type": "integer",
+            "description": "已校准的 Ollama 对话模型可用此整数字段替代 max_tokens，共用已批准的输出预算。省略时采用 max_tokens 或已配置的默认值。字段冲突或超出预算时返回 HTTP 422。"
           },
           "n": {
             "type": "integer"

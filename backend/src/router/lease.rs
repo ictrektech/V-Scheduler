@@ -508,6 +508,14 @@ pub(super) fn validate(
                 }
             }
             if u.role == "generate" {
+                if !value["max_completion_tokens"].is_null() {
+                    if !value["max_tokens"].is_null() || !value["max_output_tokens"].is_null() {
+                        return Err(Failure::new(422, "specify only one output token limit"));
+                    }
+                    let completion_tokens = value.as_object_mut().unwrap()
+                        .remove("max_completion_tokens").unwrap();
+                    value["max_tokens"] = completion_tokens;
+                }
                 if value["max_tokens"].is_null() && value["max_output_tokens"].is_null() {
                     value["max_tokens"] = p["limits"]["max_tokens"].clone();
                 }

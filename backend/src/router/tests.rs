@@ -1821,6 +1821,18 @@ fn calibrated_ollama_defaults_are_enforced_before_native_execution() {
     let mut bounded = json!({"messages":[{"role":"user","content":"hello"}],"max_tokens":8});
     lease::validate(&approval, &u, &mut bounded, 100).unwrap();
     assert_eq!(bounded["options"]["num_predict"], 8, "the requested output must not expand to the calibrated maximum");
+    let mut openai = json!({"max_completion_tokens":8});
+    lease::validate(&approval, &u, &mut openai, 100).unwrap();
+    assert_eq!(openai["max_tokens"], 8);
+    assert_eq!(openai["options"]["num_predict"], 8);
+    assert!(openai.get("max_completion_tokens").is_none());
+    for mut invalid in [
+        json!({"max_completion_tokens":129}),
+        json!({"max_completion_tokens":8,"max_tokens":9}),
+        json!({"max_completion_tokens":8,"max_output_tokens":9}),
+    ] {
+        assert!(lease::validate(&approval, &u, &mut invalid, 100).is_err());
+    }
     for (key, value) in [("num_ctx",513),("num_thread",5),("num_gpu",1),("num_batch",129),("num_predict",129)] {
         let mut oversized = request.clone();
         oversized["options"][key]=json!(value);

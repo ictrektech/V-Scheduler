@@ -2699,7 +2699,8 @@
             }
           },
           "max_completion_tokens": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Calibrated Ollama chat models accept this integer as an alternative to max_tokens, using the same approved output budget. Omit it to use max_tokens or the configured default. Conflicting fields or an exceeded budget return HTTP 422."
           },
           "n": {
             "type": "integer"

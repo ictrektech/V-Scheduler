@@ -424,6 +424,8 @@ Use gateway base `/api/com.ictrek.v-scheduler` on the VOS origin, or `http://v-s
 | GET | `/model-budgets` | List built-in model budgets |
 | POST | `/model-budgets/calibrate` | Calibrate or directly pass a built-in model budget |
 | POST | `/model-budgets/restore` | Restore the automatic built-in model budget |
+
+Calibrated Ollama chat models accept either max_completion_tokens or max_tokens. Both use the same output budget. Sending both or exceeding the budget returns HTTP 422.
 | POST | `/enrollments` | Create enrollment invitation |
 | POST | `/enrollments/{id}/revoke` | Revoke enrollment invitation |
 | POST | `/workers/register` | Register external worker |

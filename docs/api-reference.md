@@ -361,6 +361,8 @@ Base: `http://v-scheduler:38120/api/v1`. [Complete OpenAPI](../api/openapi-v1.js
 | GET | `/model-budgets` | List built-in model budgets |
 | POST | `/model-budgets/calibrate` | Calibrate or directly pass a built-in model budget |
 | POST | `/model-budgets/restore` | Restore the automatic built-in model budget |
+
+已校准的 Ollama 对话模型可以用 max_completion_tokens 或 max_tokens 指定输出上限。两者共用同一预算，同时设置或超出预算时返回 HTTP 422。
 | POST | `/enrollments` | Create enrollment invitation |
 | POST | `/enrollments/{id}/revoke` | Revoke enrollment invitation |
 | POST | `/workers/register` | Register external worker |

@@ -1,4 +1,5 @@
 export const messages:Record<string,[string,string]>={
+ "已校准的 Ollama 对话模型可以用 max_completion_tokens 或 max_tokens 指定输出上限。两者共用同一预算，同时设置或超出预算时返回 HTTP 422。":["Calibrated Ollama chat models accept either max_completion_tokens or max_tokens. Both use the same output budget. Sending both or exceeding the budget returns HTTP 422.", "已校準的 Ollama 對話模型可以用 max_completion_tokens 或 max_tokens 指定輸出上限。兩者共用同一預算，同時設定或超出預算時傳回 HTTP 422。"],
  "内置 Ollama 在模型目录中按后端声明公布思考能力，仅支持开关的模型只提供开启和关闭。Responses 无状态推理走原生接口，使用 reasoning.effort，Chat Completions 使用 reasoning_effort。vLLM 和在线 API 按各模型声明的参数与档位接入。":["Built-in Ollama advertises the model’s thinking controls. Models with a switch offer On and Off only. Stateless Responses uses reasoning.effort and Chat Completions uses reasoning_effort. vLLM and online APIs follow the parameters and levels declared for each model.", "內建 Ollama 依模型公布推理能力，只支援開關的模型只提供開啟和關閉。無狀態 Responses 使用 reasoning.effort，Chat Completions 使用 reasoning_effort。vLLM 與線上 API 使用各模型宣告的參數與層級。"],
  "图片理解":["Image understanding", "圖片理解"],
  "工具调用":["Tool calling", "工具呼叫"],

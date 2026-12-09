@@ -134,6 +134,7 @@ curl -i "$GATEWAY/v1/chat/completions" -H "Authorization: Bearer $VOS_TOKEN" -H 
   <p>{{t('公开模型可以不带 Key、带有效 Key 或带任意 Key 调用；无效 Key 不授予私有权限。上游 DeepSeek 密钥只由网关用于请求上游。')}}</p>
   <pre>{{deepseekPublic}}</pre>
   <h4>Anthropic Messages / Auto</h4>
+  <p>{{t('已校准的 Ollama 对话模型可以用 max_completion_tokens 或 max_tokens 指定输出上限。两者共用同一预算，同时设置或超出预算时返回 HTTP 422。')}}</p>
   <p>{{t('内置 Ollama 在模型目录中按后端声明公布思考能力，仅支持开关的模型只提供开启和关闭。Responses 无状态推理走原生接口，使用 reasoning.effort，Chat Completions 使用 reasoning_effort。vLLM 和在线 API 按各模型声明的参数与档位接入。')}}</p>
   <p>{{t('使用网关 Key 设置 GATEWAY_KEY。局域网调用时，GATEWAY 填上表的网关宿主机地址。同一个聊天模型 ID（包括 Auto）可以通过 Chat Completions 或 Anthropic Messages 调用。网关按上游协议转换请求、普通响应和流式输出。')}}</p>
   <p>{{t('Auto 的 Messages 请求使用可转换的字段。thinking、提示缓存和服务端工具请使用支持这些能力的原生模型。指定模型示例中的 ID 以本机模型目录为准。')}}</p>
