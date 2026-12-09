@@ -295,7 +295,10 @@ const app = {
 
   catalogPlacementsFor(model) {
     if (model.upstream_id === "app-v-voice") {
-      return this.state.voicePlacements.filter(row => row.model_id === model.id);
+      if (model.execution_placement?.deployment_id) return [];
+      return this.state.voicePlacements.filter(row => row.model_id === model.id &&
+        !this.state.models.some(entry => entry.upstream_id === model.upstream_id &&
+          entry.id === model.id && entry.execution_placement?.deployment_id === row.deployment_id));
     }
     return this.studioPlacementsFor(model.qualified, model.upstream_id);
   },
@@ -631,6 +634,7 @@ const app = {
             const budget = this.budgetFor(m);
             const actions = [];
             const placements = this.catalogPlacementsFor(m);
+            const deployment = m.upstream_id === "app-v-voice" && m.execution_placement?.deployment_id;
             if (!m.short && m.kind !== "service" && ["api", "registered"].includes(m.upstream_source) && m.upstream_manageable !== false) {
               actions.push(`<button class="btn" onclick="app.openModelDialog(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)})">${VRouterI18n.t("编辑元数据")}</button>`);
             }
@@ -643,7 +647,7 @@ const app = {
             if (m.upstream_direct && !m.short && m.kind !== "service" && m.upstream_manageable && (admin || m.upstream_source === "api")) {
               actions.push(`<button class="btn" onclick="app.openRouting(${jsArg(m.upstream_id)})">${VRouterI18n.t("放行与路由")}</button>`);
             }
-            if (admin && !m.virtual && !m.upstream_direct && m.kind !== "service") {
+            if (admin && !deployment && !m.virtual && !m.upstream_direct && m.kind !== "service") {
               if (m.direct) {
                 actions.push(`<button class="btn" onclick="app.setModelDirect(${jsArg(m.upstream_id)}, ${jsArg(m.id)}, false)">${VRouterI18n.t("取消放行")}</button>`);
               } else if (budget && budget.mode === "direct") {
@@ -660,9 +664,9 @@ const app = {
               `<span class="mono model-identifier">${esc(m.short ? m.id : (m.name || m.qualified))}</span><div class="model-capability-tags">${(m.capabilities || []).slice(0,4).map(c=>`<span class="capability-tag">${esc(VRouterI18n.t(CAPABILITIES.find(([id])=>id===c)?.[1] || c))}</span>`).join('')}</div><div class="hint">${(m.domains || ['general']).map(id => esc(VRouterI18n.t((this.state.domainCatalog || []).find(d => d.id === id)?.name || id))).join(' · ')}</div>${m.short ? ` <span class="pill kind">${VRouterI18n.t("短名")}</span>` : ""}`,
               ({embedding:"Embedding",chat:VRouterI18n.t("对话"),unknown:VRouterI18n.t("由上游决定"),service:VRouterI18n.t("服务接口")})[m.kind] || esc(m.kind),
               `<span class="pill ${m.upstream_kind}">${kindLabel(m.upstream_kind)}</span>`,
-              `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
+              `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement || (deployment ? m.execution_placement : undefined)) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
               `${esc(VRouterI18n.t(m.upstream_name))}${!placement && !m.short && !m.virtual && m.kind !== 'service' ? `<div class="hint">${esc(VRouterI18n.t("最近一次测试"))} · ${esc(this.testResultText(m.upstream_id, m.id))}</div>` : ''}`,
-              placement ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
+              placement || deployment ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
               `<div class="model-row-actions">${!m.short && m.kind !== 'service' && !(placement && m.upstream_id === "app-v-voice") ? `<button type="button" class="btn" onclick="app.tryModel(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("测试")}</button>` : ''}<button type="button" class="btn" onclick="app.openModelCall(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("调用方式")}</button>${!placement && !m.short && m.kind !== "service" ? `<button type="button" class="btn" onclick="app.openModelSpeed(${jsArg(m.id)}, ${jsArg(m.upstream_id || 'auto')}, ${jsArg(m.name || m.qualified)})">${VRouterI18n.t("速度趋势")}</button>` : ''}${!placement && actions.length ? `<details class="catalog-actions" ${this.catalogActionOpen.has(m.qualified)?'open':''} ontoggle="app.rememberCatalogAction(${jsArg(m.qualified)},this.open)"><summary>${VRouterI18n.t('模型设置')}</summary><div>${actions.join('')}</div></details>` : ''}</div>`,
             ];
             return [row(null), ...placements.map(row)];
@@ -734,7 +738,8 @@ const app = {
     const model = this.state.models.find(m => m.qualified === qualified && m.upstream_id === upstreamId);
     if (!model) return;
     const upstream = this.state.upstreams.find(u => u.id === upstreamId);
-    const pinned = Boolean(upstream && !model.virtual && model.kind !== "service");
+    const pinned = Boolean(upstream && !model.virtual && model.kind !== "service" &&
+      !(model.upstream_id === "app-v-voice" && model.execution_placement?.deployment_id));
     const placements=this.catalogPlacementsFor(model);
     const placement=placements.find(item=>item.deployment_id===placementId);
     if (placementId && !placement) {

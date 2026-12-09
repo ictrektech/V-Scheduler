@@ -4819,7 +4819,7 @@
     },
     "/api/v1/models": {
       "get": {
-        "description": "管理视图：每个模型带上游名称、上游类型、是否短名别名等元数据。 Auto 仅向有调用权限的身份显示。配置 Auto Key 后调用 Auto 需要认证。",
+        "description": "管理视图：每个模型带上游名称、上游类型、是否短名别名等元数据。 Auto 仅向有调用权限的身份显示。配置 Auto Key 后调用 Auto 需要认证。 使用 VOS 用户令牌时，已就绪的分节点转写模型显示在 V-Voice 分组，ID 为 v-voice/<模型>@deployment-<部署ID>，声明 audio/transcriptions 能力，并以 execution_placement 返回部署 ID、执行器 ID、节点 ID、可空的节点名称和后端 ID。",
         "responses": {
           "200": {
             "description": "网关自身生成的成功 JSON 响应。",
@@ -9246,7 +9246,7 @@
     },
     "/v1/audio/transcriptions": {
       "post": {
-        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。\n\n传入 model=auto 时，网关按 audio/transcriptions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。",
+        "description": "按 model 路由并替换原生模型名；支持 multipart/form-data，上游响应（含 SSE、二进制和错误）原样转发。上传上限 32 MiB；能力与参数取决于上游。指定 X-VRouter-Upstream 时需登录，使用上游原生请求体，可省略 model。 热词模型可透传 hotwords 文本、hotwords_file UTF-8 文件、hotwords_set 已保存热词集 ID（可重复，与文本/文件在服务端合并去重）和 hotwords_score；V-Router 不解析或改写热词内容。timestamp_granularities[] 也原样透传；V-Voice 的 verbose_json 可返回 OpenAI 风格 words/segments，具体能力以发现元数据为准。V-Voice 模型还可透传 speaker_model（填 v-voice/ 前缀的声纹模型 ID，V-Router 在转发边界还原为原生 ID）与 speaker_threshold，提供时 verbose_json 附带 speaker 归属块，V-Router 不裁剪。\n\n传入 model=auto 时，网关按 audio/transcriptions 能力的独立候选名单选型，只选择可见、兼容且有可用容量的上游。调用者需要 Auto 权限，不可同时传 X-VRouter-Upstream。空名单时自动发现兼容模型。没有合格候选返回 503。响应头 X-VScheduler-Auto-Model 和 X-VScheduler-Auto-Decision-ID 标识选型结果。X-VScheduler-Auto-Local-Only=true 可限定本地选型。 调用 V-Voice 分节点转写时，使用目录返回的完整模型 ID 和 VOS 用户令牌。上传一个 WAV、FLAC、MP3、OGG 或 M4A 音频，可选语言，response_format 可选 json 或 verbose_json。省略提示词、热词和声纹模型。任务遵循部署的输入限制及准入预算。成功返回转写 JSON，响应头包含 X-Execution-Node、X-Execution-Executor、X-Execution-Deployment。部署不可用返回 404，执行拒绝时保留 V-Voice 的状态和详情，执行凭据无效返回 502，服务不可用返回 503，超时返回 504。",
         "parameters": [
           {
             "description": "指定上游 ID；严格固定，不自动切换，需身份与原生模型名。不指定时按匹配模型、协议及健康状态，以进行中请求/权重选择，平局在当前模型与接口范围内按权重平滑轮换；全满返回429。模型前缀限定来源，短名跨来源（包括云端）。资源接口必须指定。",
@@ -15954,7 +15954,7 @@
         "x-native-passthrough": true
       },
       "get": {
-        "description": "合并所有健康上游的模型。只返回带来源前缀的模型名，例如 model-hub/xxx、image-studio/xxx、registered/xxx、manual/xxx、com.ictrek.ai/xxx。 Auto 仅向有调用权限的身份显示。配置 Auto Key 后调用 Auto 需要认证。",
+        "description": "合并所有健康上游的模型。只返回带来源前缀的模型名，例如 model-hub/xxx、image-studio/xxx、registered/xxx、manual/xxx、com.ictrek.ai/xxx。 Auto 仅向有调用权限的身份显示。配置 Auto Key 后调用 Auto 需要认证。 使用 VOS 用户令牌时，响应还会返回已就绪的 V-Voice 转写部署 ID 及 execution_placement 元数据。",
         "responses": {
           "200": {
             "description": "Successful native protocol response; schema includes the compatible common fields and preserves upstream extensions.",

@@ -35,3 +35,9 @@ Build hosts may reuse a verified Rust 1.97 SDK cache with `SCHEDULER_RUST_BUILD_
 All four runtime containers inherit `pull_policy: always`. Image tags use a fixed platform/date, so multiple releases on the same day may update the same tag. VOS may pre-pull only missing images; Compose creation must also refresh existing tags so package upgrades cannot retain an older cached controller.
 
 The Scheduler Rust process embeds Router and model management. Every profile has four containers: Scheduler plus QA, embedding and rerank Ollama. All legacy gateway/model-management aliases and host ports remain mapped to Scheduler. The shared models directory is the same installation-selected mount at `/data`; gateway state remains at `/gateway-data`. Publish only `v-scheduler` AMD/ARM images for unified service changes; reuse the original profile-specific `ollama_server` image.
+
+## V-Voice transcription deployments
+
+With a VOS user token, list models using `GET /api/v1/models` or `GET /v1/models`. A ready V-Voice deployment appears in the V-Voice group as `v-voice/<model>@deployment-<id>`. A caller can pass that exact ID to `POST /v1/audio/transcriptions` to select the deployment. The response identifies the execution node, executor and deployment. The deployment controls resource admission. The original `v-voice/<model>` continues to select the primary instance.
+
+使用 VOS 用户令牌调用 `GET /api/v1/models` 或 `GET /v1/models`。就绪的 V-Voice 部署会显示在 V-Voice 分组，模型 ID 为 `v-voice/<model>@deployment-<id>`。在 `POST /v1/audio/transcriptions` 传入该 ID 可指定部署，响应头返回实际执行节点、执行器及部署。资源准入由部署决定，原 `v-voice/<model>` 仍指向主节点。
