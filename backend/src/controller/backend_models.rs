@@ -166,6 +166,18 @@ pub(super) async fn admit(tx: &mut Transaction<'_, Postgres>, executor: &Executo
     Ok(())
 }
 
+pub(super) async fn deployment_direct(tx: &mut Transaction<'_, Postgres>, executor: &Executor) -> Api<bool> {
+    if executor.app_id != "com.ictrek.v-voice" || executor.task_type != "voice.transcribe"
+        || !executor.id.starts_with(EXECUTOR_PREFIX)
+    {
+        return Ok(false);
+    }
+    let binding: Option<(String, String)> = sqlx::query_as(
+        "SELECT model_id,deployment_id FROM vrs_backend_executor_bindings WHERE executor_id=$1",
+    ).bind(&executor.id).fetch_optional(&mut **tx).await.map_err(unavailable)?;
+    Ok(binding.is_some_and(|(model, deployment)| crate::router::voice_deployment_direct(&model, &deployment)))
+}
+
 // A deployment exposes multiple models through one worker. Wait for stop
 // confirmation before giving it a second attempt, even if the node has spare resources.
 pub(super) async fn worker_busy(tx: &mut Transaction<'_, Postgres>, executor: &Executor) -> Api<bool> {

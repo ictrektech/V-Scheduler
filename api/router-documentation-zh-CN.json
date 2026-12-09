@@ -578,7 +578,7 @@
           "path": "/api/v1/model-routing",
           "auth": "admin",
           "summary": "设置单个模型直接放行",
-          "desc": "管理员使用内部 upstream_id/native_model_id 设置模型级直接放行；direct=false 删除该覆盖，不会清除上游级直接放行。",
+          "desc": "需要 VOS 管理员身份。主节点及其他常规模型使用内部上游 ID、斜线及原生模型 ID。V-Voice 分节点使用目录中的完整 v-voice/<model>@deployment-<id>。direct=true 开启，direct=false 取消。分节点开关仅作用于该部署尚未分配的转写任务，继续校验节点状态、执行器预算及硬资源上限。HTTP 400 为字段无效，403 为权限不足，404 为目标不可用或不存在，500 为保存失败。",
           "example": "curl -X PUT \"$GATEWAY/api/v1/model-routing\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"model_id\":\"registered-my-infer/chat-a\",\"direct\":true}'"
         }
       ],

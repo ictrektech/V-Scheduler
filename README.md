@@ -613,3 +613,7 @@ For OCR on a Scheduler-managed Ollama node, prepare the weights through the exis
 应用使用节点配置和实际挂载决定权重来源。主节点校验和发布后，NFS 分节点直接使用同一只读版本。自管节点通过目标 Model Hub 下载。切换配置时暂停旧登记的新准入，等在途任务结束后重建挂载。应用按就绪回执登记模型。
 
 Application backends follow the configured node policy. Primary NFS uses the read-only verified revision, and node-managed Model Hub downloads run on the selected node. During a policy change, existing jobs finish before mounts are changed and apps register the models that become ready. See [the weight transfer API](docs/model-weight-transfer.md).
+
+VOS 管理员可在「模型与上游 → V-Voice → 分节点模型设置」选择「直接放行」或「取消放行」。通过 PUT /api/v1/model-routing 操作时，分节点的 model_id 使用目录中的完整 v-voice/<model>@deployment-<id>。开关仅影响该部署尚未分配的转写任务。放行后仍校验节点状态、执行器预算和硬资源上限。
+
+A VOS administrator can enable or cancel direct admission in Models & Providers → V-Voice → the deployment row’s Model settings. With PUT /api/v1/model-routing, pass the complete v-voice/<model>@deployment-<id> catalog alias as model_id. The policy applies to transcription tasks for that deployment awaiting assignment. Node readiness, executor budgets and hard resource limits still apply.

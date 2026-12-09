@@ -1111,7 +1111,11 @@ async fn claim(
         let observed = ollama::idle_report(&mut tx, &id, &node.get("report"), None).await?;
         let reserve: Resources =
             serde_json::from_value(node.get("safety_reserve")).map_err(|_| invalid())?;
-        if !e.resources.fits_guarded_with_policy(&used, &observed, &reserve, scheduling::task_options(&body).force_admission) {
+        let explicit_force = scheduling::task_options(&body).force_admission;
+        // Consult the current override for queued work. It changes the soft
+        // pressure gate for this deployment, without changing queue priority.
+        let deployment_direct = !explicit_force && backend_models::deployment_direct(&mut tx, e).await?;
+        if !e.resources.fits_guarded_with_policy(&used, &observed, &reserve, explicit_force || deployment_direct) {
             memory_pressure |= observed["cpu_used_percent"].as_f64().is_none_or(|v|v<95.0);
             continue;
         }
@@ -1136,6 +1140,9 @@ async fn claim(
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
+        if deployment_direct {
+            management::audit(&mut tx, &p, "scheduling.force.deployment_policy", &task).await?;
+        }
         event(&mut tx, &task).await?;
         tx.commit().await.map_err(unavailable)?;
         return Ok(ok(json!({"commands":[command(&row)]})));

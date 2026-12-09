@@ -2201,6 +2201,35 @@ async fn per_model_direct_routing_accepts_slashes_in_upstream_and_native_ids() {
 }
 
 #[tokio::test]
+async fn voice_deployment_routing_requires_vos_admin_and_cancels_only_the_selected_alias() {
+    let root = temp();
+    let g = gateway(&root, Router::new());
+    let alias = "v-voice/sensevoice-int8@deployment-00112233445566778899aabbccddeeff";
+    let sibling = "v-voice/sensevoice-int8@deployment-00112233445566778899aabbccddee00";
+    let request = |direct| axum::http::Request::builder()
+        .method("PUT").uri("/api/v1/model-routing")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({"model_id":alias,"direct":direct}).to_string())).unwrap();
+    {
+        let mut registry = g.registry.lock().unwrap();
+        for id in [alias, sibling, "app-v-voice/sensevoice-int8"] {
+            registry.model_routing.insert(id.into(), registry::ModelRouting { direct: true });
+        }
+    }
+    let mut admin = principal("root");
+    admin.admin = true;
+    assert_eq!(manage::handle(&g, &admin, request(false)).await.err().unwrap().status, StatusCode::FORBIDDEN);
+    admin.vos_user = true;
+    assert_eq!(manage::handle(&g, &admin, request(true)).await.err().unwrap().status, StatusCode::NOT_FOUND);
+    assert_eq!(manage::handle(&g, &admin, request(false)).await.unwrap().status(), StatusCode::OK);
+    let persisted = Registry::open(&root.join("state.json")).unwrap();
+    assert!(!persisted.model_routing.contains_key(alias));
+    assert!(persisted.model_routing[sibling].direct);
+    assert!(persisted.model_routing["app-v-voice/sensevoice-int8"].direct);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn per_model_direct_routing_bypasses_only_that_model() {
     let root = temp();
     let config = json!({

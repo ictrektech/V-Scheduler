@@ -38,12 +38,14 @@ The Scheduler Rust process embeds Router and model management. Every profile has
 
 ## V-Voice transcription deployments
 
-With a VOS user token, list models using `GET /api/v1/models` or `GET /v1/models`. A ready V-Voice deployment appears in the V-Voice group as `v-voice/<model>@deployment-<id>`. A caller can pass that exact ID to `POST /v1/audio/transcriptions` to select the deployment. The response identifies the execution node, executor and deployment. The deployment controls resource admission. The original `v-voice/<model>` continues to select the primary instance.
+With a VOS user token, list models using `GET /api/v1/models` or `GET /v1/models`. A ready V-Voice deployment appears in the V-Voice group as `v-voice/<model>@deployment-<id>`. A caller can pass that exact ID to `POST /v1/audio/transcriptions` to select the deployment. The response identifies the execution node, executor and deployment. A VOS administrator can enable or cancel direct admission in Models & Providers → V-Voice → the deployment row’s Model settings. With PUT /api/v1/model-routing, pass the complete v-voice/<model>@deployment-<id> catalog alias as model_id. The policy applies to transcription tasks for that deployment awaiting assignment. Node readiness, executor budgets and hard resource limits still apply. The original `v-voice/<model>` continues to select the primary instance.
 
-使用 VOS 用户令牌调用 `GET /api/v1/models` 或 `GET /v1/models`。就绪的 V-Voice 部署会显示在 V-Voice 分组，模型 ID 为 `v-voice/<model>@deployment-<id>`。在 `POST /v1/audio/transcriptions` 传入该 ID 可指定部署，响应头返回实际执行节点、执行器及部署。资源准入由部署决定，原 `v-voice/<model>` 仍指向主节点。
+使用 VOS 用户令牌调用 `GET /api/v1/models` 或 `GET /v1/models`。就绪的 V-Voice 部署会显示在 V-Voice 分组，模型 ID 为 `v-voice/<model>@deployment-<id>`。在 `POST /v1/audio/transcriptions` 传入该 ID 可指定部署，响应头返回实际执行节点、执行器及部署。原 `v-voice/<model>` 仍指向主节点。
 
 ## Ollama OCR model catalog
 
 V-Scheduler classifies Ollama GLM-OCR as OCR-only on the primary and worker nodes. Its catalog record advertises `ocr` and `vision`, with `ocr` as the supported endpoint. Use `POST /v1/ocr` with multipart `model` and `image` or the existing V-Lens OCR workflows. Chat routes reject OCR-only models with HTTP 400. Visual chat models retain their normal capabilities.
 
 V-Scheduler 将主节点和分节点中由 Ollama 提供的 GLM-OCR 标识为专用 OCR 模型。目录返回 `ocr`、`vision` 能力及 `ocr` 端点。通过 `POST /v1/ocr` 提交 multipart `model` 和 `image`，也可继续使用 V-Lens OCR。会话接口对专用 OCR 模型返回 HTTP 400，普通视觉对话模型可继续使用会话功能。
+
+VOS 管理员可在「模型与上游 → V-Voice → 分节点模型设置」选择「直接放行」或「取消放行」。通过 PUT /api/v1/model-routing 操作时，分节点的 model_id 使用目录中的完整 v-voice/<model>@deployment-<id>。开关仅影响该部署尚未分配的转写任务。放行后仍校验节点状态、执行器预算和硬资源上限。

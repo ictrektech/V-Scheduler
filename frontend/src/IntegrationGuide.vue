@@ -208,6 +208,7 @@ curl -fsS -X PUT "$GATEWAY/api/v1/upstreams/registered-my-infer/routing" -H "Aut
 # Per-model override. false removes it; upstream direct still applies.
 curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"registered-my-infer/chat-a","direct":true}'
 </pre>
+  <p>{{t('VOS 管理员可在「模型与上游 → V-Voice → 分节点模型设置」选择「直接放行」或「取消放行」。通过 PUT /api/v1/model-routing 操作时，分节点的 model_id 使用目录中的完整 v-voice/<model>@deployment-<id>。开关仅影响该部署尚未分配的转写任务。放行后仍校验节点状态、执行器预算和硬资源上限。')}}</p>
   <h3 id="integration-reference" tabindex="-1">{{t('完整 API 索引与错误处理')}}</h3>
   <p>{{t('在对应 API 页签查看模型与网关、调度管理、模型管理和镜像仓库接口。下面的完整参考按服务列出接口索引，包含 Key、可见范围、能力、Auto、节点心跳、资源查询、下载选文件和模型停止。')}}</p>
   <p>{{t('推理部署在运行时启动或断线时保留全部页签，内容区显示原因并自动重试。也可点「重试连接」，无需刷新整个页面。调度管理 API 中的运行时健康检查沿用原有接口。')}}</p>

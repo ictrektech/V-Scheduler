@@ -13,6 +13,10 @@ fn valid_id(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
+pub(super) fn alias(model: &str, deployment: &str) -> String {
+    format!("{PREFIX}{model}{SEPARATOR}{deployment}")
+}
+
 fn catalog_row(placement: &Value) -> Option<Value> {
     let model = text(placement, "model_id");
     let deployment = text(placement, "deployment_id");
@@ -29,7 +33,7 @@ fn catalog_row(placement: &Value) -> Option<Value> {
     {
         return None;
     }
-    let qualified = format!("{PREFIX}{model}{SEPARATOR}{deployment}");
+    let qualified = alias(model, deployment);
     Some(json!({
         "id": model, "qualified": qualified, "name": qualified, "kind": "asr",
         "upstream_id": "app-v-voice", "upstream_name": "V-Voice", "upstream_source": "v-voice",

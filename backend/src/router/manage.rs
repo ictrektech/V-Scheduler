@@ -525,7 +525,7 @@ fn update_model(g: &Arc<Gateway>, id: &Identity, payload: Value) -> Api<Response
 
 // Per-model release is a scheduling bypass, so it is administrator-only like
 // the managed-upstream variant and applies to every model source.
-fn model_routing(g: &Arc<Gateway>, id: &Identity, payload: Value) -> Api<Response> {
+async fn model_routing(g: &Arc<Gateway>, id: &Identity, headers: &HeaderMap, payload: Value) -> Api<Response> {
     if !id.admin {
         return Err(Failure::new(
             403,
@@ -540,25 +540,43 @@ fn model_routing(g: &Arc<Gateway>, id: &Identity, payload: Value) -> Api<Respons
     let direct = payload["direct"]
         .as_bool()
         .ok_or_else(|| Failure::new(400, "direct must be a boolean"))?;
+    let placement = voice_catalog::is_alias(&model_id);
+    let ready = if placement {
+        if !id.vos_user {
+            return Err(Failure::new(403, "deployment routing requires a VOS administrator"));
+        }
+        direct && voice_catalog::models(g, id, headers).await.iter().any(|row| row["qualified"] == model_id)
+    } else {
+        false
+    };
     let mut r = g.registry.lock().unwrap();
     // Both upstream IDs and native model names may contain slashes. Resolve
     // the complete qualified ID against discovery instead of splitting it.
-    let known = r.upstreams.iter().any(|(upstream_id, u)| {
-        u.visible(id) && r.models.get(upstream_id).is_some_and(|rows| {
-            rows.iter().any(|m| model_id == format!("{upstream_id}/{}", m.id))
+    let known = if placement {
+        ready || (!direct && r.model_routing.contains_key(&model_id))
+    } else {
+        r.upstreams.iter().any(|(upstream_id, u)| {
+            u.visible(id) && r.models.get(upstream_id).is_some_and(|rows| {
+                rows.iter().any(|m| model_id == format!("{upstream_id}/{}", m.id))
+            })
         })
-    });
+    };
     if !known {
         return Err(Failure::new(404, "model not found"));
     }
-    if direct {
-        r.model_routing
-            .insert(model_id.clone(), registry::ModelRouting { direct: true });
+    let previous = if direct {
+        r.model_routing.insert(model_id.clone(), registry::ModelRouting { direct: true })
     } else {
-        r.model_routing.remove(&model_id);
+        r.model_routing.remove(&model_id)
+    };
+    if r.persist(&g.state_path).is_err() {
+        if let Some(previous) = previous {
+            r.model_routing.insert(model_id, previous);
+        } else {
+            r.model_routing.remove(&model_id);
+        }
+        return Err(Failure::new(500, "cannot persist model routing"));
     }
-    r.persist(&g.state_path)
-        .map_err(|_| Failure::new(500, "cannot persist model routing"))?;
     Ok(Json(json!({"model_id":model_id,"direct":direct})).into_response())
 }
 pub(super) async fn models(g: &Gateway, u: &Upstream) -> Api<Vec<Model>> {
@@ -861,7 +879,12 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         let placements = voice_catalog::models(g, id, request.headers()).await;
         let r = g.registry.lock().unwrap();
         let mut models = model_views(g, &r, id);
-        models.extend(placements);
+        models.extend(placements.into_iter().map(|mut row| {
+            let direct = r.model_routing.get(text(&row, "qualified")).is_some_and(|policy| policy.direct);
+            row["direct"] = json!(direct);
+            row["deployment_direct_manageable"] = json!(id.admin && id.vos_user);
+            row
+        }));
         return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r)})).into_response());
     }
     if method == "GET" {
@@ -929,7 +952,7 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         return update_model(g, id, payload);
     }
     if path == "/api/v1/model-routing" && method == "PUT" {
-        return model_routing(g, id, payload);
+        return model_routing(g, id, &auto_headers, payload).await;
     }
     if path == "/api/v1/registrations" && method == "POST" {
         return register(g, id, payload, false).await;

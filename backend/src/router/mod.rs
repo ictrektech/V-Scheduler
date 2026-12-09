@@ -616,6 +616,13 @@ pub(crate) async fn yield_idle_model() {
     }
 }
 
+pub(crate) fn voice_deployment_direct(model: &str, deployment: &str) -> bool {
+    let alias = voice_catalog::alias(model, deployment);
+    MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade).is_some_and(|gateway| {
+        gateway.registry.lock().unwrap().model_routing.get(&alias).is_some_and(|policy| policy.direct)
+    })
+}
+
 pub(crate) fn remote_ollama_inflight(prefix: &str) -> bool {
     MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade).is_some_and(|gateway| {
         gateway.registry.lock().unwrap().inflight.iter().any(|(upstream, count)| upstream.starts_with(prefix) && *count > 0)

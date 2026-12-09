@@ -578,7 +578,7 @@
           "path": "/api/v1/model-routing",
           "auth": "admin",
           "summary": "Set per-model direct admission",
-          "desc": "Administrator VOS identity required. model_id is the internal upstream ID + / + native model ID, not the public qualified catalog ID. direct=false removes this override; upstream-wide direct still applies.",
+          "desc": "Administrator VOS identity required. For a primary or other model use internal upstream ID + / + native model ID. For a V-Voice deployment, send its full v-voice/<model>@deployment-<id> catalog alias. Enable with direct=true and cancel with direct=false. For deployments, the flag applies only to transcription tasks awaiting assignment and retains node readiness, executor budgets and hard resource limits. HTTP 400 indicates invalid fields, 403 insufficient access, 404 an unavailable or unknown target, and 500 a persistence error.",
           "example": "curl -X PUT \"$GATEWAY/api/v1/model-routing\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"model_id\":\"registered-my-infer/chat-a\",\"direct\":true}'"
         }
       ],

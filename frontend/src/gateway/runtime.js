@@ -647,6 +647,10 @@ const app = {
             if (m.upstream_direct && !m.short && m.kind !== "service" && m.upstream_manageable && (admin || m.upstream_source === "api")) {
               actions.push(`<button class="btn" onclick="app.openRouting(${jsArg(m.upstream_id)})">${VRouterI18n.t("放行与路由")}</button>`);
             }
+            if (deployment && m.deployment_direct_manageable) {
+              const label = m.direct ? "取消放行" : "直接放行";
+              actions.push(`<button class="btn" onclick="app.setDeploymentDirect(${jsArg(m.qualified)}, ${!m.direct})">${VRouterI18n.t(label)}</button>`);
+            }
             if (admin && !deployment && !m.virtual && !m.upstream_direct && m.kind !== "service") {
               if (m.direct) {
                 actions.push(`<button class="btn" onclick="app.setModelDirect(${jsArg(m.upstream_id)}, ${jsArg(m.id)}, false)">${VRouterI18n.t("取消放行")}</button>`);
@@ -666,7 +670,7 @@ const app = {
               `<span class="pill ${m.upstream_kind}">${kindLabel(m.upstream_kind)}</span>`,
               `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement || (deployment ? m.execution_placement : undefined)) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
               `${esc(VRouterI18n.t(m.upstream_name))}${!placement && !m.short && !m.virtual && m.kind !== 'service' ? `<div class="hint">${esc(VRouterI18n.t("最近一次测试"))} · ${esc(this.testResultText(m.upstream_id, m.id))}</div>` : ''}`,
-              placement || deployment ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
+              deployment && m.direct ? `<span class="pill warn">${VRouterI18n.t("直接放行（部署）")}</span>` : placement || deployment ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
               `<div class="model-row-actions">${!m.short && m.kind !== 'service' && !(placement && m.upstream_id === "app-v-voice") ? `<button type="button" class="btn" onclick="app.tryModel(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("测试")}</button>` : ''}<button type="button" class="btn" onclick="app.openModelCall(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("调用方式")}</button>${!placement && !m.short && m.kind !== "service" ? `<button type="button" class="btn" onclick="app.openModelSpeed(${jsArg(m.id)}, ${jsArg(m.upstream_id || 'auto')}, ${jsArg(m.name || m.qualified)})">${VRouterI18n.t("速度趋势")}</button>` : ''}${!placement && actions.length ? `<details class="catalog-actions" ${this.catalogActionOpen.has(m.qualified)?'open':''} ontoggle="app.rememberCatalogAction(${jsArg(m.qualified)},this.open)"><summary>${VRouterI18n.t('模型设置')}</summary><div>${actions.join('')}</div></details>` : ''}</div>`,
             ];
             return [row(null), ...placements.map(row)];
@@ -973,6 +977,17 @@ const app = {
       $("budgetError").textContent = userErrorMessage(err);
     }
     return false;
+  },
+
+  async setDeploymentDirect(modelId, direct) {
+    try {
+      await this.api("PUT", "/api/v1/model-routing", { model_id: modelId, direct });
+      await this.refresh();
+      this.toast(VRouterI18n.t(direct ? "该部署已直接放行" : "该部署已恢复调度准入"));
+    } catch (err) {
+      if (isSessionError(err)) { recordDiagnostic("AUTH_REQUEST_REJECTED", "gateway_request"); this.showError(""); return; }
+      this.toast(VRouterI18n.t("操作失败：") + err.message);
+    }
   },
 
   async setModelDirect(upstreamId, native, direct) {
