@@ -49,6 +49,8 @@ pub struct ImageHubConfig {
     pub server: String,
     /// 管理进程访问宿主机 registry 的内部地址，节点拉取仍自动选择设备地址。
     pub probe_host: String,
+    /// 宿主机发布 registry 的地址，供执行节点拉取。
+    pub published_host: String,
     /// registry 端口
     pub port: u16,
     /// 镜像分发节点级并行度（0 = 不限制 / 全部节点并行）
@@ -60,6 +62,7 @@ impl Default for ImageHubConfig {
         Self {
             server: String::new(),
             probe_host: String::new(),
+            published_host: String::new(),
             port: DEFAULT_IMAGE_HUB_PORT,
             concurrency: DEFAULT_IMAGE_DISTRIBUTION_CONCURRENCY,
         }
@@ -71,6 +74,7 @@ impl ImageHubConfig {
         Self {
             server: server.into(),
             probe_host: String::new(),
+            published_host: String::new(),
             port: if port == 0 { DEFAULT_IMAGE_HUB_PORT } else { port },
             concurrency: DEFAULT_IMAGE_DISTRIBUTION_CONCURRENCY,
         }
@@ -863,6 +867,18 @@ pub(crate) async fn resolve_hub_host(
     node_host: &str,
     target: &SshTarget,
 ) -> Result<String, ModelinferError> {
+    if !cfg.server.trim().is_empty() {
+        return Ok(cfg.server.trim().to_string());
+    }
+    let published = cfg.published_host.trim();
+    match published {
+        "0.0.0.0" if target.is_local() => return Ok("127.0.0.1".into()),
+        "" | "0.0.0.0" => {}
+        host if target.is_local() => return Ok(host.to_string()),
+        host if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => {}
+        host => return Ok(host.to_string()),
+    }
+
     let local_source = srcip.source_ip(node_host);
     let mut gateway = String::new();
     // 仅在前两级都无法确定同网段地址时才需要节点网关，减少一次 SSH
@@ -874,7 +890,7 @@ pub(crate) async fn resolve_hub_host(
         let same_via_candidates = candidates
             .iter()
             .any(|c| usable_host(c) && same_subnet(c, node_host));
-        cfg.server.trim().is_empty() && !same_via_source && !same_via_candidates
+        !same_via_source && !same_via_candidates
     };
     if needs_gateway {
         gateway = node_default_gateway(ssh, target).await.unwrap_or_default();
@@ -1567,6 +1583,36 @@ mod tests {
             .unwrap();
         assert_eq!(report.pulls.len(), 1);
         assert_eq!(ssh.pull_calls()[0].1, "hub.local:5000");
+    }
+
+    #[tokio::test]
+    async fn ensure_images_uses_published_registry_for_the_target_namespace() {
+        let node_host = "10.10.11.154";
+        let source = MockSourceIpResolver::new().with_source(node_host, "10.10.11.90");
+        for (local, published_host, expected_host) in [
+            (true, "127.0.0.1", "127.0.0.1"),
+            (true, "0.0.0.0", "127.0.0.1"),
+            (true, "10.10.12.90", "10.10.12.90"),
+            (false, "10.10.12.90", "10.10.12.90"),
+            (false, "0.0.0.0", "10.10.11.90"),
+        ] {
+            let mut target = node("n1", node_host);
+            if local {
+                target.auth_method = "local".to_string();
+            }
+            let rt = runtime(vec![target], vec![json!("reg.example/x:1")]);
+            let ssh = FakeNodeSsh::new();
+            let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
+            let mut cfg = ImageHubConfig::new("", 36114);
+            cfg.probe_host = "127.0.0.1".to_string();
+            cfg.published_host = published_host.to_string();
+
+            assert_eq!(cfg.registry_base(), "http://127.0.0.1:36114");
+            ensure_images(&ssh, &hub, &source, &rt, &cfg, &[])
+                .await
+                .unwrap();
+            assert_eq!(ssh.pull_calls()[0].1, format!("{expected_host}:36114"));
+        }
     }
 
     #[tokio::test]

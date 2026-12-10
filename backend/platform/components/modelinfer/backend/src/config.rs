@@ -108,6 +108,10 @@ pub struct Config {
     #[arg(long, env = "MODELINFER_IMAGE_HUB_PROBE_HOST", default_value = "")]
     pub image_hub_probe_host: String,
 
+    /// VOS 宿主机发布 registry 的地址，供模型节点拉取镜像。
+    #[arg(long, env = "MODELINFER_IMAGE_HUB_PUBLISHED_HOST", default_value = "")]
+    pub image_hub_published_host: String,
+
     /// image-hub registry 端口
     #[arg(long, env = "MODELINFER_IMAGE_HUB_PORT", default_value_t = crate::images::DEFAULT_IMAGE_HUB_PORT)]
     pub image_hub_port: u16,
@@ -219,6 +223,7 @@ impl Config {
         let mut hub = crate::images::ImageHubConfig::new(self.image_hub_server.clone(), self.image_hub_port)
             .with_concurrency(self.image_hub_concurrency);
         hub.probe_host = self.image_hub_probe_host.clone();
+        hub.published_host = self.image_hub_published_host.clone();
         hub
     }
 
