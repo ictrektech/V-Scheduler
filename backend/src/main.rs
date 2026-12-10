@@ -68,15 +68,16 @@ async fn main() -> anyhow::Result<()> {
             let _model_hub_compat = router::start_model_hub_compat().await?;
             let managed = database_url.is_none();
             let mut url = if managed {
-                bootstrap::database(&config)?
+                bootstrap::database(&config)
             } else {
-                database_url
+                Ok(database_url)
             };
-            let has_config = config.try_exists()?;
-            if managed && (url.is_none() || !has_config) {
-                let can_setup = match url.as_deref() {
-                    Some(url) => bootstrap::pending_matches(&config, url),
-                    None => !has_config || bootstrap::pending_url(&config).is_some(),
+            let has_config = config.try_exists();
+            if managed && !matches!((&url, &has_config), (Ok(Some(_)), Ok(true))) {
+                let can_setup = match (&url, has_config) {
+                    (Ok(Some(url)), Ok(_)) => bootstrap::pending_matches(&config, url),
+                    (Ok(None), Ok(has_config)) => !has_config || bootstrap::pending_url(&config).is_some(),
+                    _ => false,
                 };
                 if !can_setup {
                     if let Some(gateway) = gateway.as_ref() {
@@ -93,9 +94,9 @@ async fn main() -> anyhow::Result<()> {
                     result = bootstrap::wait(config.clone(), &listen, ui_dir.clone(), gateway.as_ref()) => result?,
                     _ = tokio::signal::ctrl_c() => return Ok(()),
                 }
-                url = bootstrap::database(&config)?;
+                url = bootstrap::database(&config);
             }
-            let url = url.ok_or_else(|| anyhow::anyhow!("database setup incomplete"))?;
+            let url = url?.ok_or_else(|| anyhow::anyhow!("database setup incomplete"))?;
             let node_manager = managed_nodes::start(&url);
             let inference = inference_runtime::start(&url);
             let cluster = cluster_runtime::start(&url);

@@ -5478,7 +5478,7 @@
             "description": "Setup is not available in this state. Read GET setup status."
           },
           "503": {
-            "description": "VOS identity unavailable, PGV bootstrap credentials missing or provisioning failed.",
+            "description": "Retry VOS_SETUP_UNAVAILABLE, PGV_NOT_READY, PGV_DATABASE_UNREACHABLE or PGV_SETUP_IN_PROGRESS. PGV_CREDENTIAL_REQUIRED, PGV_SETUP_PERMISSION_DENIED and PGV_MAINTENANCE_DATABASE_MISSING require administrator action. PGV_EXISTING_DATABASE offers explicit recovery; PGV_EXISTING_DATABASE_IN_USE requires stopping the former instance. SCHEDULER_DATABASE_RECOVERY_REQUIRED requires restoring the original configuration. PGV_SETUP_UNAVAILABLE indicates another setup failure; use request_id in diagnostics.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5494,7 +5494,16 @@
                           "enum": [
                             "VOS_ADMIN_REQUIRED",
                             "PGV_CREDENTIAL_REQUIRED",
-                            "PGV_SETUP_UNAVAILABLE"
+                            "PGV_SETUP_UNAVAILABLE",
+                            "VOS_SETUP_UNAVAILABLE",
+                            "PGV_NOT_READY",
+                            "PGV_DATABASE_UNREACHABLE",
+                            "PGV_SETUP_IN_PROGRESS",
+                            "PGV_MAINTENANCE_DATABASE_MISSING",
+                            "PGV_SETUP_PERMISSION_DENIED",
+                            "PGV_EXISTING_DATABASE",
+                            "PGV_EXISTING_DATABASE_IN_USE",
+                            "SCHEDULER_DATABASE_RECOVERY_REQUIRED"
                           ]
                         },
                         "error": {
@@ -5505,7 +5514,16 @@
                               "enum": [
                                 "VOS_ADMIN_REQUIRED",
                                 "PGV_CREDENTIAL_REQUIRED",
-                                "PGV_SETUP_UNAVAILABLE"
+                                "PGV_SETUP_UNAVAILABLE",
+                                "VOS_SETUP_UNAVAILABLE",
+                                "PGV_NOT_READY",
+                                "PGV_DATABASE_UNREACHABLE",
+                                "PGV_SETUP_IN_PROGRESS",
+                                "PGV_MAINTENANCE_DATABASE_MISSING",
+                                "PGV_SETUP_PERMISSION_DENIED",
+                                "PGV_EXISTING_DATABASE",
+                                "PGV_EXISTING_DATABASE_IN_USE",
+                                "SCHEDULER_DATABASE_RECOVERY_REQUIRED"
                               ]
                             },
                             "message": {
@@ -5523,6 +5541,42 @@
                       ]
                     }
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid setup request JSON."
+          },
+          "415": {
+            "description": "The setup request body is not JSON."
+          },
+          "422": {
+            "description": "recover_existing is not a boolean or the setup request body is not an object."
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "description": "Omit the body or send an empty object for normal initialization. Set recover_existing=true only when the previous instance has stopped and PGV_EXISTING_DATABASE is returned. Recovery preserves the database and its owner; settings previously stored only in local application files require a backup.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "recover_existing": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              },
+              "examples": {
+                "initialize": {
+                  "value": {}
+                },
+                "recover": {
+                  "value": {
+                    "recover_existing": true
+                  }
                 }
               }
             }

@@ -41,7 +41,17 @@ const errorRequestId=ref('')
 const setupError=ref('')
 const setupMessages:Record<string,string>={
  SCHEDULER_DATABASE_RECOVERY_REQUIRED:'已配置的调度数据库或账号不存在或无法使用。请管理员恢复数据库或修正连接配置。',
- PGV_SETUP_UNAVAILABLE:'PGV 初始化暂不可用，请确认 PGV 已安装且健康后重试。',
+ PGV_SETUP_UNAVAILABLE:'数据库初始化失败。请在诊断日志中按请求 ID 核对具体错误，处理后重试。',
+ VOS_SETUP_UNAVAILABLE:"暂时无法从 VOS 确认 PGV 状态，应用会自动重试。",
+ PGV_NOT_READY:"PGV 尚未安装或启动完成，应用会自动重试。",
+ PGV_DATABASE_UNREACHABLE:"暂时连不上 PGV 数据库。应用会自动重试，请检查 PGV 服务和应用网络。",
+ PGV_SETUP_IN_PROGRESS:"数据库正在配置，应用会自动检查进度。",
+ PGV_MAINTENANCE_DATABASE_MISSING:"PGV 中找不到初始化使用的维护数据库。请由管理员核对 PGV 的数据库配置。",
+ PGV_SETUP_PERMISSION_DENIED:"PGV 账号没有初始化所需权限。请由管理员核对 PGV 凭据。",
+ PGV_EXISTING_DATABASE:"PGV 中已有 V-Scheduler 数据库，但当前应用缺少原来的连接配置。优先恢复原应用存储。没有备份时，可以恢复对旧数据库的访问。",
+ PGV_EXISTING_DATABASE_IN_USE:"旧数据库仍有旧账号连接。请先停用旧 V-Scheduler 实例，再重试恢复。",
+ TEMPORARILY_UNAVAILABLE:"V-Scheduler 正在启动，会自动重试。",
+
  PGV_CREDENTIAL_REQUIRED:'需要交接 PGV 的数据库凭据，请联系安装管理员。',
  VOS_ADMIN_REQUIRED:'需要使用 VOS 管理员账号完成初始化。',
 }
@@ -175,11 +185,14 @@ async function refresh(){
 }
 async function loadMoreTasks(){if(busy.value||!taskCursor.value)return;taskPages.value++;await refresh()}
 function resetFilters(){filter.value='all';search.value='';appFilter.value='';nodeFilter.value=''}
-let setupAttempted=false
+const retryableSetup = new Set(["VOS_SETUP_UNAVAILABLE","PGV_NOT_READY","PGV_DATABASE_UNREACHABLE","PGV_SETUP_IN_PROGRESS","TEMPORARILY_UNAVAILABLE"])
+let nextSetupAttempt = 0
+let setupDelay = 4_000
+const setupRequestId = ref('')
 const nodeViewerOnly=ref(false)
-async function connect(manual=false){
+async function connect(manual=false, recoverExisting=false){
  if(busy.value)return
- if(manual)setupAttempted=false
+ if(manual){nextSetupAttempt=0;setupDelay=4_000;setupRequestId.value=''}
  nodeViewerOnly.value=false
  demo.value=false;error.value='';busy.value=true
  try{
@@ -188,19 +201,28 @@ async function connect(manual=false){
   appVersion.value=state?.version||''
   if(state?.ready===false){
    if(state.error_code){
-    if(state.error_code==='SCHEDULER_DATABASE_RECOVERY_REQUIRED')setupError.value=state.error_code
+    if(state.error_code==='SCHEDULER_DATABASE_RECOVERY_REQUIRED' || !setupError.value)
+     setupError.value=state.error_code
     return
    }
-   if(!setupAttempted){
-    setupAttempted=true
+   if(Date.now()<nextSetupAttempt)return
+   try{
+    await api('setup',recoverExisting?{recover_existing:true}:{})
     setupError.value=''
-    try{await api('setup',{})}catch(e){
-     setupError.value=(e as {code?:string}).code||'PGV_SETUP_UNAVAILABLE'
-    }
+    setupRequestId.value=''
+    nextSetupAttempt=Date.now()+4_000
+    setupDelay=4_000
+   }catch(e){
+    const failure=e as {code?:string;requestId?:string}|null
+    const code=failure?.code||'PGV_SETUP_UNAVAILABLE'
+    setupError.value=code
+    setupRequestId.value=failure?.requestId||''
+    nextSetupAttempt=retryableSetup.has(code)?Date.now()+setupDelay:Number.POSITIVE_INFINITY
+    setupDelay=Math.min(30_000,setupDelay*2)
    }
    return
   }
-  setupError.value='';runtimeStale.value=false
+  setupError.value='';setupRequestId.value='';nextSetupAttempt=0;setupDelay=4_000;runtimeStale.value=false
   tasks.value=[];nodes.value=[];reservations.value=[];taskPages.value=1;taskCursor.value=null;connected.value=true
  }catch(e){handleRefreshFailure(e)}finally{busy.value=false}
  await refresh()
@@ -211,6 +233,10 @@ async function connect(manual=false){
   } catch { /* retain the existing connection error */ }
  }
  if(error.value)connected.value=false
+}
+function recoverDatabase(){
+ if(window.confirm(t('确认旧 V-Scheduler 实例已经停用，再恢复旧数据库连接。旧库数据会保留，仅存在于原本地配置文件里的设置仍需从备份恢复。')))
+  void connect(true,true)
 }
 function logout(){demo.value=false;connected.value=false;tasks.value=[];nodes.value=[];reservations.value=[];selected.value=null}
 function updateTask(task:Task){tasks.value=tasks.value.map(current=>current.task_id===task.task_id?task:current);if(selected.value?.task_id===task.task_id)selected.value=task}
@@ -285,7 +311,10 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
     <button class="quiet" type="button" @click="resumeWorkspace">{{t('重试连接')}}</button>
    </div>
    <div v-if="error&&(page==='resources'||page==='nodes')" class="error" role="alert">{{t(errors[error]||error)}}<code v-if="errors[error]">{{error}}</code><code v-if="errorRequestId">{{errorRequestId}}</code></div>
-   <div v-if="setupError" class="error" role="alert">{{locale==='zh-CN'?(setupMessages[setupError]||setupError):t(setupError)}} <button :disabled="busy" @click="connect(true)">{{t('重试连接')}}</button></div>
+   <div v-if="setupError" class="error" role="alert">{{locale==='zh-CN'?(setupMessages[setupError]||setupError):t(setupError)}}
+    <small v-if="setupRequestId"> {{t('请求 ID')}} {{setupRequestId}}</small>
+    <button v-if="setupError==='PGV_EXISTING_DATABASE'" :disabled="busy" @click="recoverDatabase">{{t('恢复旧数据库连接')}}</button>
+    <button :disabled="busy" @click="connect(true)">{{t('重试连接')}}</button></div>
    <section v-if="page==='overview'" class="overview-entry" :aria-label="t('模型接入与调用')"><div class="overview-entry-tabs"><span aria-current="page">{{t('调用概览')}}</span><button class="configure-models" @click="openPage('models')"><Icon name="server"/>{{t('去配置上游模型')}}<Icon name="arrow"/></button></div><p>{{t('先连接模型来源，再试聊或接入应用。模型、上游和调度设置集中管理。')}}</p></section>
    <section v-if="page==='overview'&&connected" class="unified-summary panel"><button class="quiet" @click="openPage('resources')">{{t('就绪节点')}} {{nodes.filter(n=>nodeHealth(n)==='ready').length}} / {{nodes.length}}</button><button class="quiet" @click="openPage('resources')">{{t('正在执行')}} {{active}}</button><button class="quiet" @click="openPage('resources')">{{t('等待队列')}} {{queued}}</button><span>{{t('外部云模型不占本地资源预约')}}</span></section>
    <div v-if="page==='api'" class="documentation-tabs api-tabs"><button :class="{current:docMode==='gateway'}" @click="docMode='gateway'">{{t('模型与网关 API')}}</button><button :class="{current:docMode==='scheduler'}" :aria-pressed="docMode==='scheduler'" @click="docMode='scheduler'">{{t('调度管理 API')}}</button><button :class="{current:docMode==='model-hub'}" @click="docMode='model-hub'">{{t('模型管理 API')}}</button><button :class="{current:docMode==='image-hub'}" @click="docMode='image-hub'">{{t('镜像仓库 API')}}</button><button :class="{current:docMode==='guide'}" @click="docMode='guide'">{{t('应用接入')}}</button><button :class="{current:transferDocs}" :aria-pressed="transferDocs" @click="docMode='weight-transfer'">{{t('跨节点模型权重传输')}}</button></div>
