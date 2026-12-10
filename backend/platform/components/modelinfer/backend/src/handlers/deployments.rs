@@ -182,6 +182,8 @@ pub async fn start(
     let card = crate::plaza::get_model(&state.db, &d.plaza_model_id).await?;
     let manifest = serde_json::from_str(&card.manifest_json).unwrap_or(serde_json::Value::Null);
     let hub = crate::images::RealImageHubClient::from_config(&state.image_hub);
+    let candidates = state.platform.device_info().await
+        .map(|device| device.ip_addr).unwrap_or_default();
     // 限定只读检查总时长，留在 HTTP 请求超时内，让用户收到明确的失败提示。
     tokio::time::timeout(
         std::time::Duration::from_secs(90),
@@ -192,7 +194,8 @@ pub async fn start(
             std::path::Path::new(&state.model_hub_dir),
             state.ssh.as_ref(),
             &hub,
-            state.image_hub.concurrency,
+            &state.image_hub,
+            &candidates,
         ),
     ).await.map_err(|_| ModelinferError::new(
         codes::START_PREFLIGHT_TIMEOUT,

@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::deploy::DeployNode;
 use crate::entities::{deployment, node};
 use crate::error::{ModelinferError, codes};
-use crate::images::{self, ImageHubClient};
+use crate::images::{self, ImageHubClient, ImageHubConfig};
 use crate::{model_hub, ssh::SshExec};
 
 #[derive(Debug, Serialize)]
@@ -48,7 +48,8 @@ pub async fn check(
     hub_dir: &Path,
     ssh: &dyn SshExec,
     hub: &dyn ImageHubClient,
-    concurrency: usize,
+    image_hub: &ImageHubConfig,
+    local_candidates: &[String],
 ) -> Result<(), ModelinferError> {
     let weights = missing_weights(hub_dir, d);
     let overrides: Vec<Value> = serde_json::from_str(&d.images_override_json).unwrap_or_default();
@@ -65,7 +66,7 @@ pub async fn check(
     let node_refs: Vec<&DeployNode> = deploy_nodes.iter().collect();
     let missing = MissingStartResources {
         weights,
-        images: images::unavailable_images(ssh, hub, &node_refs, &effective_images, concurrency)
+        images: images::unavailable_images(ssh, hub, &node_refs, &effective_images, image_hub, local_candidates)
             .await?,
         images_source: images::images_source(&overrides).into(),
     };

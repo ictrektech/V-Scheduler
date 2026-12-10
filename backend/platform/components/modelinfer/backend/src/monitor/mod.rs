@@ -760,8 +760,7 @@ pub async fn ensure_component_image(
         ));
     }
     // 3. 经 image-hub.sh 拉取
-    let host = crate::images::resolve_hub_host(ssh, srcip, cfg, candidates, &target.host, target).await?;
-    let addr = cfg.addr(&host);
+    let addr = crate::images::checked_pull_addr(ssh, srcip, cfg, candidates, target).await?;
     let script = format!("{workdir}/.modelinfer/image-hub.sh");
     crate::images::prepare_workdir(ssh, target, workdir).await?;
     crate::images::upload_script(ssh, target, &script, crate::images::IMAGE_HUB_SH).await?;

@@ -28,8 +28,8 @@ export function resolveApiErrorMessage(error: unknown, fallback?: string): strin
       const key = errorCodeToI18nKey(error.code);
       if (hasTranslation(key)) {
         const hint = translate(key);
-        // NFS 共享错误需保留具体存储空间 / 路径，便于用户找到并修复配置。
-        if (error.code === 20750 && error.message.trim() && error.message !== hint) {
+        // 保留仓库地址、节点或 NFS 存储路径，便于定位配置。
+        if ([20730, 20750].includes(error.code) && error.message.trim() && error.message !== hint) {
           return `${hint}\n\n${error.message.trim()}`;
         }
         return hint;
