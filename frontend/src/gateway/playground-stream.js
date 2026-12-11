@@ -1,13 +1,34 @@
-// Normalize stream events without mistaking reasoning for the final answer.
-export function playgroundStreamEvent(endpoint, payload) {
-  if (payload.error) {
-    const error = new Error(typeof payload.error === 'string' ? payload.error : payload.error.message || JSON.stringify(payload.error));
-    error.code = payload.error?.code;
+export function streamParser({ exports: { prepare, memory, normalize } }) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  return (endpoint, payload) => {
+    const input = encoder.encode(endpoint + "\n" + payload);
+    const offset = prepare(input.length);
+    new Uint8Array(memory.buffer, offset, input.length).set(input);
+    const packed = BigInt.asUintN(64, normalize());
+    const output = Number(packed >> 32n);
+    const length = Number(packed & 0xffffffffn);
+    const result = JSON.parse(decoder.decode(new Uint8Array(memory.buffer, output, length)));
+    if ('message' in result) {
+      const error = new Error(result.message);
+      error.code = result.code ?? undefined;
+      throw error;
+    }
+    if (result.invalid) throw Object.assign(new Error('Invalid inference stream event'), {code:'INVALID_STREAM_EVENT'});
+    return result;
+  };
+}
+
+let loading;
+export function loadPlaygroundStreamParser() {
+  loading ??= (async () => {
+    const response = await fetch(new URL('./playground-stream.wasm', import.meta.url));
+    if (!response.ok) throw new Error('Unable to load the inference stream parser');
+    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
+    return streamParser(instance);
+  })().catch(error => {
+    loading = undefined;
     throw error;
-  }
-  if (endpoint === 'responses') return { text: payload.type === 'response.output_text.delta' ? payload.delta || '' : '', reasoning: '' };
-  if (endpoint === 'messages') return { text: payload.delta?.text || payload.content_block?.text || '', reasoning: payload.delta?.thinking || '' };
-  if (endpoint === 'completions') return { text: payload.choices?.[0]?.text || '', reasoning: '' };
-  const delta = payload.choices?.[0]?.delta || {};
-  return { text: delta.content || '', reasoning: delta.reasoning_content || delta.thinking || '' };
+  });
+  return loading;
 }

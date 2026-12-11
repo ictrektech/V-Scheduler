@@ -42,7 +42,10 @@ jobs:
           node-version: '24'
       - name: Validate API and frontend
         run: |
-          python3 -m json.tool api/openapi-v1.json >/dev/null
+          rustup target add wasm32-unknown-unknown
+          cargo test --locked --manifest-path frontend/rust/Cargo.toml --target-dir "$RUNNER_TEMP/v-scheduler-browser"
+          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml --target-dir "$RUNNER_TEMP/v-scheduler-browser"
+          cp "$RUNNER_TEMP/v-scheduler-browser/wasm32-unknown-unknown/release/scheduler_ui.wasm" frontend/src/gateway/playground-stream.wasm
           cd frontend
           npm ci
           npm run build -- --outDir "$RUNNER_TEMP/v-scheduler-ui"
@@ -53,7 +56,9 @@ jobs:
         run: cargo test --locked --manifest-path backend/Cargo.toml
 
       - name: Verify API documentation coverage
-        run: python3 scripts/check_api_documentation.py
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
+        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- verify-api-documentation .
 
       - name: Write Feishu component credentials
         run: |

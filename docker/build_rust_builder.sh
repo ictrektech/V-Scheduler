@@ -18,7 +18,9 @@ case "$(uname -m)" in
 esac
 image="${REPOSITORY}:${RUST_VERSION}-${arch}"
 
-context="$(mktemp -d)"
+build_dir="${SCHEDULER_BUILD_DIR:-${HOME}/dev/build/V-Scheduler}"
+mkdir -p "$build_dir"
+context="$(mktemp -d "$build_dir/rust-builder.XXXXXX")"
 trap 'rm -rf "$context"' EXIT
 cp "${ROOT_DIR}/backend/Cargo.toml" "${ROOT_DIR}/backend/Cargo.lock" "$context/"
 mkdir -p "$context/src"
@@ -38,11 +40,13 @@ RUN mkdir -p /usr/local/cargo && printf '%s\\n' \\
   > /usr/local/cargo/config.toml
 WORKDIR /fetch
 COPY Cargo.toml Cargo.lock ./
+RUN rustup target add wasm32-unknown-unknown
 RUN mkdir -p src && printf 'fn main() {}\\n' > src/main.rs && cargo fetch --locked && cd / && rm -rf /fetch
 EOF
 
 log "Building ${image}"
 docker build --platform "linux/${arch}" --provenance=false --sbom=false -t "$image" "$context"
 docker run --rm --network none "$image" cargo --version
+docker run --rm --network none "$image" rustup target list --installed | grep -Fx wasm32-unknown-unknown
 docker push "$image"
 log "Published ${image}"

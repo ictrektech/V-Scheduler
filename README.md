@@ -521,6 +521,8 @@ Auto 路由方式可选本地规则（默认）、请求类型、上下文大小
 
 原生凭据可用已有 API Key，或在高级连接配置中填写 provider 专属 `provider_credentials` JSON（含 `env` 或已授权 OAuth 凭据）。运行时自动刷新 OAuth，按所有者和连接凭据隔离，私有文件权限为 0600，管理 API 不回显；本版不提供网页登录授权向导。原生模式的模型来自 SDK 目录及其动态发现，目录不等于账号已授权；可选轻量调用验证权限。自定义模型 ID、远程图片 URL 或原样扩展参数请继续使用透明代理。完整字段、限制、provider 配置及例子见[统一接入指南](docs/application-integration.md#native-provider-runtime)。
 
+推理试用的流式解析使用 Rust WebAssembly。镜像和发版工作流会生成前端资源。单独在构建机运行前端测试时，先安装 Rust 的 `wasm32-unknown-unknown` 目标，使用 `cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml` 构建到 `~/dev/build`，再将生成的 `scheduler_ui.wasm` 放到测试副本的 `frontend/src/gateway/playground-stream.wasm`。
+
 开发验证：远端同步源码后在 `frontend/` 执行 `npm test && npm run build`，在 `providers/` 执行 `npm ci --ignore-scripts && npm test`，在 `backend/` 执行 `cargo test --locked`。原生 Rust 全链路测试需设置 `V_SCHEDULER_PROVIDER_NODE` 为 Node 24 可执行文件、`V_SCHEDULER_PROVIDER_RUNTIME` 为 `providers/worker.mjs` 绝对路径，再运行 `cargo test --locked native_provider_end_to_end -- --ignored`。生产镜像已内置两者，不需要安装 App 外组件。
 
 
@@ -580,7 +582,7 @@ public 模型支持无 Key、有效 Key 和任意 Key；无效凭据只获得匿
 
 Registration `scheduler.mode=direct` is now an input alias for the same persisted `routing.direct` setting used by the upstream UI. The API response and UI reflect one value. New model keys are named, can expire independently, and coexist with existing keys. Generated secrets are shown once. Custom secrets are not echoed. Legacy PUT and registration continue to manage the legacy key. See [full request/response examples](docs/api-reference.md#model-key-response-behavior--模型-key-返回值).
 
-网关管理 API 的成功响应使用具名 JSON Schema（包括注册/心跳分支、public/private、路由策略、Auto、个人与模型 Key、驻留和等待队列）。上游创建返回 201，删除上游/注册返回 204 无正文。应用内网关与调度 API 展开后可查看路径/查询参数、嵌套请求及各状态响应字段，不再只列状态码；接口说明按运行版本提供。`scripts/check_api_documentation.py` 同时检查中英文请求/响应结构和管理接口成功响应覆盖。
+网关管理 API 的成功响应使用具名 JSON Schema（包括注册/心跳分支、public/private、路由策略、Auto、个人与模型 Key、驻留和等待队列）。上游创建返回 201，删除上游/注册返回 204 无正文。应用内网关与调度 API 展开后可查看路径/查询参数、嵌套请求及各状态响应字段，不再只列状态码；接口说明按运行版本提供。`cargo run --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- verify-api-documentation .` 同时检查中英文请求/响应结构和管理接口成功响应覆盖。
 
 推理 API 同时补全 OpenAI/Anthropic 普通与流式、Responses、embedding、rerank、决策、图像和音频的公共请求/返回契约；原生资源透传明确标注上游依赖及原始状态/媒体，不承诺不存在的统一成功包络。文档门禁校验本地 Schema 引用、中英结构及主协议字段覆盖。Key 的生成/自定义/轮换/撤销、公开任意 Key、私有隔离和 VOS 身份另以临时服务真实调用验证，测试后清除临时注册和 Key。
 

@@ -3,7 +3,8 @@
 Models.dev supplies the catalog in `models-dev/`. The pinned pi-ai SDK handles provider transport and OAuth in `worker.mjs`.
 The private Rust provider adapter validates requests, converts messages and options,
 and emits OpenAI JSON or SSE from SDK events. Rust also reads and atomically
-persists OAuth refresh results in files with mode `0600`.
+persists OAuth refresh results in files with mode `0600`. Rust also validates
+provider environment keys before the isolated SDK process applies them.
 Other compatible providers reuse the existing gateway proxy protocols.
 
 `catalog.json` and `presets.json` describe the SDK identities and URL defaults.

@@ -626,7 +626,7 @@ These schemas describe successful gateway-generated JSON, not a new envelope aro
 
 以上 Schema 是网关自己的成功 JSON 契约，不会改变推理协议、原生资源接口或错误信封。Auto 测试成功返回 HTTP 200 时，仍可能 `resolved_model` 为空且 `reason=no_eligible_candidate`，需要读取分类和候选诊断，不能据 HTTP 成功推断已可执行。队列取消的 `execution_started` 可能为 null，表示取消先于请求入队被记录，不代表已收到原生停止证明。
 
-`python3 scripts/check_api_documentation.py` checks route coverage, bilingual request/response/component parity, and success schemas for every management operation, including the distinct 201/204 cases. Runtime acceptance must additionally validate actual payloads against the schemas; route counts alone do not establish contract correctness.
+`cargo run --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- verify-api-documentation .` checks route coverage, bilingual request/response/component parity, and success schemas for every management operation, including the distinct 201/204 cases. Runtime acceptance must additionally validate actual payloads against the schemas; route counts alone do not establish contract correctness.
 
 ## Protocol payloads and native resources / 推理协议与原生资源
 

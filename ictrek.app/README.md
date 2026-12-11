@@ -61,3 +61,8 @@ In **Models & Providers → V-Voice → Model settings**, a VOS administrator ca
 Image Studio lists each ready placement as `image-studio/<model>[@<variant>]@deployment-<id>`. Submit it to the listed image generation, image edit, or video generation route. A Key-authenticated request returns a job ID. Pass that ID, the same Key and the full alias (URL-encoded as `model`) to `GET /v1/images/jobs/{id}` and then to `GET /v1/images/jobs/{id}/{filename}` for each output. See the in-app **API documentation** for statuses, supported operations, and errors.
 
 Image Studio 就绪部署的完整 ID 为 `image-studio/<model>[@<variant>]@deployment-<id>`。使用目录列出的图像生成、图像编辑或视频生成端点提交。用 Key 提交时返回任务 ID。此后用同一把 Key，将完整部署 ID 编码到查询参数 `model`，先通过 `GET /v1/images/jobs/{id}` 查询，再通过 `GET /v1/images/jobs/{id}/{filename}` 下载产物。状态、支持的操作和错误详见应用内「API 文档」。
+
+The Keepalived project starts with `v-scheduler keepalived`. The same binary
+validates the generated configuration, runs the health hooks, and writes VRRP
+state files for cluster status. The existing `KEEPALIVED_*` environment values
+configure its file and RGW gateway VIPs.

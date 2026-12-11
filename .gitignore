@@ -9,3 +9,6 @@
 ictrek.app/dist/
 
 /providers/node_modules/
+
+/frontend/rust/target/
+/frontend/src/gateway/playground-stream.wasm

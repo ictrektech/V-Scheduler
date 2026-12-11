@@ -32,4 +32,4 @@ services:
     volumes:
       # 状态文件：notify_master/backup/fault/stop 写入，VCM 读取用于 status
       - ${VOS_PROJECT_DATA_PATH:-/var/lib/vos-keepalived}:/var/lib/keepalived
-    entrypoint: ["/usr/local/bin/keepalived-entrypoint.sh"]
+    entrypoint: ["/usr/local/bin/v-scheduler", "keepalived"]

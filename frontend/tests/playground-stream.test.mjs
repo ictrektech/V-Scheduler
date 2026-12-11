@@ -1,6 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {playgroundStreamEvent} from '../src/gateway/playground-stream.js';
+import {readFile} from 'node:fs/promises';
+import {streamParser} from '../src/gateway/playground-stream.js';
+
+const wasm = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url));
+const {instance} = await WebAssembly.instantiate(wasm);
+const parse = streamParser(instance);
+const playgroundStreamEvent = (endpoint, payload) => parse(endpoint, JSON.stringify(payload));
+
+test('malformed stream JSON is rejected by the Rust parser', () => {
+  assert.throws(() => parse('chat', '{"choices":'), {code:'INVALID_STREAM_EVENT'});
+});
 
 test('Qwen reasoning streams remain distinct from answer content', () => {
   assert.deepEqual(playgroundStreamEvent('chat', {choices:[{delta:{reasoning_content:'thinking'}}]}), {text:'',reasoning:'thinking'});

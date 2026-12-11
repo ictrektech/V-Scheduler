@@ -1,3 +1,4 @@
+mod api_documentation;
 mod feishu;
 mod template;
 
@@ -164,6 +165,9 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, root] if action == "verify-api-documentation" => {
+            api_documentation::verify(Path::new(root))
+        }
         [action, output, preferred, fallback] if action == "resolve-images" => {
             feishu::write_images(
                 Path::new(output),

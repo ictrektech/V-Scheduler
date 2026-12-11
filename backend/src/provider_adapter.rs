@@ -351,12 +351,21 @@ impl CredentialFile {
 
     fn write(&self, value: &Value) -> anyhow::Result<()> {
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        let parent = self.path.parent()
+        let parent = self
+            .path
+            .parent()
             .filter(|path| !path.as_os_str().is_empty())
             .ok_or_else(|| anyhow::anyhow!("missing credential directory"))?;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
         let temporary = parent.join(format!(".provider-auth-{}", uuid::Uuid::new_v4()));
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
         let result = (|| -> anyhow::Result<()> {
             serde_json::to_writer(&mut file, value)?;
             file.sync_all()?;
@@ -380,18 +389,86 @@ fn vault_error() -> Value {
     json!({"status":503,"error":"provider credential store unavailable"})
 }
 
+fn scoped_sdk_environment(value: &Value) -> Option<Map<String, Value>> {
+    let mut env = if value.is_null() {
+        Map::new()
+    } else {
+        value.as_object()?.clone()
+    };
+    env.insert("AWS_MAX_ATTEMPTS".into(), json!("1"));
+    let allowed = [
+        "AWS_",
+        "AZURE_",
+        "GOOGLE_",
+        "GCLOUD_",
+        "CLOUDFLARE_",
+        "OPENAI_",
+        "GITHUB_",
+        "COPILOT_",
+        "RADIUS_",
+    ];
+    let denied = [
+        "FILE",
+        "PROFILE",
+        "PROXY",
+        "ENDPOINT",
+        "SKIP_AUTH",
+        "CREDENTIAL_PROCESS",
+    ];
+    env.iter()
+        .all(|(key, value)| {
+            value.is_string()
+                && allowed.iter().any(|prefix| {
+                    key.strip_prefix(prefix).is_some_and(|suffix| {
+                        !suffix.is_empty()
+                            && suffix.bytes().all(|byte| {
+                                byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+                            })
+                    })
+                })
+                && denied.iter().all(|part| !key.contains(part))
+        })
+        .then_some(env)
+}
+
 impl Session {
     fn exchange(&mut self, request: &Value) -> Value {
         match request["action"].as_str() {
-            Some("open_credential") => {
-                let Some(path) = nonempty(&request["path"]) else { return vault_error(); };
-                let file = CredentialFile { path:path.into() };
-                let Ok(value) = file.read() else { return vault_error(); };
-                self.credential = Some(file);
-                json!({"credential":value})
+            Some("initialize") => {
+                let incoming = &request["credential"];
+                let Some(env) = scoped_sdk_environment(&incoming["env"]) else {
+                    return json!({"status":400,"error":"unsupported provider environment key"});
+                };
+                let mut credential = incoming.clone();
+                if incoming["type"] != "oauth" {
+                    let mut fields = incoming.as_object().cloned().unwrap_or_default();
+                    fields.insert("type".into(), json!("api_key"));
+                    let key = incoming["key"]
+                        .as_str()
+                        .or(request["api_key"].as_str())
+                        .unwrap_or("");
+                    fields.insert("key".into(), json!(key));
+                    fields.entry("env").or_insert_with(|| json!({}));
+                    credential = Value::Object(fields);
+                }
+                if let Some(path) = nonempty(&request["path"]) {
+                    let file = CredentialFile { path: path.into() };
+                    let Ok(stored) = file.read() else {
+                        return vault_error();
+                    };
+                    self.credential = Some(file);
+                    if !stored.is_null() {
+                        credential = stored;
+                    }
+                }
+                json!({"credential":credential,"env":env})
             }
             Some("save_credential") => {
-                if self.credential.as_ref().is_none_or(|file| file.write(&request["credential"]).is_err()) {
+                if self
+                    .credential
+                    .as_ref()
+                    .is_none_or(|file| file.write(&request["credential"]).is_err())
+                {
                     return vault_error();
                 }
                 json!({})
@@ -399,7 +476,11 @@ impl Session {
             Some("configure") => {
                 let body = &request["body"];
                 let model = &request["model"];
-                match (|| Ok::<_, String>(json!({"context":context(body,model)?,"options":options(body,model)?})))() {
+                match (|| {
+                    Ok::<_, String>(
+                        json!({"context":context(body,model)?,"options":options(body,model)?}),
+                    )
+                })() {
                     Ok(value) => {
                         self.adapter = Some(Adapter::new(body.clone()));
                         value
@@ -407,9 +488,13 @@ impl Session {
                     Err(error) => json!({"status":400,"error":error}),
                 }
             }
-            Some("event") => self.adapter.as_mut()
+            Some("event") => self
+                .adapter
+                .as_mut()
                 .map(|adapter| json!({"output":adapter.event(&request["event"])}))
-                .unwrap_or_else(|| json!({"status":502,"error":"Rust provider adapter was not configured"})),
+                .unwrap_or_else(
+                    || json!({"status":502,"error":"Rust provider adapter was not configured"}),
+                ),
             _ => json!({"status":502,"error":"Unknown Rust provider adapter request"}),
         }
     }
@@ -431,6 +516,25 @@ pub fn run() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sdk_environment_does_not_accept_configuration_overrides() {
+        let accepted = scoped_sdk_environment(&json!({
+            "AWS_ACCESS_KEY_ID": "fixture", "AWS_MAX_ATTEMPTS": "9"
+        }))
+        .unwrap();
+        assert_eq!(accepted["AWS_MAX_ATTEMPTS"], "1");
+        for key in [
+            "AWS_PROFILE",
+            "AWS_ENDPOINT_URL",
+            "GOOGLE_APPLICATION_CREDENTIALS_FILE",
+            "HTTP_PROXY",
+            "AWS_",
+            "OPENAI_lowercase",
+        ] {
+            assert!(scoped_sdk_environment(&json!({(key):"fixture"})).is_none());
+        }
+    }
 
     #[test]
     fn preserves_multimodal_messages_and_tool_history() {

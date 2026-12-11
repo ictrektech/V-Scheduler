@@ -1,10 +1,20 @@
 ARG RUST_BUILD_IMAGE=rust:1.97-bookworm
 ARG SCHEDULER_APPLICATION_BASE=debian:bookworm-slim
+FROM ${RUST_BUILD_IMAGE} AS browser-rust
+WORKDIR /build/frontend-rust
+ENV CARGO_TARGET_DIR=/build/frontend-rust/target
+COPY frontend/rust/ ./
+ARG CARGO_OFFLINE=false
+RUN rustup target add wasm32-unknown-unknown && \
+    if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
+    cargo build --locked --release --target wasm32-unknown-unknown "$@"
+
 FROM node:24-bookworm-slim AS ui
 WORKDIR /build/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
+COPY --from=browser-rust /build/frontend-rust/target/wasm32-unknown-unknown/release/scheduler_ui.wasm ./src/gateway/playground-stream.wasm
 COPY assets/ /build/assets/
 COPY docs/model-weight-transfer.md /build/docs/model-weight-transfer.md
 COPY providers/presets.json /build/providers/presets.json
@@ -134,7 +144,7 @@ RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-schedul
     rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui /usr/local/bin/image-hub-entrypoint.sh && \
     cp -a /tmp/new-ui /opt/v-scheduler/ui && \
     install -m 0644 /tmp/new-calibrations /opt/v-scheduler/app-calibrations.json && \
-    rm -f /opt/v-scheduler/providers/bridge.mjs && \
+    rm -f /opt/v-scheduler/providers/bridge.mjs /usr/local/bin/keepalived-entrypoint.sh /etc/keepalived/notify.sh && \
     install -m 0644 /tmp/new-worker /opt/v-scheduler/providers/worker.mjs
 
 FROM scheduler-core AS scheduler-node-manager-build
@@ -194,8 +204,6 @@ COPY --from=skopeo-builder /out/registries.d-default.yaml /etc/containers/regist
 COPY --from=backend /build/target/release/modelinfer /usr/local/bin/modelinfer
 COPY --from=backend /build/target/release/vos-cluster-manager /usr/local/bin/vos-cluster-manager
 COPY --from=backend /build/target/release/vcm-etcd-auth /usr/local/bin/vcm-etcd-auth
-COPY --chmod=755 backend/platform/components/vos-cluster-manager/keepalived/keepalived-entrypoint.sh /usr/local/bin/keepalived-entrypoint.sh
-COPY --chmod=755 backend/platform/components/vos-cluster-manager/keepalived/notify.sh /etc/keepalived/notify.sh
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
 COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
 COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui

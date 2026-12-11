@@ -49,18 +49,14 @@ try {
   }
   if(!provider)throw new InputError('unknown native provider');
   const credentialPath=input.credential_path;
-  let credential=input.credential?.type==='oauth'?input.credential:{...input.credential,type:'api_key',key:input.credential?.key??input.api_key??'',env:input.credential?.env||{}};
-  const env={...credential.env,AWS_MAX_ATTEMPTS:'1'};
-  // An isolated process gives SDKs which still read process.env a scoped env.
-  for(const [k,v] of Object.entries(env)) {
-    if(!/^(AWS_|AZURE_|GOOGLE_|GCLOUD_|CLOUDFLARE_|OPENAI_|GITHUB_|COPILOT_|RADIUS_)[A-Z0-9_]+$/.test(k)||/FILE|PROFILE|PROXY|ENDPOINT|SKIP_AUTH|CREDENTIAL_PROCESS/.test(k)||typeof v!=='string')throw new InputError('unsupported provider environment key');
-    process.env[k]=v;
-  }
-  if (credentialPath) {
-    adapter = openAdapter();
-    const stored = await adapter.exchange({action:'open_credential',path:credentialPath});
-    credential = stored.credential ?? credential;
-  }
+  adapter = openAdapter();
+  const initial = await adapter.exchange({
+    action:'initialize',path:credentialPath,api_key:input.api_key,credential:input.credential,
+  });
+  let credential = initial.credential;
+  const env = initial.env;
+  // SDK libraries read the environment of this isolated child process.
+  Object.assign(process.env, env);
   const store = {
     read:async()=>credential, list:async()=>[], delete:async()=>{},
     modify:async(_,fn)=>{
@@ -88,7 +84,6 @@ try {
     if(!model)throw failure(404,'model is absent from native provider catalog; use a transparent upstream for custom model IDs');
     const defaultBase=presets.find(p=>p.id===provider.id)?.base;
     model={...model,...(input.base_url && input.base_url!==defaultBase?{baseUrl:input.base_url}:{})};
-    adapter ??= openAdapter();
     const translated = await adapter.exchange({action:'configure',body,model:{api:model.api,provider:model.provider,id:model.id}});
     const {context} = translated;
     const options = {...translated.options,env,signal};

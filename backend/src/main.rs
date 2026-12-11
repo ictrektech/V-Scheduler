@@ -5,6 +5,7 @@ mod contract;
 mod controller;
 mod gpu;
 mod identity;
+mod keepalived_runtime;
 mod inference_runtime;
 mod image_hub_runtime;
 mod pgv_handoff;
@@ -29,6 +30,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Mode {
     PreparePgv,
+    #[command(hide = true)]
+    Keepalived,
+    #[command(hide = true)]
+    KeepalivedCheck { kind: String },
+    #[command(hide = true)]
+    KeepalivedNotify { state: String, file: String },
     #[command(hide = true)]
     ProviderAdapter,
     #[command(hide = true)]
@@ -66,9 +73,22 @@ async fn shutdown_signal() -> std::io::Result<()> {
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
+        Mode::Keepalived => keepalived_runtime::start(),
+        Mode::KeepalivedCheck { kind } => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(keepalived_runtime::check(&kind)),
+        Mode::KeepalivedNotify { state, file } => keepalived_runtime::notify(&state, &file),
+        command => run(command),
+    }
+}
+
+#[tokio::main]
+async fn run(command: Mode) -> anyhow::Result<()> {
+    match command {
+        Mode::Keepalived | Mode::KeepalivedCheck { .. } | Mode::KeepalivedNotify { .. } => unreachable!(),
         Mode::ProviderAdapter => provider_adapter::run(),
         Mode::PrepareImageCatalogConfig { input, output } => controller::prepare_image_catalog_config(&input, &output),
         Mode::PreparePgv => pgv_handoff::run(),

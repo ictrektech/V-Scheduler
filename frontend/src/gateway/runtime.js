@@ -7,7 +7,7 @@ import {vosAccessPrefix} from '../vos-path.js';
 import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.js';
 import { createGatewayI18n } from './locale.js';
 import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, resultLabels, reachabilityLabels, upstreamHost } from './model-test.js';
-import { playgroundStreamEvent } from './playground-stream.js';
+import { loadPlaygroundStreamParser } from './playground-stream.js';
 import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, effectiveMetadata, systemOneRequest, validateProviderAddress } from './model-options.js';
 export function mountGateway(root, options) {
 const i18n = createGatewayI18n(root, options.locale);
@@ -2250,6 +2250,7 @@ const app = {
           && selectedUpstream?.source === "v-scheduler" && selectedUpstream.protocol === "ollama") {
         body.stream_options = {include_usage: true};
       }
+      const playgroundStreamEvent = stream ? await loadPlaygroundStreamParser() : null;
       const res = await fetch(API + "/v1" + endpoint.path, {
         method: "POST",
         headers,
@@ -2307,9 +2308,11 @@ const app = {
           if (!line.startsWith("data:")) return;
           const payload = line.slice(5).trim();
           if (!payload || payload === "[DONE]") return;
-          let data;
-          try { data = JSON.parse(payload); } catch { throw new Error(VRouterI18n.t("流式响应包含无效数据")); }
-          const event = playgroundStreamEvent(endpoint.id, data);
+          let event;
+          try { event = playgroundStreamEvent(endpoint.id, payload); } catch (error) {
+            if (error.code === 'INVALID_STREAM_EVENT') throw new Error(VRouterI18n.t("流式响应包含无效数据"));
+            throw error;
+          }
           if (event.reasoning) {
             reasoningLength += event.reasoning.length;
             phase = "模型正在思考";

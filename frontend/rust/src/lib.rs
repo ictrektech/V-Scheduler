@@ -1,0 +1,121 @@
+use serde_json::{Value, json};
+
+fn field(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn first_nonempty<'a>(first: &'a Value, second: &'a Value) -> &'a str {
+    let first = field(first);
+    if first.is_empty() {
+        field(second)
+    } else {
+        first
+    }
+}
+
+fn parse(input: &[u8]) -> Value {
+    let Some(separator) = input.iter().position(|&byte| byte == b'\n') else {
+        return json!({"invalid":true});
+    };
+    let Ok(payload) = serde_json::from_slice::<Value>(&input[separator + 1..]) else {
+        return json!({"invalid":true});
+    };
+    let endpoint = &input[..separator];
+    let error = &payload["error"];
+    if !error.is_null() && error != false && error != "" && error.as_f64() != Some(0.0) {
+        let message = error
+            .as_str()
+            .or_else(|| error["message"].as_str())
+            .filter(|message| !message.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| error.to_string());
+        return json!({ "message": message, "code": error["code"] });
+    }
+    let (text, reasoning) = match endpoint {
+        b"responses" if payload["type"] == "response.output_text.delta" => {
+            (field(&payload["delta"]), "")
+        }
+        b"responses" => ("", ""),
+        b"messages" => (
+            first_nonempty(&payload["delta"]["text"], &payload["content_block"]["text"]),
+            field(&payload["delta"]["thinking"]),
+        ),
+        b"completions" => (field(&payload["choices"][0]["text"]), ""),
+        _ => {
+            let delta = &payload["choices"][0]["delta"];
+            (
+                field(&delta["content"]),
+                first_nonempty(&delta["reasoning_content"], &delta["thinking"]),
+            )
+        }
+    };
+    json!({ "text": text, "reasoning": reasoning })
+}
+
+// The synchronous browser adapter writes to the input buffer after prepare.
+// The packed result carries its address in the high word and its length below.
+#[cfg(target_arch = "wasm32")]
+mod wasm {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn prepare(len: u32) -> *mut u8 {
+        BUFFER.with_borrow_mut(|buffer| {
+            buffer.resize(len as usize, 0);
+            buffer.as_mut_ptr()
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn normalize() -> u64 {
+        BUFFER.with_borrow_mut(|buffer| {
+            *buffer = super::parse(buffer).to_string().into_bytes();
+            ((buffer.as_ptr() as u64) << 32) | buffer.len() as u64
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_protocol_specific_fields() {
+        for (endpoint, payload, text, reasoning) in [
+            (
+                "messages",
+                json!({"delta":{"thinking":"analysis"},"content_block":{"text":"answer"}}),
+                "answer",
+                "analysis",
+            ),
+            (
+                "responses",
+                json!({"type":"response.reasoning_summary_text.delta","delta":"hidden"}),
+                "",
+                "",
+            ),
+            (
+                "completions",
+                json!({"choices":[{"text":"completion"}]}),
+                "completion",
+                "",
+            ),
+            (
+                "chat",
+                json!({"choices":[{"delta":{"content":"你好","thinking":"分析"}}]}),
+                "你好",
+                "分析",
+            ),
+        ] {
+            let input = format!("{endpoint}\n{payload}");
+            assert_eq!(
+                parse(input.as_bytes()),
+                json!({"text":text,"reasoning":reasoning})
+            );
+        }
+    }
+}
