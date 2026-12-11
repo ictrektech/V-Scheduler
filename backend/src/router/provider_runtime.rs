@@ -1,6 +1,7 @@
 //! Opt-in pi-ai boundary. One isolated child per operation keeps provider
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
 mod anthropic;
+mod anthropic_federation;
 mod azure;
 mod bedrock;
 mod cloudflare;
@@ -47,7 +48,10 @@ fn scope(u: &Upstream) -> String {
 fn credential_path(g: &Gateway,u:&Upstream)->PathBuf {g.state_path.parent().unwrap_or(Path::new(".")).join("provider-auth").join(format!("{}.json",scope(u)))}
 pub(super) fn forget(g: &Gateway,u:&Upstream) {
     let shared=g.registry.lock().unwrap().upstreams.values().any(|other|other.id!=u.id && scope(other)==scope(u));
-    if !shared {let _=std::fs::remove_file(credential_path(g,u));}
+    if !shared {
+        anthropic_federation::forget(&scope(u));
+        let _=std::fs::remove_file(credential_path(g,u));
+    }
 }
 fn auth_lock(key:String)->Arc<tokio::sync::Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<String,Weak<tokio::sync::Mutex<()>>>>>=OnceLock::new();

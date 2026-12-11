@@ -15,6 +15,7 @@ enum Auth<'a> {
     Cloudflare(cloudflare::Access<'a>),
     Copilot(copilot::Access),
     Kimi(String),
+    Federated(String),
 }
 
 fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
@@ -124,7 +125,9 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let anthropic = upstream.provider == PROVIDER;
     let keys = [env_key];
     let allowed = if anthropic {
-        &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1]][..]
+        &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1], anthropic_federation::ENV[0],
+            anthropic_federation::ENV[1], anthropic_federation::ENV[2],
+            anthropic_federation::ENV[3], anthropic_federation::ENV[4]][..]
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
@@ -466,7 +469,16 @@ pub(super) async fn call(
         kimi::ID if upstream.provider_credentials["type"] == "oauth" => {
             Auth::Kimi(kimi::access(gateway, upstream).await?)
         }
-        _ => auth(upstream)?,
+        _ => match auth(upstream) {
+            Ok(auth) => auth,
+            Err(error) if upstream.provider == PROVIDER => {
+                let federation = anthropic_federation::Federation::configured(upstream)
+                    .ok_or(error)?;
+                let base = if upstream.base_url.is_empty() { DEFAULT_BASE } else { &upstream.base_url };
+                Auth::Federated(federation.access(gateway, upstream, base).await?)
+            }
+            Err(error) => return Err(error),
+        },
     };
     if operation == "models" {
         return Ok(native_stream::response(
@@ -502,6 +514,7 @@ pub(super) async fn call(
         base
     };
     let mut body_wire = request(&body, model)?;
+    let federated = matches!(auth, Auth::Federated(_));
     let mut request = gateway
         .client
         .post(format!("{base}/v1/messages"))
@@ -513,16 +526,17 @@ pub(super) async fn call(
         Auth::Cloudflare(access) => access.authenticate(request),
         Auth::Copilot(access) => access.authenticate(request, &body),
         Auth::Kimi(token) => request.header("x-api-key", token),
+        Auth::Federated(token) => request.bearer_auth(token),
     };
-    if let Some(betas) = body_wire["betas"].as_array() {
-        let betas = betas
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(",");
-        request = request.header("anthropic-beta", betas);
-        body_wire.as_object_mut().unwrap().remove("betas");
+    let mut betas: Vec<_> = body_wire["betas"].as_array().into_iter().flatten()
+        .filter_map(Value::as_str).collect();
+    if federated {
+        betas.push("oauth-2025-04-20");
     }
+    if !betas.is_empty() {
+        request = request.header("anthropic-beta", betas.join(","));
+    }
+    body_wire.as_object_mut().unwrap().remove("betas");
     let response = request.json(&body_wire).send().await.map_err(|error| {
         Failure::new(
             if error.is_timeout() { 504 } else { 502 },
