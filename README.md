@@ -307,6 +307,10 @@ V-Router 不是所有本地算力应用的必经层。自有异步执行器由�
 
 For a UI-only change, pull the matching architecture’s published image on the build host and run `./build_image.sh --sheet <Sheet> --application-only <published-image> --frontend-only`. This rebuilds the V-Scheduler, Inference Deployments, and Image Registry frontends from source while retaining the base image’s backend and configuration.
 
+发版仍由 `update_version.sh` 创建触发标签。GitHub Actions 调用 Rust 打包工具管理应用商店 SSH 连接、从已发布目录解析依赖、生成拉取包和验证上传回执。应用商店重发可以使用工作流的现有版本参数，重用对应的 GitHub Release 拉取包。
+
+`update_version.sh` creates the release trigger tag. GitHub Actions uses the Rust package tooling to manage the App Store SSH connection, resolve published dependencies, build the pull package, and validate the upload receipt. Use the workflow's existing version input to republish a pull package from GitHub Releases.
+
 ## 运行实现（应用开发与维护）
 
 核心服务为 Rust Axum/Tokio + SQLx PostgreSQL，界面为 Vue 3 / TypeScript。数据库推荐复用独立 PGV 服务，为 V-Scheduler 创建专用 `v_scheduler` 数据库与普通 owner 角色；不连接 VOS 平台内部数据库，不使用 PGV 超级用户或其他应用角色。只需 controller 连接数据库，Agent 无需本地 PGV。测试使用隔离 PostgreSQL 容器。

@@ -77,63 +77,12 @@ jobs:
 
       - name: Build pull-mode package
         env:
-          PACKAGE_TOOLS_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
           APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
         run: |
-          set -euo pipefail
           VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(cat ictrek.app/VERSION)" = "$VERSION"
-          mkdir -p "$HOME/.ssh"
-          chmod 700 "$HOME/.ssh"
-          ssh-keyscan -H -p 32222 "$APPSTORE_IP" >> "$HOME/.ssh/known_hosts"
-
-          askpass="$RUNNER_TEMP/vos-appstore-askpass.sh"
-          cat > "$askpass" <<'EOF'
-          #!/bin/sh
-          printf '%s\n' "$APPSTORE_TOKEN"
-          EOF
-          chmod 700 "$askpass"
-          export SSH_ASKPASS="$askpass"
-          export SSH_ASKPASS_REQUIRE=force
-          export DISPLAY=:0
-
-          control_socket="$RUNNER_TEMP/vos-appstore-ssh.sock"
-          trap 'ssh -S "$control_socket" -O exit -p 32222 tunneluser@"$APPSTORE_IP" >/dev/null 2>&1 || true' EXIT
-
-          ssh \
-            -M \
-            -S "$control_socket" \
-            -f \
-            -N \
-            -L 18899:127.0.0.1:18090 \
-            -p 32222 \
-            -o BatchMode=no \
-            -o ExitOnForwardFailure=yes \
-            -o PreferredAuthentications=password \
-            -o PubkeyAuthentication=no \
-            -o ServerAliveInterval=30 \
-            -o ServerAliveCountMax=3 \
-            tunneluser@"$APPSTORE_IP" </dev/null
-
-          ready=false
-          for _ in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:18899/api/health" >/dev/null; then
-              ready=true
-              break
-            fi
-            if ! ssh -S "$control_socket" -O check -p 32222 tunneluser@"$APPSTORE_IP" >/dev/null 2>&1; then
-              echo "VOS App Store SSH tunnel exited before becoming ready." >&2
-              exit 1
-            fi
-            sleep 1
-          done
-          [[ "$ready" == true ]] || { echo "VOS App Store SSH tunnel did not become ready." >&2; exit 1; }
-
-          export VOS_DEPENDENCY_CATALOG_URL="http://127.0.0.1:18899"
-          PACKAGE_VERSION="$VERSION" ./ictrek.app/scripts/package.sh
-          test -f "ictrek.app/dist/v_scheduler_${VERSION}_pull.tar"
+          cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- appstore-package ictrek.app "$VERSION"
 
       - name: Create release notes
         env:
@@ -179,6 +128,8 @@ jobs:
     if: ${{ always() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && !inputs.build_package)) }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
+
       - name: Download published GitHub package
         env:
           GH_TOKEN: ${{ github.token }}
@@ -198,72 +149,7 @@ jobs:
 
       - name: Publish package to VOS App Store
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
           APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "${APPSTORE_IP:-}" || { echo "APPSTORE_IP is not configured." >&2; exit 1; }
-          test -n "${APPSTORE_TOKEN:-}" || { echo "APPSTORE_TOKEN is not configured." >&2; exit 1; }
-
-          VERSION="$PACKAGE_VERSION"
-          PACKAGE="ictrek.app/dist/v_scheduler_${VERSION}_pull.tar"
-          mkdir -p "$HOME/.ssh"
-          chmod 700 "$HOME/.ssh"
-          ssh-keyscan -H -p 32222 "$APPSTORE_IP" >> "$HOME/.ssh/known_hosts"
-
-          askpass="$RUNNER_TEMP/vos-appstore-askpass.sh"
-          cat > "$askpass" <<'EOF'
-          #!/bin/sh
-          printf '%s\n' "$APPSTORE_TOKEN"
-          EOF
-          chmod 700 "$askpass"
-          export SSH_ASKPASS="$askpass"
-          export SSH_ASKPASS_REQUIRE=force
-          export DISPLAY=:0
-
-          control_socket="$RUNNER_TEMP/vos-appstore-ssh.sock"
-          trap 'ssh -S "$control_socket" -O exit -p 32222 tunneluser@"$APPSTORE_IP" >/dev/null 2>&1 || true' EXIT
-
-          ssh \
-            -M \
-            -S "$control_socket" \
-            -f \
-            -N \
-            -L 18899:127.0.0.1:18090 \
-            -p 32222 \
-            -o BatchMode=no \
-            -o ExitOnForwardFailure=yes \
-            -o PreferredAuthentications=password \
-            -o PubkeyAuthentication=no \
-            -o ServerAliveInterval=30 \
-            -o ServerAliveCountMax=3 \
-            tunneluser@"$APPSTORE_IP" </dev/null
-
-          ready=false
-          for _ in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:18899/api/health" >/dev/null; then
-              ready=true
-              break
-            fi
-            if ! ssh -S "$control_socket" -O check -p 32222 tunneluser@"$APPSTORE_IP" >/dev/null 2>&1; then
-              echo "VOS App Store SSH tunnel exited before becoming ready." >&2
-              exit 1
-            fi
-            sleep 1
-          done
-          [[ "$ready" == true ]] || { echo "VOS App Store SSH tunnel did not become ready." >&2; exit 1; }
-
-          publish_response="$(curl -kfsS -F "package=@${PACKAGE}" -F "force=true" -F "channel=stable" "http://127.0.0.1:18899/api/appstore/apps")" \
-            || publish_response="$(curl -kfsS -F "package=@${PACKAGE}" -F "force=true" "http://127.0.0.1:18899/api/appstore/apps")"
-          RESPONSE="$publish_response" python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          payload = json.loads(os.environ["RESPONSE"])
-          if payload.get("code") != 0:
-              print(payload, file=sys.stderr)
-              raise SystemExit("App Store publish failed")
-          data = payload.get("data") or {}
-          print(f"Published {data.get('app_id')}@{data.get('version')} to VOS App Store")
-          PY
+        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- appstore-publish ictrek.app "$PACKAGE_VERSION"

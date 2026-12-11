@@ -1,4 +1,5 @@
 mod api_documentation;
+mod appstore;
 mod feishu;
 mod image;
 mod package;
@@ -167,6 +168,9 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 }
 
 fn main() -> Result<()> {
+    if appstore::askpass_requested() {
+        return appstore::askpass();
+    }
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [action, root, options @ ..]
@@ -179,6 +183,15 @@ fn main() -> Result<()> {
         }
         [action, root, options @ ..] if action == "package" => {
             package::run(Path::new(root), options)
+        }
+        [action, app, version] if action == "appstore-package" || action == "appstore-publish" => {
+            let version = version.to_str().context("invalid release version")?;
+            let app = Path::new(app);
+            if action == "appstore-package" {
+                appstore::build_package(app, version)
+            } else {
+                appstore::publish(app, version)
+            }
         }
         [action, app, part @ ..] if action == "bump-version" => {
             let part = match part {
