@@ -1,7 +1,7 @@
 import { bindSpeedTooltips, speedSeriesParser } from './model-speed.js';
 import {loadApiContractRenderer} from '../api-contract.js';
 import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
-import { catalogNodeName, catalogNodes, groupCatalog, sourceLabel } from './model-catalog.js';
+import { catalogNodes, modelCatalog } from './model-catalog.js';
 import {apiError,authenticatedFetch,isTemporaryReadFailure,lanBaseURL} from '../http-client.js';
 import {vosAccessPrefix} from '../vos-path.js';
 import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.js';
@@ -11,6 +11,7 @@ import { loadBrowserRust, loadPlaygroundStreamParser } from './playground-stream
 import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, modelOptions } from './model-options.js';
 export function mountGateway(root, options) {
 const {effectiveMetadata, systemOneRequest, validateProviderAddress} = modelOptions(options.browserRust);
+const {groupCatalog, sourceLabel, catalogNodeNames} = modelCatalog(options.browserRust);
 const i18n = createGatewayI18n(root, options.locale);
 const VRouterI18n = i18n;
 const VRouterOIDC = { accessToken: options.token, clear: options.clearToken };
@@ -595,11 +596,28 @@ const app = {
   },
   renderModels() {
     const groups=groupCatalog(this.state.upstreams,this.state.models,this.catalogGrouping,this.catalogQuery,label=>VRouterI18n.t(label),this.catalogNodeContext);
+    const rows=groups.flatMap(group=>group.upstreams.flatMap(upstream=>upstream.catalogModels.map(model=>{
+      const placements=this.catalogPlacementsFor(model);
+      const ownPlacement=model.virtual ? undefined : model.execution_placement;
+      return {upstream,model,placements,rendered:[ownPlacement,...placements]};
+    })));
+    const names=catalogNodeNames(rows.flatMap(row=>row.rendered.map(placement=>({
+      upstream:{id:row.upstream.id,name:row.upstream.name,source:row.upstream.source,kind:row.upstream.kind,base_url:row.upstream.base_url},
+      model:{id:row.model.id,execution_placement:row.model.execution_placement},
+      placement,
+    }))),this.catalogNodeContext);
+    const nodeRows=new Map();
+    let offset=0;
+    for(const row of rows){
+      const labels=names.slice(offset,offset+row.rendered.length);
+      nodeRows.set(row.model,{placements:row.placements,labels});
+      offset+=row.rendered.length;
+    }
     VRouterI18n.bind($('catalogCount'),'textContent',()=>`${groups.length} ${VRouterI18n.t('个来源')} · ${groups.reduce((sum,g)=>sum+g.count,0)} ${VRouterI18n.t('个模型')}`);
     VRouterI18n.bind($('modelsTable'),'innerHTML',()=>groups.length ? groups.map(group=>`
       <details class="catalog-group" data-group="${esc(group.key)}" ${this.catalogOpen.has(group.key)||this.catalogQuery.trim() ? 'open' : ''} ontoggle="if(this.isConnected) app.rememberCatalogGroup(${jsArg(group.key)},this.open)">
         <summary><span class="source-mark">${esc(VRouterI18n.t(group.name).slice(0,1).toUpperCase())}</span><span class="source-heading"><strong>${esc(VRouterI18n.t(group.name))}</strong><small>${group.upstreams.length===1 ? esc(group.upstreams[0].base_url || VRouterI18n.t(sourceLabel(group.upstreams[0].source))) : `${group.upstreams.length} ${VRouterI18n.t('个上游')}`}</small></span><span class="source-count">${group.count} ${VRouterI18n.t('个模型')}</span>${group.upstreams.length===1 ? this.upstreamStatusPill(group.upstreams[0]) : ''}</summary>
-        <div class="catalog-group-body">${group.upstreams.map(u=>`<section class="catalog-upstream"><div class="source-toolbar"><div><strong>${esc(VRouterI18n.t(u.name||u.id))}</strong><span class="pill">${esc(VRouterI18n.t(sourceLabel(u.source)))}</span>${u.virtual ? `<p class="hint">${VRouterI18n.t('Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。')}</p>` : `<code>${esc(u.base_url||VRouterI18n.t('来源未提供地址'))}</code><small>${esc(u.protocol||'')} · ${u.routing?.direct ? VRouterI18n.t('直接放行') : `${VRouterI18n.t('路由权重')} ${u.routing?.weight||1} · ${VRouterI18n.t('并发上限')} ${u.routing?.max_inflight||VRouterI18n.t('不限')}`}</small>`}</div><div class="source-actions">${this.upstreamCatalogActions(u)}</div></div>${u.catalogModels.length ? this.modelCatalogTable(u) : `<p class="empty">${VRouterI18n.t('尚未发现模型，可编辑上游或刷新模型列表。')}</p>`}</section>`).join('')}</div>
+        <div class="catalog-group-body">${group.upstreams.map(u=>`<section class="catalog-upstream"><div class="source-toolbar"><div><strong>${esc(VRouterI18n.t(u.name||u.id))}</strong><span class="pill">${esc(VRouterI18n.t(sourceLabel(u.source)))}</span>${u.virtual ? `<p class="hint">${VRouterI18n.t('Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。')}</p>` : `<code>${esc(u.base_url||VRouterI18n.t('来源未提供地址'))}</code><small>${esc(u.protocol||'')} · ${u.routing?.direct ? VRouterI18n.t('直接放行') : `${VRouterI18n.t('路由权重')} ${u.routing?.weight||1} · ${VRouterI18n.t('并发上限')} ${u.routing?.max_inflight||VRouterI18n.t('不限')}`}</small>`}</div><div class="source-actions">${this.upstreamCatalogActions(u)}</div></div>${u.catalogModels.length ? this.modelCatalogTable(u,nodeRows) : `<p class="empty">${VRouterI18n.t('尚未发现模型，可编辑上游或刷新模型列表。')}</p>`}</section>`).join('')}</div>
       </details>`).join('') : `<div class="catalog-empty"><h3>${VRouterI18n.t(this.catalogQuery?'没有匹配的来源或模型':'先连接一个模型来源')}</h3><p>${VRouterI18n.t('一处配置，VOS 内应用按权限共享使用。')}</p><button class="btn primary" onclick="app.openUpstreamDialog()">${VRouterI18n.t('添加上游')}</button></div>`);
   },
   modelLabel(id, upstreamId) {
@@ -623,21 +641,20 @@ const app = {
     ].join("\n"));
   },
 
-  modelCatalogTable(upstream) {
+  modelCatalogTable(upstream,nodeRows) {
     const headers = [
       "模型与能力", "类型", "位置", "执行节点",
       "上游", "资源预算", "操作",
     ];
-    return table(headers.map(label => VRouterI18n.t(label)), this.modelCatalogRows(upstream));
+    return table(headers.map(label => VRouterI18n.t(label)), this.modelCatalogRows(upstream,nodeRows));
   },
 
-  modelCatalogRows(upstream) {
+  modelCatalogRows(upstream,nodeRows) {
     const admin = this.state.status?.is_admin === true;
-    const context = this.catalogNodeContext || catalogNodes();
     return upstream.catalogModels.flatMap(m=>{
             const budget = this.budgetFor(m);
             const actions = [];
-            const placements = this.catalogPlacementsFor(m);
+            const {placements,labels} = nodeRows.get(m);
             const deployment = m.execution_placement?.deployment_id && !m.virtual;
             if (!m.short && m.kind !== "service" && (["api", "registered"].includes(m.upstream_source) && m.upstream_manageable !== false || m.metadata_manageable)) {
               actions.push(`<button class="btn" onclick="app.openModelDialog(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)})">${VRouterI18n.t("编辑元数据")}</button>`);
@@ -668,16 +685,16 @@ const app = {
                 }
               }
             }
-            const row = placement => [
+            const row = (placement,nodeName) => [
               `<span class="mono model-identifier">${esc(m.short ? m.id : (m.name || m.qualified))}</span><div class="model-capability-tags">${(m.capabilities || []).slice(0,4).map(c=>`<span class="capability-tag">${esc(VRouterI18n.t(CAPABILITIES.find(([id])=>id===c)?.[1] || c))}</span>`).join('')}</div><div class="hint">${(m.domains || ['general']).map(id => esc(VRouterI18n.t((this.state.domainCatalog || []).find(d => d.id === id)?.name || id))).join(' · ')}</div>${m.short ? ` <span class="pill kind">${VRouterI18n.t("短名")}</span>` : ""}`,
               ({embedding:"Embedding",chat:VRouterI18n.t("对话"),unknown:VRouterI18n.t("由上游决定"),service:VRouterI18n.t("服务接口")})[m.kind] || esc(m.kind),
               `<span class="pill ${m.upstream_kind}">${kindLabel(m.upstream_kind)}</span>`,
-              `<div class="model-execution-node">${esc(VRouterI18n.t(catalogNodeName(m, upstream, context, placement || (deployment ? m.execution_placement : undefined)) || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement || deployment ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
+              `<div class="model-execution-node">${esc(VRouterI18n.t(nodeName || (m.upstream_kind === "local" ? "未确认" : "—")))}${placement || deployment ? ` <small class="pill local">${VRouterI18n.t("可调用")}</small>` : ""}</div>`,
               `${esc(VRouterI18n.t(m.upstream_name))}${!placement && !m.short && !m.virtual && m.kind !== 'service' ? `<div class="hint">${esc(VRouterI18n.t("最近一次测试"))} · ${esc(this.testResultText(m.upstream_id, m.id))}</div>` : ''}`,
               deployment && m.direct ? `<span class="pill warn">${VRouterI18n.t("直接放行（部署）")}</span>` : placement || deployment ? VRouterI18n.t("由部署决定") : this.budgetCell(m, budget),
               `<div class="model-row-actions">${!m.short && m.kind !== 'service' && !(placement && m.upstream_id === "app-v-voice") ? `<button type="button" class="btn" onclick="app.tryModel(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("测试")}</button>` : ''}<button type="button" class="btn" onclick="app.openModelCall(${jsArg(m.qualified)}, ${jsArg(m.upstream_id)}, ${jsArg(placement?.deployment_id || "")})">${VRouterI18n.t("调用方式")}</button>${!placement && !m.short && m.kind !== "service" ? `<button type="button" class="btn" onclick="app.openModelSpeed(${jsArg(m.id)}, ${jsArg(m.upstream_id || 'auto')}, ${jsArg(m.name || m.qualified)})">${VRouterI18n.t("速度趋势")}</button>` : ''}${!placement && actions.length ? `<details class="catalog-actions" ${this.catalogActionOpen.has(m.qualified)?'open':''} ontoggle="app.rememberCatalogAction(${jsArg(m.qualified)},this.open)"><summary>${VRouterI18n.t('模型设置')}</summary><div>${actions.join('')}</div></details>` : ''}</div>`,
             ];
-            return [row(null), ...placements.map(row)];
+            return [row(null,labels[0]), ...placements.map((placement,index)=>row(placement,labels[index+1]))];
     });
   },
 

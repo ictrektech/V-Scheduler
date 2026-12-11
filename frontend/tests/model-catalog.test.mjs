@@ -1,6 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {catalogNodeName, catalogNodes, groupCatalog} from '../src/gateway/model-catalog.js';
+import {readFile} from 'node:fs/promises';
+import {catalogNodes, modelCatalog} from '../src/gateway/model-catalog.js';
+const wasm=await readFile(new URL('../src/gateway/playground-stream.wasm',import.meta.url));
+const {instance}=await WebAssembly.instantiate(wasm);
+const {groupCatalog,catalogNodeNames}=modelCatalog(instance);
+const catalogNodeName=(model,upstream,context,placement)=>catalogNodeNames([{model,upstream,placement}],context)[0];
 const upstreams=[{id:'a',source:'api',name:'Remote',base_url:'https://example.invalid/v1'},{id:'b',source:'v-voice',name:'Voice',base_url:'http://v-voice:7070/v1'},{id:'empty',source:'api',name:'Needs configuration'}];
 const models=[{id:'chat',qualified:'remote/chat',upstream_id:'a',capabilities:['vision']},{id:'voice',upstream_id:'b',capabilities:['tts']},{id:'orphan',upstream_id:'not-listed',upstream_url:'http://standalone:8080/v1'}];
 test('grouping preserves empty upstreams, model identity and orphan model addresses',()=>{

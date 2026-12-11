@@ -10,6 +10,8 @@ mod deployment_examples;
 mod diagnostics;
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_queue;
+#[cfg(target_arch = "wasm32")]
+mod model_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_options;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -159,6 +161,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn inference_queue() -> u64 {
         run(super::inference_queue::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_catalog() -> u64 {
+        run(super::model_catalog::operation)
     }
 
     #[unsafe(no_mangle)]

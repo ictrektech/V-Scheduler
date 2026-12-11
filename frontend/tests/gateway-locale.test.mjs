@@ -1,7 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {createGatewayI18n} from '../src/gateway/locale.js';
-import {groupCatalog} from '../src/gateway/model-catalog.js';
+import {modelCatalog} from '../src/gateway/model-catalog.js';
+const catalogWasm=await readFile(new URL('../src/gateway/playground-stream.wasm',import.meta.url));
+const {instance}=await WebAssembly.instantiate(catalogWasm);
+const {groupCatalog}=modelCatalog(instance);
 test('built-in video source names translate completely and remain searchable',()=>{
  const oldDoc=globalThis.document,oldFilter=globalThis.NodeFilter;
  globalThis.document={createTreeWalker:()=>({nextNode:()=>false})};globalThis.NodeFilter={SHOW_TEXT:4};
