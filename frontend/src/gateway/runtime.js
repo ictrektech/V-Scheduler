@@ -7,10 +7,12 @@ import {vosAccessPrefix} from '../vos-path.js';
 import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.js';
 import { createGatewayI18n } from './locale.js';
 import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, resultLabels, reachabilityLabels, upstreamHost } from './model-test.js';
-import { loadBrowserRust, loadPlaygroundStreamParser } from './playground-stream.js';
+import { browserOperation, loadBrowserRust } from './playground-stream.js';
 import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, modelOptions } from './model-options.js';
 export function mountGateway(root, options) {
-const {effectiveMetadata, systemOneRequest, validateProviderAddress} = modelOptions(options.browserRust);
+const {effectiveMetadata, validateProviderAddress} = modelOptions(options.browserRust);
+const playgroundOperation = browserOperation(options.browserRust, 'playground');
+const playground = input => playgroundOperation(JSON.stringify(input));
 const {groupCatalog, sourceLabel, catalogNodeNames} = modelCatalog(options.browserRust);
 const i18n = createGatewayI18n(root, options.locale);
 const VRouterI18n = i18n;
@@ -34,18 +36,8 @@ const COPY_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 
 const TAB_TITLES = { overview: "总览", models: "模型", upstreams: "上游", playground: "试聊", apidoc: "API 文档" };
-const PG_ENDPOINTS = [
-  { id: "chat", path: "/chat/completions", label: "Chat Completions", stream: true },
-  { id: "responses", path: "/responses", label: "Responses", stream: true },
-  { id: "messages", path: "/messages", label: "Anthropic Messages", stream: true },
-  { id: "completions", path: "/completions", label: "Text Completions", stream: true },
-  { id: "embeddings", path: "/embeddings", label: "Embeddings", stream: false },
-  { id: "images", path: "/images/generations", label: "Image Generations", stream: false },
-  { id: "videos", path: "/videos/generations", label: "Video Generations", stream: false },
-  { id: "decisions", path: "/decisions", label: "OpenAI Decisions", stream: false },
-  { id: "systemone", path: "/systemone", label: "System One (Jev)", stream: false },
-];
-
+const PG_ENDPOINTS = playground({operation:'endpoints'});
+const AUTO_ROUTE = {id:'auto', name:'Auto'};
 
 const app = {
   element: id => root.getElementById(id),
@@ -196,6 +188,8 @@ const app = {
         models: models.models,
         domainCatalog: models.domain_catalog || [],
         upstreams: upstreams.upstreams,
+        playgroundRoutes: playground({operation:'catalog',models:models.models,upstreams:upstreams.upstreams}),
+        playgroundUpstreams: new Map(upstreams.upstreams.map(upstream=>[upstream.id,upstream])),
         usage,
         testScope: modelTestScope(API, identity),
         budgets: admin ? this.state.budgets : [],
@@ -1284,76 +1278,14 @@ const app = {
   },
   playgroundCandidates(value, endpoint) {
     if (!value || !endpoint) return [];
-    const rows = this.state.models.filter(m => !m.short && m.qualified === value);
-    if (rows.some(m => m.virtual)) return rows.some(m => m.endpoints?.some(value=>this.normalizeEndpoint(value)===this.normalizeEndpoint(endpoint.path))) ? [{id:'auto',name:'Auto'}] : [];
-    const seen = new Set();
-    const out = [];
-    for (const row of rows) {
-      const native = row.id || value;
-      for (const u of this.state.upstreams) {
-        if (seen.has(u.id) || u.routing?.disabled || !u.model_ids?.includes(native)) continue;
-        if (this.upstreamSupportsEndpoint(u, row, endpoint.path)) {
-          seen.add(u.id);
-          out.push(u);
-        }
-      }
-    }
-    return out;
+    const ids = this.state.playgroundRoutes?.[value]?.[endpoint.id] || [];
+    return ids.map(id => id === 'auto' ? AUTO_ROUTE : this.state.playgroundUpstreams.get(id)).filter(Boolean);
   },
-  upstreamSupportsEndpoint(u, model, path) {
-    if (path === '/decisions' || u.protocol === 'openai_decisions') {
-      return u.protocol === 'openai_decisions' && ['/decisions', '/systemone'].includes(path);
-    }
-    if (u.protocol === 'typesafe' && path !== '/systemone') return false;
-    const source = u.source || (u.kind === "local" ? "model-hub" : "");
-    if (["model-hub", "v-scheduler"].includes(source)) {
-      const role = (u.role || "").toLowerCase();
-      if (role === "rerank" && path !== "/rerank") return false;
-      if (path === "/rerank" && ["generate", "embed", "embedding"].includes(role)) return false;
-    }
-    const chatOnly = ["chat_completions", "ollama", "pi"].includes(u.protocol) || (!u.protocol && source === "model-hub");
-    if (path === "/messages") {
-      if (!chatOnly && u.protocol !== "anthropic") return false;
-    } else if (u.protocol === "anthropic") {
-      return false;
-    }
-    const endpoints = (model.endpoints || []).map(e => this.normalizeEndpoint(e));
-    if (endpoints.length) {
-      const wanted = this.normalizeEndpoint(path);
-      if (endpoints.includes(wanted)) return true;
-      if (endpoints.includes("chat_completions") && path === "/chat/completions") return true;
-      if (endpoints.includes("chat_completions") && chatOnly && ["/responses", "/messages"].includes(path)) return true;
-      return false;
-    }
-    const role = (u.role || "").toLowerCase();
-    const knownCaps = this.modelHasKnownCapability(model);
-    if (["/chat/completions", "/responses", "/messages", "/completions"].includes(path)) {
-      if (["model-hub", "v-scheduler"].includes(source) && ["embed", "embedding"].includes(role)) return false;
-      if (knownCaps) return this.modelHasAnyCapability(model, ["chat", "completion", "completions", "generate", "generation", "tools", "thinking"]);
-      return model.kind !== "embedding";
-    }
-    if (path === "/embeddings") {
-      if (["model-hub", "v-scheduler"].includes(source) && role === "generate") return false;
-      if (knownCaps) return this.modelHasAnyCapability(model, ["embedding", "embeddings"]);
-      return model.kind !== "chat";
-    }
-    return !chatOnly;
+  upstreamSupportsEndpoint(upstream, model, path) {
+    return playground({operation:'supports', upstream, model, path});
   },
-  normalizeEndpoint(endpoint) {
-    const e = String(endpoint || "").trim().toLowerCase().replace(/^\/v1\//, "").replace(/^\//, "").replaceAll("-", "_").replaceAll("/", "_");
-    if (["chat", "chat_completions", "chat_completions"].includes(e)) return "chat_completions";
-    if (["response", "responses"].includes(e)) return "responses";
-    if (["message", "messages", "anthropic_messages"].includes(e)) return "messages";
-    if (["completion", "completions"].includes(e)) return "completions";
-    if (["embedding", "embeddings"].includes(e)) return "embeddings";
-    return e.replaceAll("_", "/");
-  },
-  modelHasKnownCapability(model) {
-    return (model.capabilities || []).some(c => ["embedding", "embeddings", "chat", "completion", "completions", "generate", "generation", "tools", "thinking", "image", "images", "image_generation", "image_edit", "image_variation", "video", "videos", "video_generation", "asr", "tts", "speech", "translation", "moderation", "rerank"].includes(String(c).trim().toLowerCase()));
-  },
-  modelHasAnyCapability(model, names) {
-    const wanted = new Set(names);
-    return (model.capabilities || []).some(c => wanted.has(String(c).trim().toLowerCase()));
+  normalizeEndpoint(path) {
+    return playground({operation:'normalize', path});
   },
   openRouting(id) {
     const u = this.state.upstreams.find(u => u.id === id);
@@ -2270,18 +2202,17 @@ const app = {
       headers["X-VScheduler-Allow-Preemption"] = String($("pgAllowPreemption").checked);
       headers["X-VScheduler-Force-Admission"] = String($("pgForceAdmission").checked);
       headers["X-VScheduler-Request-ID"] = queueId;
-      const body = this.playgroundRequestBody(endpoint.id, native, text, stream);
-      if (placement) body.compute_deployment_id=placement.deployment_id;
       const selectedUpstream = this.state.upstreams.find(u => u.id === pinned);
-      if (stream && endpoint.id === "chat" && model !== "auto"
-          && selectedUpstream?.source === "v-scheduler" && selectedUpstream.protocol === "ollama") {
-        body.stream_options = {include_usage: true};
-      }
-      const playgroundStreamEvent = stream ? await loadPlaygroundStreamParser() : null;
+      const request = playground({
+        operation: 'request', endpoint: endpoint.id, model: native, text, stream,
+        deployment: placement?.deployment_id,
+        local_ollama: model !== "auto" && selectedUpstream?.source === "v-scheduler" && selectedUpstream.protocol === "ollama",
+      });
+      if (request.error) throw new Error(request.error);
       const res = await fetch(API + "/v1" + endpoint.path, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify(request.body),
         signal: AbortSignal.any([controller.signal, timeout.signal]),
       });
       const routed = res.headers.get("X-VRouter-Upstream");
@@ -2323,50 +2254,39 @@ const app = {
           answer=VRouterI18n.t("图像生成成功")+" · "+jobId;
           if (target || placement) answer += " · "+(target?.name || (placement ? this.studioPlacementName(placement) : VRouterI18n.t("主节点")));
         } else {
-          answer = this.playgroundText(endpoint.id, data);
+          answer = playground({operation:'response', endpoint:endpoint.id, data, labels:{
+            vector:VRouterI18n.t("向量"), entries:VRouterI18n.t("条"), dimension:VRouterI18n.t("维度"),
+          }}).text;
         }
         out.textContent = answer;
       } else {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
-        let buf = "";
-        const consumeLine = line => {
-          line = line.trim();
-          if (!line.startsWith("data:")) return;
-          const payload = line.slice(5).trim();
-          if (!payload || payload === "[DONE]") return;
-          let event;
-          try { event = playgroundStreamEvent(endpoint.id, payload); } catch (error) {
-            if (error.code === 'INVALID_STREAM_EVENT') throw new Error(VRouterI18n.t("流式响应包含无效数据"));
-            throw error;
-          }
-          if (event.reasoning) {
-            reasoningLength += event.reasoning.length;
-            phase = "模型正在思考";
-          }
-          if (event.text) {
-            if (firstToken === null) firstToken = performance.now() - started;
-            phase = "正在接收回复";
-            answer += event.text;
-            out.textContent = answer;
-            $("pgChat").scrollTop = $("pgChat").scrollHeight;
-          }
-          showProgress();
-        };
+        let pending = "";
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) {
-            buf += decoder.decode();
-            if (buf.trim()) consumeLine(buf);
-            break;
+          const result = playground({
+            operation:'chunk', endpoint:endpoint.id, done,
+            buffer:pending + (done ? decoder.decode() : decoder.decode(value, {stream:true})),
+          });
+          pending = result.pending;
+          for (const event of result.events) {
+            if (event.reasoning_length) {
+              reasoningLength += event.reasoning_length;
+              phase = "模型正在思考";
+            }
+            if (event.text) {
+              if (firstToken === null) firstToken = performance.now() - started;
+              phase = "正在接收回复";
+              answer += event.text;
+              out.textContent = answer;
+              $("pgChat").scrollTop = $("pgChat").scrollHeight;
+            }
+            showProgress();
           }
-          buf += decoder.decode(value, { stream: true });
-          let idx;
-          while ((idx = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, idx);
-            buf = buf.slice(idx + 1);
-            consumeLine(line);
-          }
+          if (result.failure?.invalid) throw new Error(VRouterI18n.t("流式响应包含无效数据"));
+          if (result.failure) throw Object.assign(new Error(result.failure.message), {code:result.failure.code});
+          if (done) break;
         }
       }
       if (!answer) throw new Error(VRouterI18n.t(reasoningLength ? "模型仅返回思考内容，未返回正文" : "模型未返回正文"));
@@ -2392,31 +2312,7 @@ const app = {
       VRouterI18n.bind($("pgSend"), "textContent", () => VRouterI18n.t("发送"));
     }
   },
-  playgroundRequestBody(endpoint, model, text, stream) {
-    if (endpoint === 'decisions') {
-      const input = JSON.parse(text);
-      if (!input || typeof input !== 'object' || Array.isArray(input) || input.input == null || !Array.isArray(input.questions)) {
-        throw new Error('OpenAI Decisions requires input and questions');
-      }
-      return { ...input, model };
-    }
-    if (endpoint === 'systemone') return systemOneRequest(model, text);
-    if (endpoint === "responses") return { model, stream, input: text, store: false };
-    if (endpoint === "messages") return { model, stream, max_tokens: 1024, messages: [{ role: "user", content: text }] };
-    if (endpoint === "completions") return { model, stream, prompt: text, max_tokens: 1024 };
-    if (endpoint === "embeddings") return { model, input: text };
-    if (endpoint === "images" || endpoint === "videos") return { model, prompt: text };
-    return { model, stream, messages: [{ role: "user", content: text }] };
-  },
-  playgroundText(endpoint, data) {
-    if (['systemone', 'decisions'].includes(endpoint)) return JSON.stringify(data, null, 2);
-    if (endpoint === "responses") return data.output_text || data.output?.flatMap(o => o.content || []).map(c => c.text || "").join("") || JSON.stringify(data);
-    if (endpoint === "messages") return data.content?.map(c => c.text || "").join("") || JSON.stringify(data);
-    if (endpoint === "completions") return data.choices?.[0]?.text ?? JSON.stringify(data);
-    if (endpoint === "embeddings") return `${VRouterI18n.t("向量")} ${data.data?.length || 0} ${VRouterI18n.t("条")} · ${VRouterI18n.t("维度")} ${data.data?.[0]?.embedding?.length || 0}`;
-    if (endpoint === "videos") return JSON.stringify(data, null, 2);
-    return data.choices?.[0]?.message?.content ?? JSON.stringify(data);
-  },
+
 };
 
 // ---------- helpers ----------

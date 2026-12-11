@@ -7,6 +7,8 @@ mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
 mod api_keys;
 #[cfg(any(target_arch = "wasm32", test))]
+mod app_connection;
+#[cfg(any(target_arch = "wasm32", test))]
 mod application_backends;
 #[cfg(any(target_arch = "wasm32", test))]
 mod application_integrations;
@@ -49,6 +51,10 @@ mod node_management;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_telemetry;
 #[cfg(any(target_arch = "wasm32", test))]
+mod playground;
+#[cfg(any(target_arch = "wasm32", test))]
+mod playground_routes;
+#[cfg(any(target_arch = "wasm32", test))]
 mod registry_api_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod remote_ollama;
@@ -56,8 +62,12 @@ mod remote_ollama;
 mod resource_board;
 #[cfg(any(target_arch = "wasm32", test))]
 mod runtime_workspace;
+#[cfg(target_arch = "wasm32")]
+mod scheduler_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod scheduling_activity;
+#[cfg(any(target_arch = "wasm32", test))]
+mod shell_chrome;
 #[cfg(target_arch = "wasm32")]
 mod speed;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -175,6 +185,11 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn playground() -> u64 {
+        run(super::playground::execute)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn normalize() -> u64 {
         run(super::parse)
     }
@@ -192,6 +207,21 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn deployment_examples() -> u64 {
         run(super::deployment_examples::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn app_connection() -> u64 {
+        run(super::app_connection::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn shell_chrome() -> u64 {
+        run(super::shell_chrome::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn scheduler_docs() -> u64 {
+        run(super::scheduler_docs::update)
     }
 
     #[unsafe(no_mangle)]

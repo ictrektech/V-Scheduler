@@ -179,7 +179,7 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
-fn system_one(request: &Value) -> Value {
+pub(crate) fn system_one(request: &Value) -> Value {
     let Ok(mut body) = serde_json::from_str::<Value>(field(&request["text"])) else {
         return json!({"error":"Jev 需要包含 state 和 questions 的 JSON 请求"});
     };

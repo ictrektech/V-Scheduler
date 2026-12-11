@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {mountDiagnosticView} from './diagnostic-view'
-import {loadApiContractRenderer} from './api-contract.js'
 import {isSessionError,recordDiagnostic} from './diagnostics.js'
 import AboutDialog from './AboutDialog.vue'
 import ApiKeysDialog from './ApiKeysDialog.vue'
@@ -9,8 +8,8 @@ import {apiBases,authenticatedFetch,isTemporaryReadFailure,jsonResponse,retryRea
 import ModelHub from './ModelHub.vue'
 import GatewayWorkspace from './GatewayWorkspace.vue'
 import IntegrationGuide from './IntegrationGuide.vue'
-import {ref,computed,onMounted,onUnmounted,watch,nextTick} from 'vue'
-import Icon from './Icon.vue'
+import {ref,computed,onMounted,onUnmounted,watch,nextTick,type Directive} from 'vue'
+import {mountRustView} from './rust-view'
 import {getVOSBearerToken,clearCachedVOSBearerToken,authorizeRemoteVos,hasRemoteVosEntry} from './vos-auth'
 import logoUrl from '../../assets/icon.svg'
 import NodeManagement from './NodeManagement.vue'
@@ -20,7 +19,7 @@ import ImageRegistryApiDocs from './ImageRegistryApiDocs.vue'
 import ManagedComputeNodes from './ManagedComputeNodes.vue'
 import ApplicationBackends from './ApplicationBackends.vue'
 import RemoteOllamaNodes from './RemoteOllamaNodes.vue'
-import {mountDeploymentExamples} from './deployment-examples'
+import SchedulerDocs from './SchedulerDocs.vue'
 import {nodeIdentity} from './node-identity'
 import SchedulingActivity from './SchedulingActivity.vue'
 import {createLocaleController,localeOptions,type Locale,type Preference} from './locale'
@@ -72,76 +71,30 @@ function openModelHubDeployment(target:{id:string;name:string}) {
  nodeTab.value='ollama'
 }
 const targetService=ref('')
-const page=ref(pages.includes(initialPage)?initialPage:'overview'),docMode=ref('gateway'),connected=ref(false),busy=ref(false),error=ref(''),tasks=ref<Task[]>([]),nodes=ref<Node[]>([]),reservations=ref<Reservation[]>([]),selected=ref<Task|null>(null),deleting=ref<string>(),copied=ref(false)
-const taskPages=ref(1),taskCursor=ref<string|null>(null)
+const page=ref(pages.includes(initialPage)?initialPage:'overview'),docMode=ref('gateway'),connected=ref(false),busy=ref(false),error=ref(''),tasks=ref<Task[]>([]),nodes=ref<Node[]>([]),reservations=ref<Reservation[]>([]),selected=ref<Task|null>(null),deleting=ref<string>()
+const taskCursor=ref<string|null>(null)
 const resourceBoard=ref<InstanceType<typeof ResourceBoard>>()
 const active=computed(()=>tasks.value.filter(task=>['assigned','running','cancelling','recovering'].includes(task.status)).length)
 const queued=computed(()=>tasks.value.filter(task=>['queued','retry_wait'].includes(task.status)).length)
-const basePath=new URL('./',location.href.split('#')[0]).pathname
 const apiBase=apiBases(location.pathname).scheduler
 const gatewayPages=['overview','models','upstreams','playground']
 const gatewayTab=computed(()=>page.value==='api'?'apidoc':page.value==='upstreams'?'models':page.value)
 const gatewayVisible=computed(()=>gatewayPages.includes(page.value)||(page.value==='api'&&docMode.value==='gateway'))
-const pageTitle=computed(()=>(({overview:'模型与调用',models:'模型与上游',upstreams:'模型与上游',playground:'试聊',auto:'Auto 自动选型',api:'API 文档',resources:'资源与任务',nodes:'节点管理',inference:'推理部署',images:'推理镜像','image-hub':'镜像仓库','model-hub':'权重管理',logs:'诊断日志'} as Record<string,string>)[page.value]||page.value))
-const specError=ref(false),specLoading=ref(false),sessionStale=ref(false),runtimeStale=ref(false)
+
+const sessionStale=ref(false),runtimeStale=ref(false)
 const signingIn = ref(false), signInFailed = ref(false)
-async function signInRemotely() {
- signingIn.value = true
- signInFailed.value = false
- try {
-  await authorizeRemoteVos()
-  await connect(true)
- } catch {
-  signInFailed.value = true
- } finally {
-  signingIn.value = false
- }
-}
-const spec=ref<any>(null),operationKey=ref('GET /discovery'),exampleTab=ref('curl'),discoveryResult=ref<unknown>(null)
-const transferOperationKey=ref('POST /backend-deployments/{id}/transfers')
+const connectionHost=ref<HTMLElement>()
+let connection:ReturnType<typeof mountRustView>|undefined
+let lastConnectionError=''
+function signInRemotely(){connection?.dispatch({type:'sign_in'})}
+const operationKey=ref('GET /discovery'),operationEpoch=ref(0)
 const transferDocs=computed(()=>docMode.value==='weight-transfer')
-const deploymentExampleHost = ref<HTMLElement | null>(null)
-watch([deploymentExampleHost, locale, transferDocs], ([host, , onlyTransfer], _, onCleanup) => {
- if (host) onCleanup(mountDeploymentExamples(host, t, onlyTransfer))
-}, {flush:'post'})
-const operations=computed(()=>Object.entries(spec.value?.paths||{}).flatMap(([path,methods])=>Object.entries(methods as any).filter(([method])=>['get','post','put','patch','delete'].includes(method)).map(([method,op])=>({path,method,key:method.toUpperCase()+' '+path,...op as any}))))
-const transferOperations=computed(()=>operations.value.filter(op=>
- /^\/backend-deployments\/\{id\}\/(model-hub|transfers|models)(?:\/|$)/.test(op.path)
- || /^\/ollama-nodes\/\{id\}\/transfers(?:\/|$)/.test(op.path)))
-const visibleOperations=computed(()=>transferDocs.value?transferOperations.value:operations.value)
-const operation=computed(()=>{
- const key=transferDocs.value?transferOperationKey.value:operationKey.value
- return visibleOperations.value.find(op=>op.key===key)||visibleOperations.value[0]
-})
-function selectOperation(key:string){
- if(transferDocs.value)transferOperationKey.value=key
- else operationKey.value=key
- discoveryResult.value=null
+function showSchedulerApi(operation:string){
+ page.value='api'
+ docMode.value='scheduler'
+ operationKey.value=operation
+ operationEpoch.value++
 }
-const groupFor=(path:string)=>path==='/discovery'||path==='/openapi.json'?'公开发现':path.startsWith('/tasks')||path==='/events'?'任务接口':path.startsWith('/permits')?'资源许可':path.startsWith('/ollama-nodes')?'分节点后端':path.startsWith('/backend-deploy')?'应用后端部署':path.startsWith('/workers')||path.startsWith('/attempts')?'节点与执行':'管理接口'
-const groups=computed(()=>['公开发现','任务接口','资源许可','节点与执行','应用后端部署','分节点后端','管理接口'].map(name=>({name,items:visibleOperations.value.filter(op=>groupFor(op.path)===name)})).filter(group=>group.items.length))
-function resolve(schema:any):any {if(!schema?.$ref)return schema||{};return schema.$ref.split('/').slice(1).reduce((obj:any,key:string)=>obj?.[key],spec.value)||{}}
-const requestSchema=computed(()=>resolve(operation.value?.requestBody?.content?.['application/json']?.schema))
-const fields=computed(()=>Object.entries(requestSchema.value.properties||{}).map(([name,value])=>({name,...resolve(value),required:requestSchema.value.required?.includes(name)})))
-const sample=computed(()=>operation.value?.['x-example']||requestSchema.value.example||{})
-const operationContract = ref('')
-const operationContractError = ref(false)
-watch([spec, operation, locale, page], async ([schema, endpoint, language, activePage], _, onCleanup) => {
- let current = true
- onCleanup(() => { current = false })
- operationContract.value = ''
- operationContractError.value = false
- if (activePage !== 'api' || !schema || !endpoint) return
- try {
-  const renderer = await loadApiContractRenderer()
-  if (current) operationContract.value = renderer.operation(schema, endpoint, language)
- } catch {
-  if (current) operationContractError.value = true
- }
-})
-const docTitle=computed(()=>operation.value?.['x-title']?.[locale.value]||operation.value?.summary||'')
-const docDescription=computed(()=>operation.value?.['x-description']?.[locale.value]||operation.value?.description||'')
-const code=computed(()=>exampleTab.value==='json'?JSON.stringify(sample.value,null,2):`curl -X ${operation.value?.method.toUpperCase()||'GET'} '${location.origin}${apiBase}${(operation.value?.path||'/discovery').slice(1)}'${operation.value?.security?.length?" \\\n  -H 'Authorization: Bearer <service-access-token>'":''}${operation.value?.parameters?.some((p:any)=>p.name==='Idempotency-Key')?" \\\n  -H 'Idempotency-Key: stable-business-key'":''}${operation.value?.requestBody?" \\\n  -H 'Content-Type: application/json' \\\n  -d '"+JSON.stringify(sample.value)+"'":''}`)
 function openInferenceService(id:string){targetService.value=id;page.value='model-hub'}
 function selectGatewayPage(value:string){targetService.value='';page.value=value}
 async function openPage(value:string){
@@ -160,101 +113,62 @@ async function api(path:string,body?:unknown,method?:string,extra:Record<string,
  try {
   const response=await authenticatedFetch(apiBase+path,{method:method||(body===undefined?'GET':'POST'),headers:{'Content-Type':'application/json',...extra},body:body===undefined?undefined:JSON.stringify(body)},{token:async()=>await getVOSBearerToken(),clearToken:clearCachedVOSBearerToken})
   const payload=await jsonResponse(response)
-  sessionStale.value=false
+  if(sessionStale.value)connection?.dispatch({type:'session',value:false})
   return payload?.data
  } catch (failure) {
-  if(isSessionError(failure))sessionStale.value=true
+  if(isSessionError(failure))connection?.dispatch({type:'session',value:true})
   throw failure
  }
 }
-async function loadSpec(){
- if(specLoading.value)return
- specLoading.value=true
- try {
-  const document=await jsonResponse(await retryReadFetch(apiBase+'openapi.json',{cache:'no-store'}))
-  if(!document?.openapi||!document?.paths)throw new Error('Invalid OpenAPI document')
-  spec.value=document;specError.value=false
- } catch {specError.value=true} finally {specLoading.value=false}
+const setupRequestId=ref('')
+const nodeViewerOnly=ref(false)
+type ConnectionState={
+ connected:boolean;viewer:boolean;busy:boolean;version:string;session_stale:boolean;runtime_stale:boolean
+ error:string;error_code:string;error_request_id:string;setup_error:string;setup_request_id:string
+ signing_in:boolean;sign_in_failed:boolean;cursor:string|null
+}
+function receiveConnection(value:unknown){
+ const state=value as ConnectionState
+ connected.value=state.connected;nodeViewerOnly.value=state.viewer;busy.value=state.busy
+ appVersion.value=state.version;sessionStale.value=state.session_stale;runtimeStale.value=state.runtime_stale
+ setupError.value=state.setup_error;setupRequestId.value=state.setup_request_id
+ signingIn.value=state.signing_in;signInFailed.value=state.sign_in_failed;taskCursor.value=state.cursor
+ const message=errors[state.error_code]?state.error_code:state.error
+ const signature=JSON.stringify([message,state.error_request_id])
+ if(signature!==lastConnectionError){
+  lastConnectionError=signature
+  error.value=message;errorRequestId.value=state.error_request_id
+ }
+}
+function receiveConnectionEffect(name:string,value:unknown){
+ if(name==='snapshot'){
+  error.value='';errorRequestId.value=''
+  const snapshot=value as {tasks:Task[],nodes:Node[],reservations:Reservation[]}
+  tasks.value=snapshot.tasks;nodes.value=snapshot.nodes;reservations.value=snapshot.reservations
+  if(selected.value)selected.value=tasks.value.find(task=>task.task_id===selected.value?.task_id)||selected.value
+ }
+ if(name==='viewer'&&page.value!=='images')page.value='nodes'
+ if(name==='clear'){tasks.value=[];nodes.value=[];reservations.value=[];selected.value=null}
+}
+async function connectionRequest(path:string,body?:unknown,method?:string,headers?:Record<string,string>){
+ if(path==='browser:identity')return Boolean(await getVOSBearerToken())
+ if(path==='browser:authorize')return authorizeRemoteVos()
+ if(path==='browser:setup')return (await jsonResponse(await retryReadFetch(apiBase+'setup',{cache:'no-store'})))?.data
+ return api(path,body,method,headers)
 }
 function resumeWorkspace(){
- if(document.visibilityState==='hidden')return
- if(!connected.value)void connect()
- else void refresh()
- if(!spec.value||specError.value)void loadSpec()
+ if(document.visibilityState!=='hidden')connection?.dispatch({type:'resume'})
 }
-function showError(e:unknown){if(isSessionError(e)){recordDiagnostic("AUTH_REQUEST_REJECTED","scheduler_request");return}const failure=e as {code?:string;requestId?:string};errorRequestId.value=failure?.requestId||'';error.value=failure?.code&&errors[failure.code]?failure.code:(e instanceof Error?e.message:String(e)).replace(/^Error: /,'')}
-function handleRefreshFailure(e:unknown){
- runtimeStale.value=isTemporaryReadFailure(e)
- if(isSessionError(e))sessionStale.value=true
- if(runtimeStale.value||isSessionError(e)){error.value='';errorRequestId.value=''}
- else showError(e)
+function connect(manual=false,recoverExisting=false){
+ connection?.dispatch({type:manual?'connect':'resume',value:recoverExisting})
 }
-async function refresh(){
- if(!connected.value||busy.value||nodeViewerOnly.value)return
- busy.value=true
- try{
-  const taskData:Task[]=[];let cursor:string|null='0'
-  for(let index=0;index<taskPages.value&&cursor!==null;index++){const data=await api(`tasks?limit=200&cursor=${cursor}`);taskData.push(...data.items);cursor=data.next_cursor}
-  const [nodeData,reserved]=await Promise.all([api('nodes'),api('reservations')])
-  tasks.value=[...new Map(taskData.map(task=>[task.task_id,task])).values()];taskCursor.value=cursor;nodes.value=nodeData;reservations.value=reserved;error.value='';runtimeStale.value=false
-  if(selected.value)selected.value=tasks.value.find(task=>task.task_id===selected.value?.task_id)||selected.value
- }catch(e){handleRefreshFailure(e)}finally{busy.value=false}
-}
-async function loadMoreTasks(){if(busy.value||!taskCursor.value)return;taskPages.value++;await refresh()}
-const retryableSetup = new Set(["VOS_SETUP_UNAVAILABLE","PGV_NOT_READY","PGV_DATABASE_UNREACHABLE","PGV_SETUP_IN_PROGRESS","TEMPORARILY_UNAVAILABLE"])
-let nextSetupAttempt = 0
-let setupDelay = 4_000
-const setupRequestId = ref('')
-const nodeViewerOnly=ref(false)
-async function connect(manual=false, recoverExisting=false){
- if(busy.value)return
- if(manual){nextSetupAttempt=0;setupDelay=4_000;setupRequestId.value=''}
- nodeViewerOnly.value=false
- demo.value=false;error.value='';busy.value=true
- try{
-  if(!await getVOSBearerToken()){if(vosEmbedded)sessionStale.value=true;return}
-  const state=(await jsonResponse(await retryReadFetch(apiBase+'setup',{cache:'no-store'})))?.data
-  appVersion.value=state?.version||''
-  if(state?.ready===false){
-   if(state.error_code){
-    if(state.error_code==='SCHEDULER_DATABASE_RECOVERY_REQUIRED' || !setupError.value)
-     setupError.value=state.error_code
-    return
-   }
-   if(Date.now()<nextSetupAttempt)return
-   try{
-    await api('setup',recoverExisting?{recover_existing:true}:{})
-    setupError.value=''
-    setupRequestId.value=''
-    nextSetupAttempt=Date.now()+4_000
-    setupDelay=4_000
-   }catch(e){
-    const failure=e as {code?:string;requestId?:string}|null
-    const code=failure?.code||'PGV_SETUP_UNAVAILABLE'
-    setupError.value=code
-    setupRequestId.value=failure?.requestId||''
-    nextSetupAttempt=retryableSetup.has(code)?Date.now()+setupDelay:Number.POSITIVE_INFINITY
-    setupDelay=Math.min(30_000,setupDelay*2)
-   }
-   return
-  }
-  setupError.value='';setupRequestId.value='';nextSetupAttempt=0;setupDelay=4_000;runtimeStale.value=false
-  tasks.value=[];nodes.value=[];reservations.value=[];taskPages.value=1;taskCursor.value=null;connected.value=true
- }catch(e){handleRefreshFailure(e)}finally{busy.value=false}
- await refresh()
- if(error.value && vosEmbedded){
-  try {
-   const inventory=await api('managed-nodes')
-   if(inventory?.can_manage===false){nodeViewerOnly.value=true;if(page.value!=='images')page.value='nodes';error.value='';connected.value=true}
-  } catch { /* retain the existing connection error */ }
- }
- if(error.value)connected.value=false
-}
+function refresh(){connection?.refresh()}
+function loadMoreTasks(){connection?.dispatch({type:'more'})}
 function recoverDatabase(){
  if(window.confirm(t('确认旧 V-Scheduler 实例已经停用，再恢复旧数据库连接。旧库数据会保留，仅存在于原本地配置文件里的设置仍需从备份恢复。')))
   void connect(true,true)
 }
-function logout(){demo.value=false;connected.value=false;tasks.value=[];nodes.value=[];reservations.value=[];selected.value=null}
+function logout(){connection?.dispatch({type:'logout'})}
 function updateTask(task:Task){tasks.value=tasks.value.map(current=>current.task_id===task.task_id?task:current);if(selected.value?.task_id===task.task_id)selected.value=task}
 function cancelDemo(task:Task){
  updateTask({...task,status:'cancelled',can_retry:false})
@@ -282,8 +196,6 @@ function nodeName(id:string){
  return node?.primary ? [name,t('主节点（本机）')].filter(Boolean).join(' · ') : name||(demo.value?id:t('未命名设备'))
 }
 function nodeHealth(node:Node){return node.health_state||(node.managed===false?'observing':node.draining?'draining':demo.value?'ready':'unavailable')}
-async function copy(value:string){try{await navigator.clipboard.writeText(value);copied.value=true;setTimeout(()=>copied.value=false,1500)}catch{error.value='COPY_UNAVAILABLE'}}
-async function tryDiscovery(){try{discoveryResult.value=await (await fetch(apiBase+'discovery')).json()}catch(e){showError(e)}}
 function syncPage(){
  if(vosPage)return
  const next=entryPage(location.hash.slice(1))||'overview'
@@ -292,59 +204,86 @@ function syncPage(){
 window.addEventListener('hashchange',syncPage)
 watch(page,value=>{if(value!=='model-hub')targetService.value='';if(!vosPage&&(location.hash.slice(1)||'overview')!==value)location.hash=value;selected.value=null;deleting.value=undefined;void nextTick(()=>window.scrollTo(0,0))})
 watch(locale,()=>{document.title=`V-Scheduler · ${t('模型路由与资源调度')}`},{immediate:true})
-let timer:ReturnType<typeof setInterval>
+const chrome=new WeakMap<HTMLElement,ReturnType<typeof mountRustView>>()
+type ChromeRegion='sidebar'|'title'|'language'|'notices'|'nodes'|'login'
+function chromeContext(region:ChromeRegion){
+ return {
+  region,page:page.value,vos_page:vosPage,doc_mode:docMode.value,node_tab:nodeTab.value,
+  logo:logoUrl,version:appVersion.value,preference:preference.value,locales:Object.entries(localeOptions),
+  connected:connected.value,demo:demo.value,viewer:nodeViewerOnly.value,busy:busy.value,
+  error:error.value,error_label:t(errors[error.value]||error.value),error_code:errors[error.value]?error.value:'',
+  error_request_id:errorRequestId.value,setup_error:setupError.value,setup_request_id:setupRequestId.value,
+  setup_label:locale.value==='zh-CN'?(setupMessages[setupError.value]||setupError.value):t(setupError.value),
+  remote:hasRemoteVosEntry,session_stale:sessionStale.value,runtime_stale:runtimeStale.value,
+  signing_in:signingIn.value,sign_in_failed:signInFailed.value,
+  nodes:nodes.value.length,ready_nodes:nodes.value.filter(node=>nodeHealth(node)==='ready').length,
+  active:active.value,queued:queued.value,
+ }
+}
+type ChromeBinding={region:ChromeRegion,state:ReturnType<typeof chromeContext>}
+const vShellView:Directive<HTMLElement,ChromeBinding>={
+ mounted(host,{value:{region}}){
+  const view=mountRustView(host,'shell_chrome',{
+   context:()=>chromeContext(region),translate:t,failed:()=>{host.textContent=t('加载失败')},
+   notify(name,value){
+    if(name==='page')page.value=String(value)
+    else if(name==='open_page')void openPage(String(value))
+    else if(name==='language')language.setPreference(value as Preference)
+    else if(name==='connect')void connect(true)
+    else if(name==='resume')resumeWorkspace()
+    else if(name==='recover')recoverDatabase()
+    else if(name==='sign_in')void signInRemotely()
+    else if(name==='docs')docMode.value=String(value)
+    else if(name==='node_tab'){
+     if(value==='ollama')modelHubDeploymentTarget.value=undefined
+     nodeTab.value=value as 'ollama'|'backends'|'nodes'
+    }
+   },
+  })
+  chrome.set(host,view)
+ },
+ updated(host){chrome.get(host)?.localize()},
+ unmounted(host){chrome.get(host)?.dispose();chrome.delete(host)},
+}
 onMounted(()=>{
- void connect();void loadSpec()
+ if(connectionHost.value)connection=mountRustView(connectionHost.value,'app_connection',{
+  request:connectionRequest,translate:t,pollMs:4000,detailErrors:true,
+  context:()=>({embedded:vosEmbedded,now:Date.now()}),
+  errorFlags:failure=>({session_error:isSessionError(failure),temporary:isTemporaryReadFailure(failure)}),
+  receive:receiveConnection,notify:receiveConnectionEffect,
+  failed:()=>{error.value=t('加载失败')},
+ })
  window.addEventListener('focus',resumeWorkspace)
  window.addEventListener('online',resumeWorkspace)
  document.addEventListener('visibilitychange',resumeWorkspace)
- timer=setInterval(()=>{
-  if(!busy.value&&!connected.value&&!demo.value)void connect();else void refresh()
-  if(page.value==='api'&&specError.value&&!specLoading.value)void loadSpec()
- },4000)
 })
 onUnmounted(()=>{
+ connection?.dispose()
  window.removeEventListener('focus',resumeWorkspace)
  window.removeEventListener('online',resumeWorkspace)
  document.removeEventListener('visibilitychange',resumeWorkspace)
+ language.dispose()
+ window.removeEventListener('hashchange',syncPage)
 })
-onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListener('hashchange',syncPage)})
 </script>
 <template>
  <div class="shell" :class="{'vos-page':vosPage}">
-  <aside v-if="!vosPage"><div class="brand"><img :src="logoUrl" alt=""><div>V-Scheduler<small>{{t('模型路由与资源调度')}}</small></div></div><nav :aria-label="t('主导航')"><button v-for="item in [{id:'overview',label:'模型与调用'},{id:'models',label:'模型与上游'},...(connected&&!demo?[nodeViewerOnly?{id:'images',label:'推理镜像'}:{id:'inference',label:'推理部署'}]:[]),{id:'playground',label:'试聊'},{id:'model-hub',label:'权重管理'},...(connected&&!nodeViewerOnly&&!demo?[{id:'image-hub',label:'镜像仓库'}]:[]),{id:'resources',label:'资源与任务'}]" :key="item.id" :class="{current:page===item.id||(item.id==='models'&&page==='upstreams')||(item.id==='inference'&&page==='images')}" @click="page=item.id"><Icon :name="item.id==='resources'?'queue':'server'"/>{{t(item.label)}}</button><details class="advanced-nav" :open="['auto','nodes','logs'].includes(page)"><summary>{{t('高级管理')}}</summary><button :class="{current:page==='auto'}" @click="page='auto'"><Icon name="server"/>{{t('Auto 自动选型')}}</button><button :class="{current:page==='nodes'}" @click="page='nodes'"><Icon name="server"/>{{t('节点管理')}}</button><button :class="{current:page==='logs'}" @click="page='logs'"><Icon name="book"/>{{t('诊断日志')}}</button></details><button :class="{current:page==='api'}" @click="page='api'"><Icon name="book"/>{{t('API 文档')}}</button></nav><div class="aside-note"><span class="connection-dot" :class="{on:connected}"></span>{{t(error==='FORBIDDEN'?'调度管理需管理员身份':demo?'演示模式':connected?'已连接':'调度未连接')}}<small>{{t('按能力分配')}}<br>{{t('确认停止后释放')}}</small><small v-if="appVersion">v{{appVersion}}</small></div></aside>
+  <aside v-if="!vosPage" v-shell-view="{region:'sidebar',state:chromeContext('sidebar')}"></aside>
   <main>
-   <header><div><h1>{{t(pageTitle)}}</h1><p v-if="page!=='inference'&&page!=='images'&&page!=='image-hub'">{{t(page==='api'?'接口标准、认证方式与可复制的请求示例。':page==='nodes'?'登记、审批与管理执行节点和服务权限。':page==='resources'?'查看执行资源、预约与排队任务。':'统一管理模型、上游和调用；本地计算经过资源准入。')}}</p></div><div class="header-actions"><label class="locale-control"><Icon name="globe"/><select v-model="preference" :aria-label="t('界面语言')" @change="language.setPreference(preference)"><option value="auto">{{t('跟随 VOS')}}</option><option v-for="(label, value) in localeOptions" :key="value" :value="value">{{label}}</option></select></label><ApiKeysDialog :t="t" :locale="locale"/><AboutDialog :t="t" :locale="locale"/></div></header>
-   <div v-if="vosPage&&page!==vosPage" class="vos-return"><button class="quiet" @click="page=vosPage">{{t('返回入口页面')}}</button></div>
-   <div v-if="page!=='api'&&hasRemoteVosEntry&&sessionStale" class="panel session-notice" role="status">
-    <span v-if="signInFailed">{{t('登录未完成，请重试。')}}</span>
-    <button class="quiet" type="button" :disabled="signingIn" @click="signInRemotely">{{t('使用 VOS 登录')}}</button>
-   </div>
-   <div v-else-if="page!=='api'&&(sessionStale||runtimeStale)&&!(['inference','image-hub'].includes(page)&&connected&&!nodeViewerOnly)" class="panel session-notice" role="status">
-    <span>{{t(runtimeStale?'正在等待调度服务恢复，页面会自动重新连接。':'正在恢复 VOS 会话，已加载的数据仍可查看。')}}</span>
-    <button class="quiet" type="button" @click="resumeWorkspace">{{t('重试连接')}}</button>
-   </div>
-   <div v-if="error&&(page==='resources'||page==='nodes')" class="error" role="alert">{{t(errors[error]||error)}}<code v-if="errors[error]">{{error}}</code><code v-if="errorRequestId">{{errorRequestId}}</code></div>
-   <div v-if="setupError" class="error" role="alert">{{locale==='zh-CN'?(setupMessages[setupError]||setupError):t(setupError)}}
-    <small v-if="setupRequestId"> {{t('请求 ID')}} {{setupRequestId}}</small>
-    <button v-if="setupError==='PGV_EXISTING_DATABASE'" :disabled="busy" @click="recoverDatabase">{{t('恢复旧数据库连接')}}</button>
-    <button :disabled="busy" @click="connect(true)">{{t('重试连接')}}</button></div>
-   <section v-if="page==='overview'" class="overview-entry" :aria-label="t('模型接入与调用')"><div class="overview-entry-tabs"><span aria-current="page">{{t('调用概览')}}</span><button class="configure-models" @click="openPage('models')"><Icon name="server"/>{{t('去配置上游模型')}}<Icon name="arrow"/></button></div><p>{{t('先连接模型来源，再试聊或接入应用。模型、上游和调度设置集中管理。')}}</p></section>
-   <section v-if="page==='overview'&&connected" class="unified-summary panel"><button class="quiet" @click="openPage('resources')">{{t('就绪节点')}} {{nodes.filter(n=>nodeHealth(n)==='ready').length}} / {{nodes.length}}</button><button class="quiet" @click="openPage('resources')">{{t('正在执行')}} {{active}}</button><button class="quiet" @click="openPage('resources')">{{t('等待队列')}} {{queued}}</button><span>{{t('外部云模型不占本地资源预约')}}</span></section>
-   <div v-if="page==='api'" class="documentation-tabs api-tabs"><button :class="{current:docMode==='gateway'}" @click="docMode='gateway'">{{t('模型与网关 API')}}</button><button :class="{current:docMode==='scheduler'}" :aria-pressed="docMode==='scheduler'" @click="docMode='scheduler'">{{t('调度管理 API')}}</button><button :class="{current:docMode==='model-hub'}" @click="docMode='model-hub'">{{t('模型管理 API')}}</button><button :class="{current:docMode==='image-hub'}" @click="docMode='image-hub'">{{t('镜像仓库 API')}}</button><button :class="{current:docMode==='guide'}" @click="docMode='guide'">{{t('应用接入')}}</button><button :class="{current:transferDocs}" :aria-pressed="transferDocs" @click="docMode='weight-transfer'">{{t('跨节点模型权重传输')}}</button></div>
+   <div ref="connectionHost" hidden></div>
+   <header><div v-shell-view="{region:'title',state:chromeContext('title')}"></div><div class="header-actions">
+    <div v-shell-view="{region:'language',state:chromeContext('language')}"></div><ApiKeysDialog :t="t" :locale="locale"/><AboutDialog :t="t" :locale="locale"/>
+   </div></header>
+   <div v-shell-view="{region:'notices',state:chromeContext('notices')}"></div>
    <AutoRouting v-if="page==='auto'" :t="t" :locale="locale"/>
    <div v-if="page==='logs'" ref="diagnosticHost"></div>
    <ModelHub v-if="page==='model-hub'" :locale="locale" :t="t" :target-service="targetService" @service-focused="targetService=''" @weight-docs="page='api';docMode='weight-transfer'"/>
    <ModelHub v-if="page==='api'&&docMode==='model-hub'" :locale="locale" :t="t" docs-only/>
    <ImageRegistryApiDocs v-if="page==='api'&&docMode==='image-hub'" :t="t" :locale="locale"/>
-   <nav v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo" class="documentation-tabs" :aria-label="t('节点管理')">
-    <button :class="{current:nodeTab==='nodes'}" @click="nodeTab='nodes'">{{t('节点与权限')}}</button>
-    <button :class="{current:nodeTab==='backends'}" @click="nodeTab='backends'">{{t('应用后端')}}</button>
-    <button :class="{current:nodeTab==='ollama'}" @click="modelHubDeploymentTarget=undefined;nodeTab='ollama'">{{t('分节点后端')}}</button>
-   </nav>
-   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" :model-hub-target="modelHubDeploymentTarget" :locale="locale" @return-to-node="nodeTab='nodes'" @models="openPage('models')" @api="openPage('api');docMode='scheduler';operationKey='GET /ollama-nodes'"/>
+   <div v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo" v-shell-view="{region:'nodes',state:chromeContext('nodes')}"></div>
+   <RemoteOllamaNodes v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='ollama'" :request="api" :t="t" :model-hub-target="modelHubDeploymentTarget" :locale="locale" @return-to-node="nodeTab='nodes'" @models="openPage('models')" @api="showSchedulerApi('GET /ollama-nodes')"/>
    <ApplicationBackends v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='backends'" :request="api" :t="t" :locale="locale"
-     @api="page='api';docMode='scheduler';operationKey='POST /backend-deployments'"/>
+     @api="showSchedulerApi('POST /backend-deployments')"/>
    <ManagedComputeNodes v-if="page==='nodes'&&connected" v-show="nodeViewerOnly||demo||nodeTab==='nodes'" :visible="nodeViewerOnly||demo||nodeTab==='nodes'" :request="api" :locale="locale" @deploy="openModelHubDeployment"/>
    <NodeManagement v-if="page==='nodes'&&connected&&!nodeViewerOnly&&(demo||nodeTab==='nodes')" :request="api" :nodes="nodes" :t="t" :locale="locale" @refresh="refresh" @select="openPage($event)"/>
    <RuntimeWorkspace v-if="connected&&!nodeViewerOnly&&page==='image-hub'" key="image-hub"
@@ -355,7 +294,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
     <template #images><ImageCatalog :locale="locale" :request="api" :t="t"/></template>
    </RuntimeWorkspace>
    <ImageCatalog v-if="connected&&nodeViewerOnly&&page==='images'" :locale="locale" :request="api" :t="t"/>
-   <section v-if="(page==='nodes'||page==='inference'||page==='images'||page==='image-hub')&&!connected&&!setupError&&!runtimeStale&&!sessionStale" class="login"><h2>{{t('连接 VOS')}}</h2><button :disabled="busy" @click="connect(true)">{{t('重试连接')}}</button></section>
+   <div v-if="(page==='nodes'||page==='inference'||page==='images'||page==='image-hub')&&!connected&&!setupError&&!runtimeStale&&!sessionStale" v-shell-view="{region:'login',state:chromeContext('login')}"></div>
    <IntegrationGuide v-if="page==='api'&&docMode==='guide'" :t="t" :locale="locale"/>
    <GatewayWorkspace v-show="gatewayVisible" :tab="gatewayTab" :locale="locale" :visible="gatewayVisible" :t="t" :administrator="connected&&!demo&&nodes.length>0" :nodes="nodes" @select="selectGatewayPage" @service="openInferenceService"/>
    <ResourceBoard v-if="page==='resources'" ref="resourceBoard" :request="api" :t="t" :locale="locale"
@@ -366,18 +305,9 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
      @remove-task="removeTask" @task-updated="updateTask" @close-confirm="deleting=undefined" @error="resourceError">
     <SchedulingActivity v-if="connected||demo" :request="api" :connected="connected" :demo="demo" :t="t" :node-name="nodeName" :locale="locale"/>
    </ResourceBoard>
-   <template v-if="page==='api'&&(docMode==='scheduler'||transferDocs)">
-    <div v-if="transferDocs" ref="deploymentExampleHost"></div>
-    <section v-else class="api-intro"><div><Icon name="code"/><h2>V-Scheduler API <span>v1</span></h2><p>{{t('仅展示当前已实现接口；完整设计中的后续能力不在此处宣称可用。')}}</p><p>{{t('云端模型不预约本地资源；网关的本机/纳管远端 HTTP、SSE、WebSocket 和异步创建先准入。delegated 须核验任务、用户、节点及父预算；未知停止保留预约。系统保留 RAM、CPU 与显存余量，模型须批准输入和资源参数上限。')}}</p></div><a class="quiet button" :href="apiBase+'openapi.json'" target="_blank">{{t('获取 OpenAPI')}}</a></section>
-    <section class="panel integration-guide"><h3>{{t('正式 host alias : 内部端口')}}</h3><p><code>http://v-scheduler:38120/api/v1</code></p><p>{{t('兼容别名')}}：<code>v-scheduler-backend:38120</code> · <code>v-scheduler-frontend:38120</code></p><p>{{t('网关代理')}}：<code>http://v-scheduler:8080/scheduler/api/v1</code></p><p>{{t('兼容')}}：<code>http://v-scheduler-gateway:8080/scheduler/api/v1</code> · <code>http://v-router:8080/scheduler/api/v1</code> · <code>http://v-router-backend:8080/scheduler/api/v1</code></p></section>
-    <p v-if="specLoading&&!spec" role="status">{{t('正在加载接口文档')}}</p>
-    <div v-if="specError" class="section panel" role="status">
-     <span>{{t(spec?'接口文档暂时无法更新，当前显示上次读取的版本。':'接口文档暂时无法读取，正在重试。')}}</span>
-     <button class="quiet" type="button" :disabled="specLoading" @click="loadSpec">{{t('重试读取')}}</button>
-    </div>
-    <div v-if="spec" class="api-layout"><div class="api-index"><section v-for="group in groups" :key="group.name"><h3>{{t(group.name)}}</h3><button v-for="op in group.items" :key="op.key" :class="{active:operation?.key===op.key}" @click="selectOperation(op.key)"><span class="method" :class="op.method">{{op.method.toUpperCase()}}</span><code>{{op.path}}</code></button></section></div><div class="api-content" v-if="operation"><div class="endpoint-title"><span class="method" :class="operation.method">{{operation.method.toUpperCase()}}</span><code>{{operation.path}}</code></div><h2>{{docTitle}}</h2><p>{{docDescription}}</p><section class="doc-section"><h3>{{t('认证')}}</h3><p>{{t(operation.security?.length?'使用服务身份的 Bearer token。工作节点使用独立身份，管理员令牌只用于管理操作。':'此接口公开，无需访问令牌。')}}</p><div class="auth-line"><Icon name="shield"/><code>{{operation['x-required-scope']||operation['x-role']||(operation.security?.length?'bearerAuth':'public')}}</code></div></section><section v-if="fields.length" class="doc-section"><h3>{{t('请求参数')}}</h3><table class="fields"><thead><tr><th>{{t('字段')}}</th><th>{{t('类型')}}</th><th></th></tr></thead><tbody><tr v-for="field in fields"><td><code>{{field.name}}</code></td><td>{{field.type||'object'}}</td><td><span :class="{required:field.required}">{{t(field.required?'必填':'可选')}}</span></td></tr></tbody></table></section><section class="doc-section"><div class="section-head"><h3>{{t('请求示例')}}</h3><button class="quiet small" @click="copy(code)"><Icon name="copy"/>{{t(copied?'已复制':'复制')}}</button></div><div class="code-tabs"><button :class="{active:exampleTab==='curl'}" @click="exampleTab='curl'">cURL</button><button :class="{active:exampleTab==='json'}" @click="exampleTab='json'">JSON</button></div><pre class="code-block">{{code}}</pre><p v-if="operation.parameters?.some((p:any)=>p.name==='Idempotency-Key')" class="doc-note">{{t('每个提交使用稳定的 Idempotency-Key；超时后保留原键重试。')}}</p></section><section class="doc-section"><h3>{{t('响应')}}</h3><p v-if="!transferOperations.includes(operation)&&operation.path.startsWith('/backend-deployments')">{{t('部署操作异步执行。请查询状态，实例运行后使用 endpoint。')}}</p><p v-else-if="!operation.path.startsWith('/backend-deploy')">{{t('成功受理不代表计算完成。取消受理后，须等待停止确认。')}}</p><div class="response-codes"><code v-for="(value,status) in operation.responses" :key="status">{{status}}</code></div><p v-if="operationContractError" role="status">{{t('文档加载失败')}}</p><div v-else v-html="operationContract" /><button v-if="operation.path==='/discovery'" class="quiet" @click="tryDiscovery"><Icon name="play"/>{{t('试调用发现接口')}}</button><pre v-if="discoveryResult" class="code-block">{{JSON.stringify(discoveryResult,null,2)}}</pre></section></div></div>
-    <div v-if="!transferDocs&&operation?.path.startsWith('/backend-deploy')" ref="deploymentExampleHost"></div>
-   </template>
+   <SchedulerDocs :active="page==='api'&&(docMode==='scheduler'||transferDocs)" :transfer="transferDocs"
+     :base="apiBase" :locale="locale" :t="t" :operation="operationKey" :operation-epoch="operationEpoch"/>
+
   </main>
   <TaskDetails v-if="selected" :key="selected.task_id" :task="selected" :action-busy="resourceBoard?.pendingTask(selected.task_id)??false" :request="api" :demo="demo" :nodes="nodes" :t="t" :locale="locale"
     @close="selected=null" @cancel="resourceBoard?.action({type:'cancel',value:$event.task_id})"
@@ -387,13 +317,12 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
 </template>
 
 <style scoped>
-.shell.vos-page{display:block}.vos-return{margin-bottom:16px}
+.shell.vos-page{display:block}.shell :deep(.vos-return){margin-bottom:16px}
 @media (min-width: 541px) {
   .shell > aside { overflow-y: auto; overscroll-behavior-y: contain; }
-}
-.unified-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px;margin-bottom:20px}.unified-summary>span{margin-left:auto;color:#64748b;font-size:12px}
+}.shell :deep(.unified-summary){display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px;margin-bottom:20px}.shell :deep(.unified-summary>span){margin-left:auto;color:#64748b;font-size:12px}
 </style>
 
 <style scoped>
-.overview-entry{margin-bottom:24px;padding:24px;border:1px solid #dce6e9;border-radius:16px;background:#fff}.overview-entry-tabs{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.overview-entry-tabs>span{font-size:16px;font-weight:600;color:#435669}.configure-models{display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:16px;border-radius:8px;background:#087e8b;color:#fff}.overview-entry p{font-size:14px;line-height:20px;color:#64748b;margin:16px 0 0}.advanced-nav{margin:8px 12px}.advanced-nav summary{cursor:pointer;padding:12px 16px;color:#a9bacb;font-size:14px}.advanced-nav button{width:100%;padding-left:24px}.advanced-nav summary:focus-visible{outline:2px solid #21beb8;outline-offset:2px;border-radius:8px}.configure-models:hover{background:#076c77}.configure-models:active{transform:translateY(1px)}.configure-models:focus-visible{outline:3px solid #58b8c0;outline-offset:4px}@media(max-width:700px){.overview-entry{padding:16px}aside nav{flex-wrap:wrap}.advanced-nav{margin:0}.advanced-nav[open]{flex-basis:100%}.overview-entry-tabs>span{flex:1}}
+.overview-entry{margin-bottom:24px;padding:24px;border:1px solid #dce6e9;border-radius:16px;background:#fff}.shell :deep(.overview-entry-tabs){display:flex;align-items:center;gap:16px;flex-wrap:wrap}.shell :deep(.overview-entry-tabs>span){font-size:16px;font-weight:600;color:#435669}.shell :deep(.configure-models){display:flex;align-items:center;gap:12px;padding:12px 16px;font-size:16px;border-radius:8px;background:#087e8b;color:#fff}.shell :deep(.overview-entry p){font-size:14px;line-height:20px;color:#64748b;margin:16px 0 0}.shell :deep(.advanced-nav){margin:8px 12px}.shell :deep(.advanced-nav summary){cursor:pointer;padding:12px 16px;color:#a9bacb;font-size:14px}.shell :deep(.advanced-nav button){width:100%;padding-left:24px}.shell :deep(.advanced-nav summary:focus-visible){outline:2px solid #21beb8;outline-offset:2px;border-radius:8px}.shell :deep(.configure-models:hover){background:#076c77}.shell :deep(.configure-models:active){transform:translateY(1px)}.shell :deep(.configure-models:focus-visible){outline:3px solid #58b8c0;outline-offset:4px}@media(max-width:700px){.shell :deep(.overview-entry){padding:16px}.shell :deep(aside nav){flex-wrap:wrap}.shell :deep(.advanced-nav){margin:0}.shell :deep(.advanced-nav[open]){flex-basis:100%}.shell :deep(.overview-entry-tabs>span){flex:1}}
 </style>
