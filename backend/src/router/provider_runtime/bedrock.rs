@@ -6,8 +6,15 @@ use aws_sdk_bedrockruntime::{
     primitives::Blob,
     types::*,
 };
-use aws_smithy_runtime_api::client::auth::http::HTTP_BEARER_AUTH_SCHEME_ID;
-use aws_smithy_types::{Document, Number};
+use aws_smithy_runtime_api::client::{
+    auth::http::HTTP_BEARER_AUTH_SCHEME_ID,
+    http::{
+        HttpConnector, HttpConnectorFuture, SharedHttpClient, SharedHttpConnector, http_client_fn,
+    },
+    orchestrator::HttpRequest,
+    result::ConnectorError,
+};
+use aws_smithy_types::{Document, Number, body::SdkBody};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use std::process::Stdio;
@@ -37,6 +44,15 @@ const ENV: &[&str] = &[
     "AWS_EC2_METADATA_DISABLED",
     "AWS_USE_FIPS_ENDPOINT",
     "AWS_USE_DUALSTACK_ENDPOINT",
+    "AWS_BEDROCK_FORCE_HTTP1",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
 ];
 
 #[derive(Deserialize)]
@@ -57,7 +73,9 @@ fn catalog() -> &'static [Model] {
 }
 
 fn model_for(id: &Value) -> Option<&'static Model> {
-    catalog().iter().find(|model| id.as_str() == Some(model.id.as_str()))
+    catalog()
+        .iter()
+        .find(|model| id.as_str() == Some(model.id.as_str()))
 }
 
 pub(super) fn supports(upstream: &Upstream) -> bool {
@@ -470,7 +488,140 @@ fn selection(model: &Model, base: &str) -> (Option<String>, Option<String>) {
     (region, endpoint)
 }
 
-async fn session(model: &Model, request: &Value) -> (BedrockClient, String) {
+#[derive(Debug)]
+struct Http1Transport(reqwest::Client);
+
+impl HttpConnector for Http1Transport {
+    fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+        let client = self.0.clone();
+        HttpConnectorFuture::new(async move {
+            let request = request
+                .try_into_http1x()
+                .map_err(|error| ConnectorError::user(Box::new(error)))?;
+            let (parts, body) = request.into_parts();
+            let body = body.bytes().ok_or_else(|| {
+                ConnectorError::user("Bedrock request payload is not buffered".into())
+            })?;
+            let reply = client
+                .request(parts.method, parts.uri.to_string())
+                .headers(parts.headers)
+                .body(body.to_vec())
+                .send()
+                .await
+                .map_err(|error| {
+                    if error.is_timeout() {
+                        ConnectorError::timeout(Box::new(error.without_url()))
+                    } else {
+                        ConnectorError::io(Box::new(error.without_url()))
+                    }
+                })?;
+            let response: axum::http::Response<reqwest::Body> = reply.into();
+            response
+                .map(SdkBody::from_body_1_x)
+                .try_into()
+                .map_err(|error| ConnectorError::other(Box::new(error), None))
+        })
+    }
+}
+
+fn proxy_env(key: &str) -> Option<String> {
+    [key.to_owned(), key.to_ascii_uppercase()]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
+}
+
+fn proxy_bypassed(target: &reqwest::Url, rules: &str) -> bool {
+    let host = target
+        .host_str()
+        .unwrap_or_default()
+        .trim_matches(['[', ']']);
+    let port = target.port_or_known_default();
+    if rules == "*" {
+        return true;
+    }
+    rules
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .any(|rule| {
+            let (domain, rule_port) = if let Some((domain, suffix)) = rule.split_once(']') {
+                (
+                    domain.trim_start_matches('['),
+                    suffix.strip_prefix(':').and_then(|p| p.parse::<u16>().ok()),
+                )
+            } else if let Some((domain, suffix)) = rule
+                .rsplit_once(':')
+                .filter(|(host, _)| !host.contains(':'))
+            {
+                (domain, suffix.parse::<u16>().ok())
+            } else {
+                (rule, None)
+            };
+            let domain = domain
+                .trim_start_matches('*')
+                .trim_start_matches('.')
+                .to_ascii_lowercase();
+            !domain.is_empty()
+                && (rule_port.is_none() || rule_port == port)
+                && (host == domain
+                    || host
+                        .strip_suffix(&domain)
+                        .is_some_and(|prefix| prefix.ends_with('.')))
+        })
+}
+
+fn http1_client_from_env() -> Result<Option<SharedHttpClient>> {
+    let all_proxy = proxy_env("all_proxy");
+    let http = proxy_env("http_proxy").or_else(|| all_proxy.clone());
+    let https = proxy_env("https_proxy").or(all_proxy);
+    let force = std::env::var("AWS_BEDROCK_FORCE_HTTP1").as_deref() == Ok("1");
+    if http.is_none() && https.is_none() && !force {
+        return Ok(None);
+    }
+    http1_client(http, https, proxy_env("no_proxy").unwrap_or_default()).map(Some)
+}
+
+fn http1_client(
+    http: Option<String>,
+    https: Option<String>,
+    bypass: String,
+) -> Result<SharedHttpClient> {
+    let parse = |scheme: &str, value: String| {
+        let url = if value.contains("://") {
+            value
+        } else {
+            format!("{scheme}://{value}")
+        };
+        reqwest::Url::parse(&url)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+            .context("invalid Bedrock HTTP proxy configuration")
+    };
+    let http = http.map(|value| parse("http", value)).transpose()?;
+    let https = https.map(|value| parse("https", value)).transpose()?;
+    let proxy = reqwest::Proxy::custom(move |target| {
+        if !proxy_bypassed(target, &bypass) {
+            return match target.scheme() {
+                "http" => http.clone(),
+                "https" => https.clone(),
+                _ => None,
+            };
+        }
+        None
+    });
+    let client = reqwest::Client::builder()
+        .http1_only()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .proxy(proxy)
+        .build()?;
+    let connector = SharedHttpConnector::new(Http1Transport(client));
+    Ok(http_client_fn(move |_, _| connector.clone()))
+}
+
+async fn session(
+    model: &Model,
+    request: &Value,
+    transport: Option<SharedHttpClient>,
+) -> (BedrockClient, String) {
     let (region, endpoint) = selection(model, string(&request["base_url"]));
     let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest())
         .retry_config(RetryConfig::disabled());
@@ -483,6 +634,9 @@ async fn session(model: &Model, request: &Value) -> (BedrockClient, String) {
         .map_or("us-east-1", Region::as_ref)
         .to_owned();
     let mut config = aws_sdk_bedrockruntime::config::Builder::from(&config);
+    if let Some(client) = transport {
+        config = config.http_client(client);
+    }
     if let Some(endpoint) = endpoint {
         config = config.endpoint_url(endpoint);
     }
@@ -517,7 +671,11 @@ fn stop(reason: &StopReason) -> Option<&'static str> {
     }
 }
 
-async fn inference(request: Value, mut output: impl AsyncWriteExt + Unpin) -> Result<()> {
+async fn inference(
+    request: Value,
+    mut output: impl AsyncWriteExt + Unpin,
+    transport: Option<SharedHttpClient>,
+) -> Result<()> {
     let model = model_for(&request["model"]).context("unknown model")?;
     let (system, messages) = match messages(&request["context"]) {
         Ok(value) => value,
@@ -533,7 +691,7 @@ async fn inference(request: Value, mut output: impl AsyncWriteExt + Unpin) -> Re
             return Ok(());
         }
     };
-    let (client, region) = session(model, &request).await;
+    let (client, region) = session(model, &request, transport).await;
     let max_tokens = request["options"]["maxTokens"]
         .as_i64()
         .and_then(|value| i32::try_from(value).ok())
@@ -635,9 +793,18 @@ pub(crate) async fn run_child() -> Result<()> {
         anyhow::bail!("provider request too big");
     }
     let request = serde_json::from_slice(&bytes)?;
+    let transport = match http1_client_from_env() {
+        Ok(transport) => transport,
+        Err(_) => {
+            let mut output = tokio::io::stdout();
+            output.write_all(b"502\n").await?;
+            output.flush().await?;
+            return Ok(());
+        }
+    };
     tokio::time::timeout(
         Duration::from_secs(120),
-        inference(request, tokio::io::stdout()),
+        inference(request, tokio::io::stdout(), transport),
     )
     .await??;
     Ok(())
@@ -688,8 +855,12 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let fixture=Router::new().fallback(axum::routing::post(
-            |headers:HeaderMap,uri:axum::http::Uri,axum::Json(body):axum::Json<Value>|async move {
+            |headers:HeaderMap,uri:axum::http::Uri,version:axum::http::Version,axum::Json(body):axum::Json<Value>|async move {
                 assert_eq!(headers["authorization"],"Bearer fixture-bearer");
+                if uri.host() == Some("bedrock.fixture.invalid") {
+                    assert_eq!(version, axum::http::Version::HTTP_11);
+                    assert_eq!(headers["host"], "bedrock.fixture.invalid");
+                }
                 assert!(uri.path().starts_with("/model/amazon.nova-lite-v1"));
                 assert!(uri.path().ends_with("/converse-stream"));
                 assert_eq!(body["messages"][0]["content"][0]["text"],"Question");
@@ -705,21 +876,37 @@ mod tests {
             }
         ));
         let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
-        let mut output = Vec::new();
-        inference(json!({
-            "model":"amazon.nova-lite-v1:0","base_url":base,"bearer":"fixture-bearer",
-            "context":{"messages":[{"role":"user","content":[{"type":"text","text":"Question"}]}]},
-            "options":{"maxTokens":64},
-        }),&mut output).await.unwrap();
-        let output = String::from_utf8(output).unwrap();
-        let mut lines = output.lines();
-        assert_eq!(lines.next(), Some("200"));
-        let frames: Vec<Value> = lines
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(frames[0]["choices"][0]["delta"]["content"], "Bedrock reply");
-        assert_eq!(frames[1]["usage"]["prompt_tokens"], 14);
-        assert_eq!(frames[1]["done"], true);
+        let cases = [
+            (base.as_str(), None),
+            (
+                "http://bedrock.fixture.invalid",
+                Some(http1_client(Some(base.clone()), None, "".into()).unwrap()),
+            ),
+            (
+                base.as_str(),
+                Some(
+                    http1_client(Some("http://127.0.0.1:1".into()), None, "127.0.0.1".into())
+                        .unwrap(),
+                ),
+            ),
+        ];
+        for (endpoint, transport) in cases {
+            let mut output = Vec::new();
+            inference(json!({
+                "model":"amazon.nova-lite-v1:0","base_url":endpoint,"bearer":"fixture-bearer",
+                "context":{"messages":[{"role":"user","content":[{"type":"text","text":"Question"}]}]},
+                "options":{"maxTokens":64},
+            }),&mut output,transport).await.unwrap();
+            let output = String::from_utf8(output).unwrap();
+            let mut lines = output.lines();
+            assert_eq!(lines.next(), Some("200"), "{endpoint}");
+            let frames: Vec<Value> = lines
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(frames[0]["choices"][0]["delta"]["content"], "Bedrock reply");
+            assert_eq!(frames[1]["usage"]["prompt_tokens"], 14);
+            assert_eq!(frames[1]["done"], true);
+        }
         server.abort();
     }
 }

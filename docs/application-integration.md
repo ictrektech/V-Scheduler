@@ -845,6 +845,10 @@ Amazon Bedrock（`provider: "amazon-bedrock"`）可用连接的 `api_key` 或 `p
 
 Amazon Bedrock (`provider: "amazon-bedrock"`) accepts the connection's `api_key` or `provider_credentials.env.AWS_BEARER_TOKEN_BEDROCK`. You can also configure the AWS Region and credentials for that connection. Scheduler's `POST /v1/chat/completions` uses Bedrock ConverseStream and can return streaming or aggregated responses. Model availability depends on the connection's Region and account permissions. [AWS Bedrock Runtime Rust SDK](https://docs.rs/crate/aws-sdk-bedrockruntime/1.151.0)
 
+Bedrock 的 HTTP(S) 代理沿用该连接的 `provider_credentials.env`。按上游协议填写 `HTTP_PROXY` 或 `HTTPS_PROXY`，或用 `ALL_PROXY` 设置默认代理。`NO_PROXY` 可用逗号或空白分隔直连主机和可选端口。也接受各字段的小写形式，小写值优先。自定义上游需要 HTTP/1.1 时设置 `AWS_BEDROCK_FORCE_HTTP1` 为字符串 `"1"`。调用仍使用 `POST /v1/chat/completions`。
+
+Set the Bedrock connection's HTTP(S) proxy under `provider_credentials.env`. Set `HTTP_PROXY` or `HTTPS_PROXY` for the corresponding upstream scheme, or use `ALL_PROXY` as a default. List hosts and optional ports to bypass in `NO_PROXY`, separated by commas or whitespace. Lowercase names are also accepted and take precedence. Set `AWS_BEDROCK_FORCE_HTTP1` to the string `"1"` when a custom upstream requires HTTP/1.1. The inference endpoint is `POST /v1/chat/completions`.
+
 Kimi Code（`provider: "kimi-coding"`）继续支持 API Key 和已授权的 OAuth 凭据。OAuth 连接使用 `provider_credentials` 的 `type`、`access`、`refresh` 和 `expires` 字段。过期后先更新该连接的凭据，再使用与现有聊天 API 相同的模型 ID 调用。
 
 Kimi Code (`provider: "kimi-coding"`) accepts an API key or previously authorized OAuth credentials. Enter the OAuth `type`, `access`, `refresh`, and `expires` fields under `provider_credentials`. Scheduler renews expired credentials for the connection and retains the same model ID when calling the chat API.
