@@ -4,8 +4,9 @@ type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok
 type Effect = {event:ViewEvent} & (
  {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
  | {kind:'requests',requests:{path:string,optional?:boolean}[]}
+ | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>}
 ) | (
- {kind:'notify',name:string,value?:unknown}
+ {kind:'notify',name:string,value?:unknown}|{kind:'clear_file',slot:string}
 )
 type ViewReply = {html:string, state:unknown, effects:Effect[]}
 
@@ -25,6 +26,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  let keys: string[] = []
  let state: unknown
  let markup = ''
+ const files = new Map<string,File>()
 
  function dispatch(event: ViewEvent) {
   if (disposed || !update) return
@@ -44,6 +46,14 @@ export function mountRustView(host: HTMLElement, name: string, options: {
     const disclosures = new Set(Array.from(host.querySelectorAll<HTMLDetailsElement>('details[open][data-disclosure]'))
      .map(element=>element.dataset.disclosure))
     host.innerHTML=markup=reply.html
+    host.querySelectorAll<HTMLInputElement>('input[type=file][data-file]').forEach(input=>{
+     const selected=files.get(input.dataset.file??'')
+     if(selected){
+      const transfer=new DataTransfer()
+      transfer.items.add(selected)
+      input.files=transfer.files
+     }
+    })
     host.querySelectorAll<HTMLDetailsElement>('details[data-disclosure]').forEach(element=>{
      if(disclosures.has(element.dataset.disclosure))element.open=true
     })
@@ -73,6 +83,13 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    options.notify?.(effect.name,effect.value)
    return
   }
+  if (effect.kind==='clear_file') {
+   files.delete(effect.slot)
+   host.querySelectorAll<HTMLInputElement>('input[type=file][data-file]').forEach(input=>{
+    if(input.dataset.file===effect.slot)input.value=''
+   })
+   return
+  }
   try {
    let value: unknown
    let ok=true
@@ -85,6 +102,14 @@ export function mountRustView(host: HTMLElement, name: string, options: {
      try{return await request(path)}
      catch(error){if(!optional)throw error;return null}
     }))
+   }
+   else if (effect.kind==='upload') {
+    const file=files.get(effect.slot)
+    if (!file||!options.request)throw new Error('Missing upload input')
+    const body=new FormData()
+    body.set(effect.field,file)
+    for (const [name,value] of Object.entries(effect.fields))body.set(name,value)
+    value=await options.request(effect.path,body,'POST')
    }
    else if (effect.kind==='copy') await navigator.clipboard.writeText(effect.text)
    else if (effect.kind==='confirm') ok=window.confirm(effect.text)
@@ -117,6 +142,13 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   const target=event.target
   if (!(target instanceof HTMLSelectElement||target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement))return
   if (!target.dataset.action || (target.dataset.event||'change')!==event.type)return
+  if (target instanceof HTMLInputElement&&target.type==='file'&&target.dataset.file) {
+   const file=target.files?.[0]
+   if(file)files.set(target.dataset.file,file)
+   else files.delete(target.dataset.file)
+   dispatch({type:target.dataset.action,value:file?{name:file.name,size:file.size}:null})
+   return
+  }
   const checkbox=target instanceof HTMLInputElement&&target.type==='checkbox'
   const number=target instanceof HTMLInputElement&&target.type==='number'
   const value=checkbox&&target.dataset.value===undefined?target.checked
@@ -153,6 +185,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    host.removeEventListener('change',change)
    host.removeEventListener('input',change)
    host.removeEventListener('submit',submit)
+   files.clear()
    window.clearInterval(timer)
   },
  }

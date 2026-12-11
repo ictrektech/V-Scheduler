@@ -23,11 +23,15 @@ mod integration_guide;
 #[cfg(target_arch = "wasm32")]
 mod model_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
+mod model_downloads;
+#[cfg(any(target_arch = "wasm32", test))]
 mod model_hub_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_lifecycle;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_options;
+#[cfg(any(target_arch = "wasm32", test))]
+mod model_references;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_identity;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -250,6 +254,16 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn weight_layout() -> u64 {
         run(super::model_hub_docs::weight_layout)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_references() -> u64 {
+        run(super::model_references::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_downloads() -> u64 {
+        run(super::model_downloads::update)
     }
 
     #[unsafe(no_mangle)]
