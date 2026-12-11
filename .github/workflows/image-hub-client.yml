@@ -33,7 +33,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       RUSTUP_TOOLCHAIN: '1.97.1'
-      CARGO_TARGET_DIR: ${{ runner.temp }}/image-hub-client-target
       TARGET: ${{ matrix.target }}
       CLIENT: image-hub-client-${{ matrix.platform }}
       MANIFEST: backend/platform/components/image-hub/backend/Cargo.toml
@@ -55,6 +54,8 @@ jobs:
           echo "XZ2_STATIC=1" >> "$GITHUB_ENV"
 
       - name: Test the client and build the platform binary
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/image-hub-client-target
         run: |
           cargo test --locked --manifest-path "$MANIFEST" --bin image-hub-client
           cargo build --locked --release --manifest-path "$MANIFEST" --bin image-hub-client --target "$TARGET"
