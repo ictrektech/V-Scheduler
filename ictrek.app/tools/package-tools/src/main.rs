@@ -1,6 +1,7 @@
 mod api_documentation;
 mod feishu;
 mod template;
+mod version;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
@@ -165,6 +166,14 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, app, part @ ..] if action == "bump-version" => {
+            let part = match part {
+                [] => "patch",
+                [part] => part.to_str().context(version::USAGE)?,
+                _ => bail!("{}", version::USAGE),
+            };
+            version::publish(Path::new(app), part)
+        }
         [action, root] if action == "verify-api-documentation" => {
             api_documentation::verify(Path::new(root))
         }
