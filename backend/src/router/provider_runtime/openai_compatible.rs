@@ -11,6 +11,7 @@ enum ThinkingFormat {
     Deepseek,
     Together,
     Baseten,
+    Qwen,
     AntLing,
     Zai,
 }
@@ -275,6 +276,9 @@ impl Provider {
                 ThinkingFormat::Baseten => {
                     wire["chat_template_args"] = json!({"enable_thinking":enabled});
                 }
+                ThinkingFormat::Qwen => {
+                    wire["enable_thinking"] = json!(enabled);
+                }
                 ThinkingFormat::Openai => {}
                 ThinkingFormat::AntLing => {
                     if let Some(effort) = effort.filter(|_| enabled) {
@@ -404,6 +408,76 @@ fn decode(mut value: Value) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_plans_keep_regional_credentials_and_model_specific_thinking() {
+        for (id, key, setting) in [
+            (
+                "qwen-token-plan",
+                "QWEN_TOKEN_PLAN_API_KEY",
+                "enable_thinking",
+            ),
+            (
+                "qwen-token-plan-cn",
+                "QWEN_TOKEN_PLAN_CN_API_KEY",
+                "enable_thinking",
+            ),
+            (
+                "qwen-token-plan-individual",
+                "QWEN_TOKEN_PLAN_API_KEY",
+                "enable_thinking",
+            ),
+            (
+                "xiaomi-token-plan-cn",
+                "XIAOMI_TOKEN_PLAN_CN_API_KEY",
+                "thinking",
+            ),
+            (
+                "xiaomi-token-plan-ams",
+                "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
+                "thinking",
+            ),
+            (
+                "xiaomi-token-plan-sgp",
+                "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
+                "thinking",
+            ),
+        ] {
+            let upstream = Upstream {
+                provider: id.into(),
+                provider_credentials: json!({"type":"api_key","env":{(key):"fixture"}}),
+                ..Default::default()
+            };
+            let adapter = provider(&upstream, "models", &Value::Null).unwrap();
+            assert_eq!(adapter.env_key, key);
+            let model = adapter
+                .models
+                .iter()
+                .find(|model| model.supports_thinking())
+                .unwrap();
+            let mut body = json!({"model":model.id,"reasoning_effort":"high","max_tokens":32,
+                "messages":[{"role":"user","content":"Question"}]});
+            let request = adapter.request(&body, model).unwrap();
+            assert_eq!(request["max_completion_tokens"], 32);
+            if setting == "thinking" {
+                assert_eq!(request[setting]["type"], "enabled");
+            } else {
+                assert_eq!(request[setting], true);
+            }
+            body["reasoning_effort"] = json!("off");
+            let request = adapter.request(&body, model).unwrap();
+            if setting == "thinking" {
+                assert_eq!(request[setting]["type"], "disabled");
+            } else {
+                assert_eq!(request[setting], false);
+            }
+        }
+        let global = catalog()
+            .iter()
+            .find(|provider| provider.id == "qwen-token-plan")
+            .unwrap();
+        assert!(global.models.iter().any(|model| model.id == "qwen3.8-max"));
+    }
 
     #[test]
     fn applies_baseten_templates_and_huggingface_default_effort() {
