@@ -71,8 +71,6 @@ struct Model {
     id: String,
     max_tokens: u64,
     #[serde(default)]
-    sdk_only: bool,
-    #[serde(default)]
     temperature_unsupported: bool,
     #[serde(default)]
     adaptive: bool,
@@ -96,6 +94,10 @@ struct Model {
     no_thinking: bool,
     #[serde(default)]
     managed_effort: bool,
+    #[serde(default)]
+    mid_conversation_system: bool,
+    #[serde(default)]
+    fallback_models: Vec<String>,
 }
 
 impl Model {
@@ -148,21 +150,15 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
             cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO | copilot::ID | OPENROUTER
         );
     }
-    let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {
+    let Some(model) = model_for(&upstream.provider, body) else {
         return false;
     };
-    let mut conversation_started = false;
     body["messages"].as_array().is_some_and(|messages| {
         messages.iter().all(|message| {
-            let system = matches!(message["role"].as_str(), Some("system" | "developer"));
-            if system && conversation_started && model.provider() != OPENROUTER {
-                return false;
-            }
-            conversation_started |= !system;
             let image = message["content"]
                 .as_array()
                 .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            (!image || !model.text_only) && message["reasoning_content"].is_null()
+            !image || !model.text_only
         })
     })
 }
@@ -199,6 +195,7 @@ fn wire_block(block: &Value) -> Value {
         }}),
         Some("toolCall") => json!({"type":"tool_use","id":tool_id(&block["id"]),
             "name":block["name"],"input":block["arguments"]}),
+        Some("thinking") => json!({"type":"text","text":block["thinking"]}),
         _ => block.clone(),
     }
 }
@@ -283,22 +280,31 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
     let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let cache = json!({"type":"ephemeral"});
     let mut system = Vec::new();
+    let mut pending_system = Vec::new();
+    let mut conversation_started = false;
     let mut messages: Vec<Value> = Vec::new();
     for message in context["messages"].as_array().unwrap() {
         let role = message["role"].as_str().unwrap();
         if role == "system" {
             let text = message["content"].as_str().unwrap();
             if !text.is_empty() {
-                system.push(text);
+                if model.mid_conversation_system && conversation_started {
+                    pending_system.push(json!({
+                        "role":"system","content":[{"type":"text","text":text}]
+                    }));
+                } else {
+                    system.push(text);
+                }
             }
             continue;
         }
+        conversation_started = true;
         let mut blocks: Vec<_> = message["content"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|block| block["type"] != "text" || block["text"] != "")
             .map(wire_block)
+            .filter(|block| block["type"] != "text" || !block["text"].as_str().unwrap_or_default().trim().is_empty())
             .collect();
         let role = if role == "toolResult" {
             blocks = vec![
@@ -312,13 +318,18 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         if blocks.is_empty() {
             continue;
         }
+        if role == "assistant" {
+            // Keep tool results adjacent to the preceding tool call.
+            messages.append(&mut pending_system);
+        }
         if let Some(last) = messages.last_mut().filter(|last| last["role"] == role) {
             last["content"].as_array_mut().unwrap().extend(blocks);
         } else {
             messages.push(json!({"role":role,"content":blocks}));
         }
     }
-    if let Some(last) = messages.last_mut().filter(|last| last["role"] == "user") {
+    messages.append(&mut pending_system);
+    if let Some(last) = messages.last_mut().filter(|last| last["role"] == "user" || last["role"] == "system") {
         last["content"].as_array_mut().unwrap().last_mut().unwrap()["cache_control"] =
             cache.clone();
     }
@@ -346,6 +357,10 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
             "mid-conversation-output-config-2026-07-01",
             "thinking-binding-controls-2026-08-01",
         ]);
+    }
+    if !model.fallback_models.is_empty() {
+        request["fallbacks"] = Value::Array(model.fallback_models.iter().map(|model| json!({"model":model})).collect());
+        betas.push("server-side-fallback-2026-07-01");
     }
     if !system.is_empty() {
         request["system"] =
@@ -514,12 +529,50 @@ pub(super) async fn call(
             "native provider request failed",
         )
     })?;
-    native_stream::translate(response, body, translate).await
+    let mut received_content = false;
+    native_stream::translate(response, body, move |event| {
+        if event["type"] == "content_block_start" {
+            if event["content_block"]["type"] == "fallback" {
+                return if received_content { Err(()) } else { Ok(json!({})) };
+            }
+            received_content = true;
+        }
+        translate(event)
+    }).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_claude_models_preserve_tool_adjacency_and_honor_catalog_features() {
+        let body = json!({"model":"claude-fable-5-1","reasoning_effort":"xhigh","messages":[
+            {"role":"system","content":"Initial instruction"},
+            {"role":"user","content":"Look it up"},
+            {"role":"assistant","tool_calls":[{"type":"function","id":"call_1",
+                "function":{"name":"lookup","arguments":"{}"}}]},
+            {"role":"developer","content":"New instruction"},
+            {"role":"tool","tool_call_id":"call_1","content":"Found"},
+            {"role":"assistant","reasoning_content":"Prior reasoning","content":"Done"}
+        ]});
+        let wire = request(&body, model_for(PROVIDER, &body).unwrap()).unwrap();
+        assert_eq!(wire["system"][0]["text"], "Initial instruction");
+        assert_eq!(wire["messages"][1]["content"][0]["id"], "call_1");
+        assert_eq!(wire["messages"][2]["content"][0]["tool_use_id"], "call_1");
+        assert_eq!(wire["messages"][3]["content"][0]["text"], "New instruction");
+        assert_eq!(wire["messages"][4]["content"][0], json!({"type":"text","text":"Prior reasoning"}));
+        assert_eq!(wire["messages"][5]["output_config"]["effort"], "xhigh");
+        let mut older = body.clone();
+        older["model"] = json!("claude-haiku-4-5");
+        let wire = request(&older, model_for(PROVIDER, &older).unwrap()).unwrap();
+        assert_eq!(wire["system"][0]["text"], "Initial instruction\n\nNew instruction");
+        let mut fable = body;
+        fable["model"] = json!("claude-fable-5");
+        let wire = request(&fable, model_for(PROVIDER, &fable).unwrap()).unwrap();
+        assert_eq!(wire["fallbacks"], json!([{"model":"claude-opus-4-8"},{"model":"claude-opus-5"}]));
+        assert_eq!(wire["betas"], json!(["server-side-fallback-2026-07-01"]));
+    }
 
     #[tokio::test]
     async fn openrouter_discovers_both_catalogs_and_sends_messages_with_stored_credentials() {
