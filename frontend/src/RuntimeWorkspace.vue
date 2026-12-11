@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {mountRustView} from './rust-view'
+import EmbeddedImageHub from './EmbeddedImageHub.vue'
 import {getVOSBearerToken,clearCachedVOSBearerToken,isRuntimeAuthError,type SchedulerRuntimeFrame} from './vos-auth'
 
 const props=defineProps<{
@@ -14,6 +15,7 @@ const props=defineProps<{
 const emit=defineEmits<{weights:[];nodes:[];images:[];runtime:[]}>()
 type RuntimeState={health:'loading'|'ready'|'session'|'unavailable',started:boolean,initial_route:string}
 const host=ref<HTMLElement>()
+const registry=ref<InstanceType<typeof EmbeddedImageHub>>()
 const state=ref<RuntimeState>()
 const failed=ref(false)
 const title=computed(()=>props.kind==='inference'?'推理部署':'镜像仓库')
@@ -36,7 +38,7 @@ function notify(name:string,value:unknown){
   case 'images':emit('images');break
   case 'runtime':emit('runtime');break
   case 'navigate':if(child&&typeof value==='string')child.location.hash=value;break
-  case 'session-restored':child?.dispatchEvent(new Event('scheduler:session-restored'));break
+  case 'session-restored':child?.dispatchEvent(new Event('scheduler:session-restored'));registry.value?.refresh();break
   case 'locale':child?.dispatchEvent(new Event('scheduler:locale'));break
  }
 }
@@ -89,7 +91,10 @@ watch(()=>props.locale,()=>view?.localize())
   <p v-if="failed" role="alert">{{t('加载失败')}} <button class="quiet" type="button" @click="start">{{t('重试')}}</button></p>
   <div ref="host"/>
   <slot v-if="images" name="images"/>
-  <iframe v-if="state?.started" v-show="!images&&(state.health==='ready'||state.health==='session')"
+  <EmbeddedImageHub v-if="kind==='image-hub'&&state?.started" ref="registry"
+    v-show="state.health==='ready'||state.health==='session'"
+    :locale="locale" :t="t" @authentication="view?.dispatch({type:'authentication'})"/>
+  <iframe v-if="kind==='inference'&&state?.started" v-show="!images&&(state.health==='ready'||state.health==='session')"
     :ref="setFrame" :src="src" :title="t(title)" @load="onLoad"/>
  </section>
 </template>

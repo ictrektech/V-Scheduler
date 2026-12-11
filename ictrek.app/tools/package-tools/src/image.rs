@@ -13,7 +13,7 @@ const USAGE: &str = "Usage: docker/build_image.sh --sheet AMD_with_cuda|ARM_with
 const BUILDER: &str = "swr.cn-southwest-2.myhuaweicloud.com/ictrek/v-scheduler-rust-builder";
 const MAX_LAYERS: u32 = 120;
 const CLIENT_PLATFORMS: [&str; 4] = ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"];
-const IMAGE_HUB_PUBLIC: &str = "backend/platform/components/image-hub/frontend/public";
+const IMAGE_HUB_PUBLIC: &str = "docker/image-hub-public";
 const FILES: [&str; 5] = [
     "/opt/v-scheduler/ui/index.html",
     "/opt/v-scheduler/ui/oauth-callback.html",

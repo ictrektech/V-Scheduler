@@ -4,7 +4,7 @@ type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok
 type Effect = {event:ViewEvent} & (
  {kind:'request',path:string,body?:unknown,method?:string,headers?:Record<string,string>} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
  | {kind:'requests',requests:{path:string,optional?:boolean}[]}
- | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>}
+ | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>,progress_event?:ViewEvent}
  | {kind:'delay',milliseconds:number,form?:string}
 ) | (
  {kind:'notify',name:string,value?:unknown}|{kind:'clear_file',slot:string}|{kind:'download',text:string,filename:string,mime:string}
@@ -13,6 +13,7 @@ type ViewReply = {html:string, state:unknown, effects:Effect[], privateFields?:R
 
 export function mountRustView(host: HTMLElement, name: string, options: {
  request?: (path:string,body?:unknown,method?:string,headers?:Record<string,string>)=>Promise<unknown>
+ upload?: (path:string,body:FormData,progress:(percent:number)=>void)=>Promise<unknown>
  translate: (label:string)=>string
  context?: (event:ViewEvent)=>unknown
  receive?: (state:unknown)=>void
@@ -144,7 +145,11 @@ export function mountRustView(host: HTMLElement, name: string, options: {
     const body=new FormData()
     body.set(effect.field,file)
     for (const [name,value] of Object.entries(effect.fields))body.set(name,value)
-    value=await options.request(effect.path,body,'POST')
+    value=options.upload
+     ? await options.upload(effect.path,body,percent=>{
+        if(effect.progress_event)dispatch({...effect.progress_event,value:percent})
+       })
+     : await options.request(effect.path,body,'POST')
    }
    else if (effect.kind==='copy') await navigator.clipboard.writeText(effect.text)
    else if (effect.kind==='confirm') ok=window.confirm(effect.text)

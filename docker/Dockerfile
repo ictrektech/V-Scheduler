@@ -29,15 +29,6 @@ COPY frontend/src/vos-auth.ts frontend/src/remote-vos-oauth.ts frontend/src/diag
 COPY --from=ui /build/frontend/node_modules/@noble/hashes /build/scheduler/node_modules/@noble/hashes
 RUN VITE_SCHEDULER_INFERENCE=true pnpm build
 
-FROM node:24-bookworm-slim AS image-hub-ui
-WORKDIR /build/image-hub
-COPY backend/platform/components/image-hub/frontend/package.json backend/platform/components/image-hub/frontend/pnpm-lock.yaml backend/platform/components/image-hub/frontend/pnpm-workspace.yaml ./
-RUN npm install -g pnpm@11.10.0 && pnpm install --frozen-lockfile
-COPY backend/platform/components/image-hub/frontend/ ./
-COPY frontend/src/vos-auth.ts frontend/src/remote-vos-oauth.ts frontend/src/diagnostics.js frontend/src/vos-path.js frontend/src/vos-path.d.ts /build/scheduler/
-COPY --from=ui /build/frontend/node_modules/@noble/hashes /build/scheduler/node_modules/@noble/hashes
-RUN VITE_SCHEDULER_IMAGE_HUB=true pnpm build
-
 FROM golang:1.26-bookworm AS skopeo-builder
 ARG SKOPEO_VERSION=1.24.1
 ARG SKOPEO_SOURCE_URL=https://codeload.github.com/containers/skopeo/tar.gz/refs/tags/v${SKOPEO_VERSION}
@@ -122,7 +113,7 @@ RUN rm -rf /usr/local/bin/node /opt/v-scheduler/providers/node_modules && \
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-frontend
 RUN --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
     --mount=type=bind,from=inference-ui,source=/build/modelinfer/dist,target=/tmp/new-inference-ui \
-    --mount=type=bind,from=image-hub-ui,source=/build/image-hub/dist,target=/tmp/new-image-hub-ui \
+    --mount=type=bind,source=docker/image-hub-public,target=/tmp/new-image-hub-ui \
     rm -rf /opt/v-scheduler/ui /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui && \
     cp -a /tmp/new-ui /opt/v-scheduler/ui && \
     cp -a /tmp/new-inference-ui /opt/v-scheduler/inference-ui && \
@@ -133,14 +124,13 @@ RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-schedul
     --mount=type=bind,from=scheduler-image-catalog,source=/out/feishu-inference-images.json,target=/tmp/new-catalog \
     --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
     --mount=type=bind,source=config/app-calibrations.json,target=/tmp/new-calibrations \
-    --mount=type=bind,source=backend/platform/components/image-hub/frontend/public,target=/tmp/new-image-hub-client \
+    --mount=type=bind,source=docker/image-hub-public,target=/tmp/new-image-hub-client \
     install -m 0755 /tmp/new-scheduler /usr/local/bin/v-scheduler && \
     install -m 0400 /tmp/new-catalog /opt/v-scheduler/feishu-inference-images.json && \
     rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui /usr/local/bin/image-hub-entrypoint.sh && \
     cp -a /tmp/new-ui /opt/v-scheduler/ui && \
-    install -d /opt/v-scheduler/image-hub-ui/clients && \
-    cp -a /tmp/new-image-hub-client/clients/. /opt/v-scheduler/image-hub-ui/clients/ && \
-    install -m 0644 /tmp/new-image-hub-client/image-hub.sh /opt/v-scheduler/image-hub-ui/image-hub.sh && \
+    rm -rf /opt/v-scheduler/image-hub-ui && \
+    cp -a /tmp/new-image-hub-client /opt/v-scheduler/image-hub-ui && \
     install -m 0644 /tmp/new-calibrations /opt/v-scheduler/app-calibrations.json && \
     rm -rf /usr/local/bin/node /opt/v-scheduler/providers/node_modules && \
     rm -f /opt/v-scheduler/providers/worker.mjs /opt/v-scheduler/providers/bridge.mjs /usr/local/bin/keepalived-entrypoint.sh /etc/keepalived/notify.sh
@@ -169,9 +159,8 @@ COPY --from=scheduler-node-manager-build /build/target/release/scheduler-node-ma
 FROM scheduler-application AS scheduler-with-modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/modelinfer /usr/local/bin/modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
-RUN rm -rf /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui
+RUN rm -rf /opt/v-scheduler/inference-ui
 COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
-COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
 
 FROM scheduler-core AS backend
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
@@ -202,7 +191,7 @@ COPY --from=backend /build/target/release/vos-cluster-manager /usr/local/bin/vos
 COPY --from=backend /build/target/release/vcm-etcd-auth /usr/local/bin/vcm-etcd-auth
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
 COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
-COPY --from=image-hub-ui /build/image-hub/dist /opt/v-scheduler/image-hub-ui
+COPY docker/image-hub-public/ /opt/v-scheduler/image-hub-ui/
 COPY config/voice-calibrations.json /opt/v-scheduler/voice-calibrations.json
 COPY config/app-calibrations.json /opt/v-scheduler/app-calibrations.json
 COPY config/vsub-calibrations.json /opt/v-scheduler/vsub-calibrations.json

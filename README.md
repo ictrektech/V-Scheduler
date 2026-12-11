@@ -107,6 +107,10 @@ Rust 镜像客户端的构建产物由 GitHub Actions 的 Build Image Hub client
 
 V-Scheduler 内置「镜像仓库」继续提供 `image-hub.sh` 一键命令，由应用下载对应系统和架构的客户端并校验后执行。构建 V-Scheduler 服务镜像时，在构建机设置 `SCHEDULER_IMAGE_HUB_CLIENT_DIR`，指向同一客户端构建产出的四个二进制及对应的 `.sha256` 文件所在目录。运行已安装的应用时，客户端从 VOS 内的页面路径下载。
 
+镜像仓库内可选择上游镜像源、指定目标镜像架构，查看拉取和归档导入的执行状态，并从标签详情复制分发命令。原有仓库和标签详情书签会自动打开对应页面。镜像仓库 API 路径与请求格式保持兼容。
+
+In **Image Registry**, choose an upstream mirror and target architectures, track pull and archive import tasks, and copy distribution commands from tag details. Existing registry and tag detail bookmarks open the corresponding page. The Image Registry API paths and request formats remain compatible.
+
 The built-in Image Registry serves the matching Linux or macOS client from the installed VOS app. Existing `image-hub.sh` commands verify the download before running it. For a Scheduler image build, set `SCHEDULER_IMAGE_HUB_CLIENT_DIR` on the build host to the directory containing the four platform binaries and their `.sha256` files from one client build.
 
 在「镜像仓库 → 设置 → 上游认证」一次性保存私有仓库的拉取凭据。Scheduler 自动用于 SSH 节点直拉和主节点转传，新部署和重试时即时生效。部署 SSH 应用后端时，Scheduler 优先复用目标节点匹配架构的已有镜像，再尝试直拉。目标直拉失败时，主节点可以下载目标平台的带标签镜像并通过 SSH 导入。镜像准备期间保持 `pending`。应用仍通过既有 API 提供它的 Profile 镜像。 [部署接口](docs/application-backend-deployment.md)
