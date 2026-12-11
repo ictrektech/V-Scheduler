@@ -50,7 +50,7 @@ function stateLabel(p:Permit){return props.t(p.state==='active'?'许可占用中
 function evidence(p:Permit){if(p.state==='active')return props.t('等待执行完成');if(p.state==='suspect')return props.t('尚未确认停止');if(p.evidence?.startsWith('delegated_task:'))return props.t('资源已移交至持久任务');if(p.evidence==='synchronous_response_completed')return props.t('同步响应结束');if(p.evidence==='async_terminal_state_confirmed')return props.t('异步执行已停止');return props.t('已确认停止')}
 </script>
 <template>
- <InferenceQueue :t="t" :enabled="connected&&!demo"/>
+ <InferenceQueue :t="t" :locale="locale" :enabled="connected&&!demo"/>
  <section class="section panel activity-statistics" :aria-busy="statsBusy">
   <div class="section-head"><div><h2>{{t('负载与可靠性')}}</h2><p>{{t('最近 24 小时；每 30 秒更新。')}}</p></div><small v-if="displayedStats">{{t('统计时间')}} {{pretty(displayedStats.window.until)}}</small></div>
   <p v-if="statsError" class="activity-note" role="status">{{t('统计暂不可用；上次数据可能已过期。')}}</p>

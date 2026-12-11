@@ -159,7 +159,7 @@ mod wasm {
 
     #[unsafe(no_mangle)]
     pub extern "C" fn about() -> u64 {
-        run(super::about::render)
+        run(super::about::update)
     }
 
     #[unsafe(no_mangle)]
@@ -174,7 +174,7 @@ mod wasm {
 
     #[unsafe(no_mangle)]
     pub extern "C" fn inference_queue() -> u64 {
-        run(super::inference_queue::render)
+        run(super::inference_queue::update)
     }
 
     #[unsafe(no_mangle)]

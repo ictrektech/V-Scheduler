@@ -2,12 +2,12 @@ import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
 
 type ViewEvent = {type:string, value?:unknown, image?:string, action?:string}
 type Effect = {event:ViewEvent} & (
- {kind:'request',path:string,body?:unknown} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string}
+ {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string}
 )
 type ViewReply = {html:string, state:unknown, effects:Effect[]}
 
 export function mountRustView(host: HTMLElement, name: string, options: {
- request: (path:string,body?:unknown)=>Promise<unknown>
+ request: (path:string,body?:unknown,method?:string)=>Promise<unknown>
  translate: (label:string)=>string
  context?: ()=>unknown
  pollMs?: number
@@ -43,7 +43,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   try {
    let value: unknown
    let ok=true
-   if (effect.kind==='request') value=await options.request(effect.path,effect.body)
+   if (effect.kind==='request') value=await options.request(effect.path,effect.body,effect.method)
    else if (effect.kind==='copy') await navigator.clipboard.writeText(effect.text)
    else if (effect.kind==='confirm') ok=window.confirm(effect.text)
    else if (effect.kind==='focus') {
@@ -53,8 +53,8 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    }
    dispatch({...effect.event,...{ok,value}})
   } catch (error) {
-   const failure=error as {code?:string,status?:number}
-   const result={ok:false,code:failure?.code,status:failure?.status}
+   const failure=error as {code?:string,status?:number,session?:boolean}
+   const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session}
    dispatch({...effect.event,...result})
   }
  }
@@ -83,6 +83,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  }).catch(()=>{if(!disposed)options.failed()})
  return {
   localize:()=>dispatch({type:'localize'}),
+  refresh:()=>dispatch({type:'refresh'}),
   dispose() {
    disposed=true
    host.removeEventListener('click',click)
