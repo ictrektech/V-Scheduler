@@ -58,6 +58,15 @@ fn notify(name: &str, value: Value) -> Value {
     json!({"kind":"notify","name":name,"value":value})
 }
 
+fn valid_inference_route(route: &str) -> bool {
+    INFERENCE.iter().any(|(page, _)| *page == route)
+        || ["/runs/", "/nodes/"].into_iter().any(|prefix| {
+            route
+                .strip_prefix(prefix)
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        })
+}
+
 pub(crate) fn update(input: &[u8]) -> Value {
     let Ok(input) = serde_json::from_slice::<Value>(input) else {
         return Value::Null;
@@ -73,7 +82,13 @@ pub(crate) fn update(input: &[u8]) -> Value {
     let event = &input["event"];
     let mut state: State = serde_json::from_value(input["state"].clone()).unwrap_or_default();
     if state.route.is_empty() {
-        state.route = views[0].0.to_owned();
+        let requested = field(&context["route"]);
+        state.route = if !registry && valid_inference_route(requested) {
+            requested
+        } else {
+            views[0].0
+        }
+        .to_owned();
         state.initial_route = state.route.clone();
     }
     let mut effects = Vec::new();
@@ -146,17 +161,19 @@ pub(crate) fn update(input: &[u8]) -> Value {
         "nodes" if !registry => effects.push(notify("nodes", Value::Null)),
         "open" if !registry => {
             let route = field(&event["value"]);
-            if let Some(id) = route
-                .strip_prefix("/runs/")
-                .filter(|id| !id.is_empty() && !id.contains('/'))
-            {
-                state.route = format!("/runs/{id}");
+            if valid_inference_route(route) {
+                state.route = route.to_owned();
                 effects.push(notify("navigate", json!(state.route)));
             }
         }
-        "frame-route" => {
+        "frame-route" if !registry => {
             let route = field(&event["value"]);
-            state.route = if route.is_empty() { views[0].0 } else { route }.to_owned();
+            state.route = if valid_inference_route(route) {
+                route
+            } else {
+                views[0].0
+            }
+            .to_owned();
         }
         "localize" => effects.push(notify("locale", Value::Null)),
         _ => {}

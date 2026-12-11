@@ -20,15 +20,6 @@ COPY docs/model-weight-transfer.md /build/docs/model-weight-transfer.md
 COPY providers/presets.json /build/providers/presets.json
 RUN npm run build
 
-FROM node:24-bookworm-slim AS inference-ui
-WORKDIR /build/modelinfer
-COPY backend/platform/components/modelinfer/frontend/package.json backend/platform/components/modelinfer/frontend/pnpm-lock.yaml backend/platform/components/modelinfer/frontend/pnpm-workspace.yaml ./
-RUN npm install -g pnpm@11.10.0 && pnpm install --frozen-lockfile
-COPY backend/platform/components/modelinfer/frontend/ ./
-COPY frontend/src/vos-auth.ts frontend/src/remote-vos-oauth.ts frontend/src/diagnostics.js frontend/src/vos-path.js frontend/src/vos-path.d.ts /build/scheduler/
-COPY --from=ui /build/frontend/node_modules/@noble/hashes /build/scheduler/node_modules/@noble/hashes
-RUN VITE_SCHEDULER_INFERENCE=true pnpm build
-
 FROM golang:1.26-bookworm AS skopeo-builder
 ARG SKOPEO_VERSION=1.24.1
 ARG SKOPEO_SOURCE_URL=https://codeload.github.com/containers/skopeo/tar.gz/refs/tags/v${SKOPEO_VERSION}
@@ -112,7 +103,7 @@ RUN rm -rf /usr/local/bin/node /opt/v-scheduler/providers/node_modules && \
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-frontend
 RUN --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
-    --mount=type=bind,from=inference-ui,source=/build/modelinfer/dist,target=/tmp/new-inference-ui \
+    --mount=type=bind,source=docker/inference-public,target=/tmp/new-inference-ui \
     --mount=type=bind,source=docker/image-hub-public,target=/tmp/new-image-hub-ui \
     rm -rf /opt/v-scheduler/ui /opt/v-scheduler/inference-ui /opt/v-scheduler/image-hub-ui && \
     cp -a /tmp/new-ui /opt/v-scheduler/ui && \
@@ -160,7 +151,7 @@ FROM scheduler-application AS scheduler-with-modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/modelinfer /usr/local/bin/modelinfer
 COPY --from=scheduler-modelinfer-build /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
 RUN rm -rf /opt/v-scheduler/inference-ui
-COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
+COPY docker/inference-public/ /opt/v-scheduler/inference-ui/
 
 FROM scheduler-core AS backend
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
@@ -190,7 +181,7 @@ COPY --from=backend /build/target/release/modelinfer /usr/local/bin/modelinfer
 COPY --from=backend /build/target/release/vos-cluster-manager /usr/local/bin/vos-cluster-manager
 COPY --from=backend /build/target/release/vcm-etcd-auth /usr/local/bin/vcm-etcd-auth
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
-COPY --from=inference-ui /build/modelinfer/dist /opt/v-scheduler/inference-ui
+COPY docker/inference-public/ /opt/v-scheduler/inference-ui/
 COPY docker/image-hub-public/ /opt/v-scheduler/image-hub-ui/
 COPY config/voice-calibrations.json /opt/v-scheduler/voice-calibrations.json
 COPY config/app-calibrations.json /opt/v-scheduler/app-calibrations.json

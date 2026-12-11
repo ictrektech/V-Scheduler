@@ -1,0 +1,460 @@
+mod access;
+mod files;
+mod logs;
+pub(crate) mod metrics;
+mod weights;
+
+use crate::{encode_path_segment as enc, escape_markup as esc, field};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::fmt::Write;
+
+type Labels = fn(&str, &str) -> String;
+fn zh(cn: &str, _: &str) -> String {
+    esc(cn)
+}
+fn en(_: &str, en: &str) -> String {
+    esc(en)
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+struct State {
+    deployment: Value,
+    access: Value,
+    runs: Vec<Value>,
+    containers: Vec<Value>,
+    run: Value,
+    run_steps: Vec<Value>,
+    run_logs: Vec<Value>,
+    temporal: Value,
+    metrics: Value,
+    metric_range: String,
+    selection: String,
+    filter: String,
+    modal: String,
+    error: String,
+    pending: String,
+    draft: Value,
+    loading: bool,
+    log: logs::Log,
+    files: files::Files,
+    weights: weights::Weights,
+}
+
+impl State {
+    fn failure(&mut self, event: &Value) {
+        self.error = event["message"].as_str().unwrap_or("request_failed").into();
+    }
+    fn error_markup(&self, html: &mut String, l: Labels) {
+        if self.error.is_empty() {
+            return;
+        }
+        let error = if self.error == "weights_required" {
+            l(
+                "请选择权重文件并填写有效的目标目录",
+                "Select weight files and a valid target directory",
+            )
+        } else if self.error == "file_limit" {
+            l(
+                "覆盖内容超过大小限制",
+                "Override exceeds the content size limit",
+            )
+        } else if self.error == "request_failed" {
+            l("操作失败，请重试", "Operation failed. Please retry.")
+        } else {
+            esc(&self.error)
+        };
+        write!(html, r#"<p class="error" role="alert">{error}</p>"#).unwrap();
+    }
+    fn read(&mut self, base: &str, effects: &mut Vec<Value>) {
+        self.loading = true;
+        effects.push(json!({"kind":"requests","requests":[{"path":base},{"path":format!("{base}/access"),"optional":true},
+           {"path":format!("{base}/runs"),"optional":true},{"path":format!("{base}/containers"),"optional":true},{"path":format!("{base}/metrics?range={}",metrics::current(self)),"optional":true}],
+           "event":{"type":"read_result","range":metrics::current(self)}}));
+    }
+
+    fn read_run(&self, base: &str, effects: &mut Vec<Value>) {
+        let id = enc(&self.selection);
+        effects.push(json!({"kind":"requests","requests":[{"path":format!("{base}/runs/{id}")},{"path":format!("{base}/runs/{id}/logs"),"optional":true},
+            {"path":format!("{base}/runs/{id}/steps"),"optional":true}],"event":{"type":"run_result","id":self.selection}}));
+    }
+}
+
+fn values(value: &Value) -> Vec<Value> {
+    value.as_array().cloned().unwrap_or_default()
+}
+fn request(path: &str, method: &str, body: Option<Value>, event: Value) -> Value {
+    let mut effect = json!({"kind":"request","path":path,"method":method,"event":event});
+    if let Some(body) = body {
+        effect["body"] = body;
+    }
+    effect
+}
+
+fn button(html: &mut String, label: &str, action: &str, value: &str, disabled: bool) {
+    let value = esc(value);
+    let disabled = if disabled { " disabled" } else { "" };
+    write!(html,r#"<button type="button" class="quiet" data-action="{action}" data-value="{value}" data-focus="{action}:{value}"{disabled}>{label}</button>"#).unwrap();
+}
+fn item(html: &mut String, label: &str, text: &str) {
+    let text = if text.is_empty() {
+        "–".into()
+    } else {
+        esc(text)
+    };
+    write!(html, "<div><dt>{label}</dt><dd>{text}</dd></div>").unwrap();
+}
+fn formatted(html: &mut String, value: &Value) {
+    let text = serde_json::to_string_pretty(value).unwrap_or_default();
+    write!(html, "<pre>{}</pre>", esc(&text)).unwrap();
+}
+fn heading(html: &mut String, title: &str) {
+    write!(
+        html,
+        r#"<section class="inference-settings-section"><h3>{title}</h3>"#
+    )
+    .unwrap();
+}
+fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<Value>) {
+    let id = field(&context["id"]);
+    if id.is_empty() {
+        return;
+    }
+    let base = format!("deployments/{}", enc(id));
+    if access::handle(state, event, &base, effects)
+        || logs::handle(state, event, &base, effects)
+        || files::handle(state, event, &base, effects)
+        || weights::handle(state, event, &base, effects)
+        || metrics::handle(state, event, &base, effects)
+    {
+        return;
+    }
+    let ok = event["ok"] == true;
+    let value = &event["value"];
+    match field(&event["type"]) {
+        "load" | "refresh" if !state.loading => state.read(&base, effects),
+        "poll" if !state.loading && state.pending.is_empty() && state.modal.is_empty() => {
+            state.read(&base, effects)
+        }
+        "read_result" => {
+            state.loading = false;
+            if ok {
+                let first = state.deployment.is_null();
+                state.deployment = value[0].clone();
+                if first && state.deployment["engine"] == "comfyui" {
+                    weights::files_read(&base, effects);
+                }
+                if state.pending.is_empty() && !value[1].is_null() {
+                    state.access = value[1].clone();
+                }
+                state.runs = values(&value[2]["data"]);
+                state.containers = values(&value[3]["data"]);
+                if event["range"] == metrics::current(state) {
+                    state.metrics = value[4].clone();
+                    if state.metric_range.is_empty()
+                        && state.metrics["active"] == false
+                        && state.metrics["supported"] == true
+                        && values(&state.metrics["groups"]).is_empty()
+                    {
+                        state.metric_range = "24h".into();
+                        effects.push(request(
+                            &format!("{base}/metrics?range=24h"),
+                            "GET",
+                            None,
+                            json!({"type":"metrics_read","range":"24h"}),
+                        ));
+                    }
+                }
+                if state.selection.is_empty() {
+                    state.selection = state
+                        .runs
+                        .first()
+                        .map(|run| field(&run["id"]).to_owned())
+                        .unwrap_or_default();
+                }
+                if !state.selection.is_empty() {
+                    state.read_run(&base, effects);
+                }
+            } else {
+                state.failure(event);
+            }
+        }
+        "run" => {
+            state.selection = field(value).into();
+            state.run = Value::Null;
+            state.run_logs.clear();
+            state.run_steps.clear();
+            state.read_run(&base, effects);
+        }
+        "run_result" if event["id"] == state.selection => {
+            if ok {
+                state.run = value[0].clone();
+                state.run_logs = values(&value[1]["data"]);
+                state.run_steps = values(&value[2]["data"]);
+                if state.run_steps.is_empty() {
+                    state.run_steps = values(&value[0]["steps"]);
+                }
+            } else {
+                state.failure(event);
+            }
+        }
+        "run_filter" => state.filter = field(value).into(),
+        "temporal" if !state.selection.is_empty() => {
+            state.modal = "temporal".into();
+            state.temporal = Value::Null;
+            let id = enc(&state.selection);
+            effects.push(request(
+                &format!("{base}/runs/{id}/temporal"),
+                "GET",
+                None,
+                json!({"type":"temporal_result","id":state.selection}),
+            ));
+        }
+        "temporal_result" if event["id"] == state.selection => {
+            if ok {
+                state.temporal = value.clone();
+            } else {
+                state.failure(event);
+            }
+        }
+        "copy" => effects.push(json!({"kind":"copy","text":value,"event":{"type":"copied"}})),
+        "close" if state.pending.is_empty() => {
+            state.modal.clear();
+            state.error.clear();
+        }
+        "back" => effects.push(json!({"kind":"notify","name":"route","value":"/runs"})),
+        _ => {}
+    }
+}
+
+fn render(state: &State, context: &Value) -> String {
+    let l: Labels = if field(&context["locale"]).starts_with("zh") {
+        zh
+    } else {
+        en
+    };
+    let row = &state.deployment;
+    let mut html = format!(
+        r#"<section class="section panel inference-detail"><div class="section-title"><h2>{}</h2><div class="deployment-actions">"#,
+        esc(row["name"]
+            .as_str()
+            .unwrap_or_else(|| field(&context["id"])))
+    );
+    button(
+        &mut html,
+        &l("返回部署列表", "Back to deployments"),
+        "back",
+        "",
+        false,
+    );
+    button(
+        &mut html,
+        &l("刷新", "Refresh"),
+        "refresh",
+        "",
+        state.loading,
+    );
+    button(
+        &mut html,
+        &l("文件覆盖", "File overrides"),
+        "file_overrides",
+        "",
+        row.is_null(),
+    );
+    html.push_str("</div></div>");
+    if state.modal.is_empty() {
+        state.error_markup(&mut html, l);
+    }
+    if !row.is_null() {
+        heading(&mut html, &l("运行配置", "Deployment configuration"));
+        html.push_str("<dl>");
+        for (key, cn, en) in [
+            ("card_name", "模型卡片", "Model card"),
+            ("effective_weight_id", "生效权重", "Effective weights"),
+            ("inference_engine", "推理引擎", "Inference engine"),
+            ("inference_engine_version", "引擎版本", "Engine version"),
+            ("state", "运行状态", "State"),
+            ("health_status", "健康状态", "Health"),
+            ("auto_restart_policy", "自动重启策略", "Restart policy"),
+            ("auto_restart_phase", "重启阶段", "Restart phase"),
+            (
+                "auto_restart_last_error",
+                "最近重启错误",
+                "Last restart error",
+            ),
+        ] {
+            item(&mut html, &l(cn, en), field(&row[key]));
+        }
+        html.push_str("</dl><ul>");
+        for node in values(&row["nodes"]) {
+            write!(
+                html,
+                "<li>{} · {} · {}</li>",
+                esc(field(&node["name"])),
+                esc(field(&node["host"])),
+                esc(field(&node["role"]))
+            )
+            .unwrap();
+        }
+        html.push_str("</ul></section>");
+        access::render(&mut html, state, context, l);
+        if row["engine"] == "comfyui" {
+            weights::render(&mut html, state, l);
+        }
+        metrics::render(&mut html, state, l);
+        run_history(&mut html, state, l);
+        heading(&mut html, &l("推理容器", "Inference containers"));
+        html.push_str("<ul>");
+        for container in &state.containers {
+            write!(
+                html,
+                "<li><code>{}</code> · {} · <code>{}</code> ",
+                esc(field(&container["name"])),
+                esc(field(&container["node_name"])),
+                esc(field(&container["image"]))
+            )
+            .unwrap();
+            button(
+                &mut html,
+                &l("查看日志", "View logs"),
+                "container_logs",
+                field(&container["id"]),
+                false,
+            );
+            html.push_str("</li>");
+        }
+        html.push_str("</ul></section>");
+    }
+    match state.modal.as_str() {
+        "proxy" => access::modal(&mut html, state, l),
+        "logs" => logs::render(&mut html, state, l),
+        "files" => files::render(&mut html, state, l),
+        "weights" => weights::modal(&mut html, state, l),
+        "temporal" => {
+            write!(html,r#"<dialog class="inference-dialog" data-modal data-cancel="close" aria-label="Temporal"><header><h3>Temporal</h3>"#).unwrap();
+            button(&mut html, &l("关闭", "Close"), "close", "", false);
+            html.push_str("</header>");
+            state.error_markup(&mut html, l);
+            formatted(&mut html, &state.temporal);
+            html.push_str("</dialog>");
+        }
+        _ => {}
+    }
+    html.push_str("</section>");
+    html
+}
+
+fn run_history(html: &mut String, state: &State, l: Labels) {
+    heading(html, &l("运行与步骤", "Runs and steps"));
+    write!(
+        html,
+        r#"<label>{}<select data-action="run_filter" data-focus="run-filter">"#,
+        l("运行类型", "Run type")
+    )
+    .unwrap();
+    for (value, cn, en) in [
+        ("", "全部", "All"),
+        ("start", "启动", "Start"),
+        ("stop", "停止", "Stop"),
+        ("health", "探活", "Health check"),
+    ] {
+        let selected = if state.filter == value {
+            " selected"
+        } else {
+            ""
+        };
+        write!(
+            html,
+            r#"<option value="{value}"{selected}>{}</option>"#,
+            l(cn, en)
+        )
+        .unwrap();
+    }
+    html.push_str("</select></label><ul>");
+    for run in state
+        .runs
+        .iter()
+        .filter(|run| state.filter.is_empty() || run["kind"] == state.filter)
+    {
+        let id = field(&run["id"]);
+        let stamp = esc(field(&run["started_at"]));
+        write!(
+            html,
+            r#"<li><time data-local-date datetime="{stamp}">{stamp}</time> {} · {} "#,
+            esc(field(&run["kind"])),
+            esc(field(&run["state"]))
+        )
+        .unwrap();
+        button(html, &l("查看步骤", "View steps"), "run", id, false);
+        html.push_str("</li>");
+    }
+    html.push_str("</ul>");
+    if !state.run.is_null() {
+        let run = &state.run["run"];
+        if run["has_temporal"] == true {
+            button(
+                html,
+                &l("Temporal 活动", "Temporal activities"),
+                "temporal",
+                "",
+                false,
+            );
+        }
+        write!(html, "<p>{}</p>", esc(field(&run["summary"]))).unwrap();
+        for step in &state.run_steps {
+            write!(
+                html,
+                r#"<details data-disclosure="step:{}"><summary>{} · {} · {}</summary><p>{}</p>"#,
+                esc(field(&step["id"])),
+                esc(field(&step["title"])),
+                esc(field(&step["node_name"])),
+                esc(field(&step["state"])),
+                esc(field(&step["error"]))
+            )
+            .unwrap();
+            if !step["detail"].is_null() {
+                formatted(html, &step["detail"]);
+            }
+            for log in state
+                .run_logs
+                .iter()
+                .filter(|log| log["stage"] == step["stage"])
+            {
+                let stdout = esc(field(&log["stdout"]));
+                let stderr = esc(field(&log["stderr"]));
+                write!(html,r#"<details><summary>{} · {}</summary><pre>{stdout}</pre><pre>{stderr}</pre></details>"#,esc(field(&log["node_name"])),log["exit_code"]).unwrap();
+            }
+            html.push_str("</details>");
+        }
+        for section in ["node_data", "global_data"] {
+            if !values(&state.run[section]).is_empty() {
+                let title = if section == "node_data" {
+                    l("节点数据", "Node data")
+                } else {
+                    l("全局数据", "Global data")
+                };
+                write!(
+                    html,
+                    r#"<details data-disclosure="{section}"><summary>{title}</summary>"#
+                )
+                .unwrap();
+                formatted(html, &state.run[section]);
+                html.push_str("</details>");
+            }
+        }
+    }
+    html.push_str("</section>");
+}
+
+pub(crate) fn update(input: &[u8]) -> Value {
+    let input: Value = serde_json::from_slice(input).unwrap_or_default();
+    if input["event"]["type"] == "labels" {
+        return json!([]);
+    }
+    let mut state = serde_json::from_value(input["state"].clone()).unwrap_or_default();
+    let mut effects = Vec::new();
+    change(&mut state, &input["event"], &input["context"], &mut effects);
+    let html = render(&state, &input["context"]);
+    json!({"html":html,"state":state,"effects":effects})
+}

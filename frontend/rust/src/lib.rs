@@ -29,6 +29,12 @@ mod inference_queue;
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_deployments;
 #[cfg(any(target_arch = "wasm32", test))]
+mod inference_cards;
+#[cfg(any(target_arch = "wasm32", test))]
+mod inference_detail;
+#[cfg(any(target_arch = "wasm32", test))]
+mod inference_nodes;
+#[cfg(any(target_arch = "wasm32", test))]
 mod inference_settings;
 #[cfg(any(target_arch = "wasm32", test))]
 mod integration_guide;
@@ -218,6 +224,21 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn app_connection() -> u64 {
         run(super::app_connection::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn inference_cards() -> u64 {
+        run(super::inference_cards::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn inference_nodes() -> u64 {
+        run(super::inference_nodes::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn inference_detail() -> u64 {
+        run(super::inference_detail::update)
     }
 
     #[unsafe(no_mangle)]

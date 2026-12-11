@@ -111,6 +111,10 @@ V-Scheduler 内置「镜像仓库」继续提供 `image-hub.sh` 一键命令，�
 
 In **Image Registry**, choose an upstream mirror and target architectures, track pull and archive import tasks, and copy distribution commands from tag details. Existing registry and tag detail bookmarks open the corresponding page. The Image Registry API paths and request formats remain compatible.
 
+若节点监控组件在准备镜像时失败，可在「推理部署 → 节点监控 → 节点详情」的组件错误下选择镜像源。V-Scheduler 按目标节点架构拉取镜像，准备完成后自动重新部署监控组件。该流程调用既有镜像仓库拉取和节点监控部署接口。
+
+If a monitoring component cannot prepare its image, open **Inference Deployment → Node Monitoring → Node Details** and choose a mirror beneath the component error. V-Scheduler pulls for the target architecture and automatically redeploys after the image is ready. The workflow uses the existing image pull and node monitoring deployment APIs.
+
 The built-in Image Registry serves the matching Linux or macOS client from the installed VOS app. Existing `image-hub.sh` commands verify the download before running it. For a Scheduler image build, set `SCHEDULER_IMAGE_HUB_CLIENT_DIR` on the build host to the directory containing the four platform binaries and their `.sha256` files from one client build.
 
 在「镜像仓库 → 设置 → 上游认证」一次性保存私有仓库的拉取凭据。Scheduler 自动用于 SSH 节点直拉和主节点转传，新部署和重试时即时生效。部署 SSH 应用后端时，Scheduler 优先复用目标节点匹配架构的已有镜像，再尝试直拉。目标直拉失败时，主节点可以下载目标平台的带标签镜像并通过 SSH 导入。镜像准备期间保持 `pending`。应用仍通过既有 API 提供它的 Profile 镜像。 [部署接口](docs/application-backend-deployment.md)

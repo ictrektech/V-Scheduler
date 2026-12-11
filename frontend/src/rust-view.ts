@@ -1,8 +1,8 @@
 import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
 
-type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok?:boolean}
+type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok?:boolean,done?:boolean}
 type Effect = {event:ViewEvent} & (
- {kind:'request',path:string,body?:unknown,method?:string,headers?:Record<string,string>} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
+ {kind:'stream',path:string}|{kind:'stop_stream'} | {kind:'request',path:string,body?:unknown,method?:string,headers?:Record<string,string>} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
  | {kind:'requests',requests:{path:string,optional?:boolean}[]}
  | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>,progress_event?:ViewEvent}
  | {kind:'delay',milliseconds:number,form?:string}
@@ -13,6 +13,7 @@ type ViewReply = {html:string, state:unknown, effects:Effect[], privateFields?:R
 
 export function mountRustView(host: HTMLElement, name: string, options: {
  request?: (path:string,body?:unknown,method?:string,headers?:Record<string,string>)=>Promise<unknown>
+ stream?: (path:string,signal:AbortSignal,onChunk:(chunk:string)=>void)=>Promise<void>
  upload?: (path:string,body:FormData,progress:(percent:number)=>void)=>Promise<unknown>
  translate: (label:string)=>string
  context?: (event:ViewEvent)=>unknown
@@ -33,6 +34,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  let markup = ''
  const files = new Map<string,File>()
  const timeouts = new Set<number>()
+ let stream:AbortController|undefined
 
  function dispatch(event: ViewEvent) {
   if (disposed || !update) return
@@ -96,6 +98,28 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  }
 
  async function perform(effect: Effect) {
+  if(effect.kind==='stop_stream'){
+   stream?.abort()
+   stream=undefined
+   return
+  }
+  if(effect.kind==='stream'){
+   stream?.abort()
+   const active=new AbortController()
+   stream=active
+   try{
+    if(!options.stream)throw new Error('Stream transport unavailable')
+    await options.stream(effect.path,active.signal,chunk=>{
+     if(stream===active)dispatch({...effect.event,value:chunk,ok:true})
+    })
+    if(stream===active)dispatch({...effect.event,done:true,ok:true})
+   }catch(error){
+    if(stream===active)dispatch({...effect.event,done:true,ok:false,value:error instanceof Error?error.message:String(error)})
+   }finally{
+    if(stream===active)stream=undefined
+   }
+   return
+  }
   if (effect.kind==='delay') {
    const timer=window.setTimeout(()=>{
     timeouts.delete(timer)
@@ -235,6 +259,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    host.removeEventListener('input',change)
    host.removeEventListener('submit',submit)
    host.removeEventListener('cancel',cancel,true)
+   stream?.abort()
    timeouts.forEach(timer=>window.clearTimeout(timer))
    files.clear()
    window.clearInterval(timer)

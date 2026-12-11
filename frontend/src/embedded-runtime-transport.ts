@@ -55,5 +55,25 @@ export function runtimeTransport(kind:'image-hub'|'inference', authentication:()
    throw error
   }
  }
- return {request,upload,dispose:()=>activeUpload?.abort()}
+ async function stream(path:string,signal:AbortSignal,onChunk:(chunk:string)=>void){
+  const response=await withRuntimeToken(async token=>{
+   const response=await fetch(root+path,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream'},signal,cache:'no-store'})
+   if(!response.ok)await jsonResponse(response)
+   return response
+  },true)
+  const reader=response.body?.getReader()
+  if(!reader)throw new Error('Stream response has no body')
+  const decoder=new TextDecoder()
+  try{
+   for(;;){
+    const {done,value}=await reader.read()
+    const chunk=done?decoder.decode():decoder.decode(value,{stream:true})
+    if(chunk)onChunk(chunk)
+    if(done)break
+   }
+  }finally{
+   await reader.cancel().catch(()=>{})
+  }
+ }
+ return {request,upload,stream,dispose:()=>activeUpload?.abort()}
 }

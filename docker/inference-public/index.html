@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V-Scheduler · Inference deployments</title>
+</head>
+<body>
+  <p><a href="../?page=inference#inference">Open V-Scheduler inference deployments</a></p>
+  <script type="module">
+    const target = new URL('../', location.href);
+    const route = location.hash.slice(1);
+    target.searchParams.set('page', 'inference');
+    target.hash = 'inference';
+    if (/^\/(?:runs|nodes)(?:\/[^/?#]+)?$|^\/(?:cards|plaza|settings)$/.test(route)) {
+      target.searchParams.set('view', route);
+    }
+    location.replace(target);
+  </script>
+</body>
+</html>
