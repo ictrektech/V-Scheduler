@@ -24,7 +24,7 @@
     "id":"nvidia","base":"https://integrate.api.nvidia.com/v1","env_key":"NVIDIA_API_KEY",
     "store":false,"developer":false,"strict_tools":false,"max_tokens":true,"headers":{"NVCF-POLL-SECONDS":"3600"},
     "models":[
-      {"id":"deepseek-ai/deepseek-v4.1-flash","context":1000000,"max":384000,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["high:high","max:max"]},
+      {"id":"deepseek-ai/deepseek-v4.1-flash","context":1000000,"max":384000,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"no_reasoning_effort":true,"effort":["high:high","max:max"]},
       {"id":"google/diffusiongemma-26b-a4b-it","context":250000,"max":32768,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
       {"id":"google/gemma-3-12b-it","context":131072,"max":16384,"vision":true},
       {"id":"google/gemma-3-4b-it","context":131072,"max":16384,"vision":true},
@@ -68,6 +68,70 @@
       {"id":"zai-org/GLM-5.2","context":1048575,"max":164000,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
       {"id":"zai-org/GLM-5.3","context":1048576,"max":262144,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
       {"id":"zai-org/GLM-5.3-Flash","context":1048575,"max":400000,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]}
+    ]
+  },
+  {
+    "id":"ant-ling","base":"https://api.ant-ling.com/v1","env_key":"ANT_LING_API_KEY",
+    "store":false,"developer":false,"strict_tools":true,"max_tokens":true,
+    "models":[
+      {"id":"Ling-2.6-1T","context":262144,"max":65536},
+      {"id":"Ling-2.6-flash","context":262144,"max":65536},
+      {"id":"Ring-2.6-1T","context":262144,"max":65536,"thinking":true,"thinking_format":"ant-ling","no_reasoning_effort":true,"effort":["high:high","xhigh:xhigh"]}
+    ]
+  },
+  {
+    "id":"moonshotai","base":"https://api.moonshot.ai/v1","env_key":"MOONSHOT_API_KEY",
+    "store":false,"developer":false,"strict_tools":false,"max_tokens":true,
+    "models":[
+      {"id":"kimi-k2.6","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code-highspeed","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k3","context":1048576,"max":1048576,"vision":true,"thinking":true,"requires_reasoning_content":true,"effort":["low:low","high:high","max:max"]}
+    ]
+  },
+  {
+    "id":"moonshotai-cn","base":"https://api.moonshot.cn/v1","env_key":"MOONSHOT_API_KEY",
+    "store":false,"developer":false,"strict_tools":false,"max_tokens":true,
+    "models":[
+      {"id":"kimi-k2.6","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code-highspeed","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k3","context":1048576,"max":1048576,"vision":true,"thinking":true,"requires_reasoning_content":true,"effort":["low:low","high:high","max:max"]}
+    ]
+  },
+  {
+    "id":"xiaomi","base":"https://api.xiaomimimo.com/v1","env_key":"XIAOMI_API_KEY",
+    "store":true,"developer":true,"strict_tools":true,"max_tokens":false,
+    "models":[
+      {"id":"mimo-v2.5","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"mimo-v2.5-pro","context":1048576,"max":131072,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"mimo-v2.5-pro-ultraspeed","context":1048576,"max":131072,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"mimo-v2.6-flash","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"mimo-v2.6-pro","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"mimo-v2.6-pro-ultraspeed","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]}
+    ]
+  },
+  {
+    "id":"zai","base":"https://api.z.ai/api/coding/paas/v4","env_key":"ZAI_API_KEY",
+    "store":false,"developer":false,"strict_tools":true,"max_tokens":true,"tool_stream":true,
+    "models":[
+      {"id":"glm-4.7","context":204800,"max":131072,"thinking":true,"thinking_format":"zai","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"glm-5-turbo","context":200000,"max":131072,"thinking":true,"thinking_format":"zai","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"glm-5.2","context":1000000,"max":131072,"thinking":true,"thinking_format":"zai","effort":["off:none","high:high","max:max"]},
+      {"id":"glm-5.2-highspeed","context":1000000,"max":131072,"thinking":true,"thinking_format":"zai","effort":["off:none","high:high","max:max"]},
+      {"id":"glm-5.3","context":1000000,"max":131072,"thinking":true,"thinking_format":"zai","effort":["low:low","high:high","max:max"]},
+      {"id":"glm-5.3-flash","context":1000000,"max":131072,"vision":true,"thinking":true,"thinking_format":"zai","effort":["low:low","high:high","max:max"]},
+      {"id":"glm-5.3-highspeed","context":1000000,"max":131072,"thinking":true,"thinking_format":"zai","effort":["low:low","high:high","max:max"]}
+    ]
+  },
+  {
+    "id":"zai-coding-cn","base":"https://open.bigmodel.cn/api/coding/paas/v4","env_key":"ZAI_CODING_CN_API_KEY",
+    "store":false,"developer":false,"strict_tools":true,"max_tokens":true,"tool_stream":true,
+    "models":[
+      {"id":"glm-4.6v","context":128000,"max":32768,"vision":true,"thinking":true,"thinking_format":"zai","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"glm-5.3","context":1000000,"max":131072,"thinking":true,"thinking_format":"zai","effort":["low:low","high:high","max:max"]},
+      {"id":"glm-5.3-flash","context":1000000,"max":131072,"vision":true,"thinking":true,"thinking_format":"zai","effort":["low:low","high:high","max:max"]},
+      {"id":"glm-5.3-highspeed","context":1000000,"max":131072,"thinking":true,"thinking_format":"zai","effort":["low:low","high:high","max:max"]}
     ]
   }
 ]

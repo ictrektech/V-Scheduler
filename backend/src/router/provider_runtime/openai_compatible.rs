@@ -4,12 +4,14 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 enum ThinkingFormat {
     #[default]
     Openai,
     Deepseek,
     Together,
+    AntLing,
+    Zai,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +29,10 @@ struct Model {
     thinking_format: ThinkingFormat,
     #[serde(default)]
     no_reasoning_effort: bool,
+    #[serde(default)]
+    requires_reasoning_content: bool,
+    #[serde(default)]
+    omit_disabled_thinking: bool,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +47,8 @@ pub(super) struct Provider {
     max_tokens: bool,
     #[serde(default)]
     headers: BTreeMap<String, String>,
+    #[serde(default)]
+    tool_stream: bool,
     models: Vec<Model>,
 }
 
@@ -224,7 +232,7 @@ impl Provider {
         let messages = messages(
             &context,
             self.developer && model.supports_thinking(),
-            model.thinking_format == ThinkingFormat::Deepseek,
+            model.requires_reasoning_content,
         );
         let available = model
             .context
@@ -254,14 +262,31 @@ impl Provider {
             let enabled = requested.is_some() && effort != Some("none");
             match model.thinking_format {
                 ThinkingFormat::Deepseek => {
-                    wire["thinking"] = json!({"type":if enabled {"enabled"} else {"disabled"}});
+                    if enabled || !model.omit_disabled_thinking {
+                        wire["thinking"] = json!({"type":if enabled {"enabled"} else {"disabled"}});
+                    }
                 }
                 ThinkingFormat::Together => {
                     wire["reasoning"] = json!({"enabled":enabled});
                 }
                 ThinkingFormat::Openai => {}
+                ThinkingFormat::AntLing => {
+                    if let Some(effort) = effort.filter(|_| enabled) {
+                        wire["reasoning"] = json!({"effort":effort});
+                    }
+                }
+                ThinkingFormat::Zai => {
+                    wire["thinking"] = if enabled {
+                        json!({"type":"enabled","clear_thinking":false})
+                    } else {
+                        json!({"type":"disabled"})
+                    };
+                }
             }
-            if let Some(effort) = effort.filter(|_| !model.no_reasoning_effort) {
+            if let Some(effort) = effort.filter(|_| {
+                !model.no_reasoning_effort
+                    && (enabled || model.thinking_format == ThinkingFormat::Openai)
+            }) {
                 wire["reasoning_effort"] = json!(effort);
             }
         }
@@ -271,6 +296,9 @@ impl Provider {
                 if self.strict_tools { function["strict"] = json!(false); }
                 json!({"type":"function","function":function})
             }).collect::<Vec<_>>());
+            if self.tool_stream {
+                wire["tool_stream"] = json!(true);
+            }
         } else if messages
             .iter()
             .any(|message| message["role"] == "tool" || !message["tool_calls"].is_null())
@@ -400,6 +428,44 @@ mod tests {
         let wire = together.request(&body, model).unwrap();
         assert_eq!(wire["reasoning"]["enabled"], false);
         assert!(wire.get("reasoning_effort").is_none());
+    }
+
+    #[test]
+    fn keeps_zai_and_ant_ling_reasoning_fields_in_their_native_locations() {
+        let zai = catalog()
+            .iter()
+            .find(|provider| provider.id == "zai")
+            .unwrap();
+        let model = zai
+            .models
+            .iter()
+            .find(|model| model.id == "glm-5.3")
+            .unwrap();
+        let mut body = json!({"model":model.id,"reasoning_effort":"medium",
+            "messages":[{"role":"user","content":"Question"}],
+            "tools":[{"type":"function","function":{"name":"weather"}}]});
+        let request = zai.request(&body, model).unwrap();
+        assert_eq!(
+            request["thinking"],
+            json!({"type":"enabled","clear_thinking":false})
+        );
+        assert_eq!(request["reasoning_effort"], "high");
+        assert_eq!(request["tool_stream"], true);
+
+        let ling = catalog()
+            .iter()
+            .find(|provider| provider.id == "ant-ling")
+            .unwrap();
+        let model = ling
+            .models
+            .iter()
+            .find(|model| model.id == "Ring-2.6-1T")
+            .unwrap();
+        body["model"] = json!(model.id);
+        let request = ling.request(&body, model).unwrap();
+        assert_eq!(request["reasoning"], json!({"effort":"high"}));
+        assert!(request.get("reasoning_effort").is_none());
+        assert!(request.get("tool_stream").is_none());
     }
 
     #[tokio::test]

@@ -823,6 +823,8 @@ Rust 网关统一处理原生模式的身份、路由、资源许可、队列与
 
 Groq、Cerebras、NVIDIA 和 Together 原生模式接受现有 API Key，也支持从连接配置的 `provider_credentials.env` 读取对应的 `GROQ_API_KEY`、`CEREBRAS_API_KEY`、`NVIDIA_API_KEY` 或 `TOGETHER_API_KEY`。Rust 传输沿用模型目录和 Chat Completions 请求格式，包括 SSE、函数工具和模型支持的推理档位。
 
+Ant Ling、Moonshot AI、Moonshot AI CN、Xiaomi、Z.AI 和 Z.AI Coding CN 的原生 API Key 请求采用同一接入格式。各自支持的环境变量名为 `ANT_LING_API_KEY`、`MOONSHOT_API_KEY`、`XIAOMI_API_KEY`、`ZAI_API_KEY` 和 `ZAI_CODING_CN_API_KEY`。Moonshot AI 两个区域使用相同的字段名，各连接按各自保存的凭据调用。
+
 OpenAI 原生模式使用商用 API Key 或 `provider_credentials.env.OPENAI_API_KEY` 时，Rust 会把支持的对话请求转换为 OpenAI Responses，返回原有的对话响应。支持文本、内嵌图片、函数工具及模型支持的推理档位。使用 ChatGPT 订阅 OAuth 的连接保留原有鉴权流程。
 
 ### 能力与验证边界
