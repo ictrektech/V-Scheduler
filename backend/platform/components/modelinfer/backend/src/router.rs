@@ -894,7 +894,7 @@ models:
         d.images_override_json = r#"["reg.example/override:2"]"#.into();
         // 另一来源即使已下载，也不能替代所选来源。
         std::fs::create_dir_all(hub_dir.path().join("export/hf/org/override/current")).unwrap();
-        let error = preflight::check(&d, &manifest, &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113), &[])
+        let error = preflight::check(&d, &manifest, &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113))
             .await.unwrap_err();
         assert_eq!(error.code, codes::START_RESOURCES_MISSING);
         assert_eq!(error.data.unwrap(), serde_json::json!({
@@ -904,13 +904,13 @@ models:
         // 默认权重与镜像均缺失，但有效覆盖已就绪，应允许继续启动。
         std::fs::remove_dir_all(hub_dir.path().join("export/hf/org/w")).unwrap();
         std::fs::create_dir_all(hub_dir.path().join("export/ms/org/override/current")).unwrap();
-        preflight::check(&d, &manifest, &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113), &[]).await.unwrap();
+        preflight::check(&d, &manifest, &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113)).await.unwrap();
         assert!(hub.recorded_calls().iter().all(|name| name == "reg.example/override:2"));
         // 清空覆盖后重新检查卡片默认资源，且一次返回所有缺失项。
         d.weight_override_id.clear();
         d.weight_override_source.clear();
         d.images_override_json = "[]".into();
-        let error = preflight::check(&d, &manifest, &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113), &[])
+        let error = preflight::check(&d, &manifest, &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113))
             .await.unwrap_err();
         assert_eq!(error.data.unwrap(), serde_json::json!({
             "weights": [{"source": "hf", "model_id": "org/w", "overridden": false}],
@@ -918,7 +918,7 @@ models:
         }));
         // 无权重、无镜像的卡片不产生虚假的下载要求。
         d.weight_id.clear();
-        preflight::check(&d, &serde_json::json!({}), &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113), &[])
+        preflight::check(&d, &serde_json::json!({}), &nodes, hub_dir.path(), &ssh, &hub, &crate::images::ImageHubConfig::new("hub.local", 36113))
             .await.unwrap();
     }
 

@@ -21,7 +21,7 @@ use crate::deployments;
 use crate::entities::deployment;
 use crate::monitor;
 use crate::error::{ModelinferError, codes};
-use crate::images::{self, ImageEnsureReport, RealImageHubClient, RealSourceIpResolver};
+use crate::images::{self, ImageEnsureReport, RealImageHubClient};
 use crate::nfs::{MountNode, mount_on_nodes_protected, umount_on_nodes};
 use crate::nodes;
 use crate::observability::{self, NodeRef, StageGlobal, kind, state};
@@ -245,21 +245,12 @@ impl DeployActivities {
         if rt.manifest_images.is_empty() {
             return Ok(ImageEnsureReport::default());
         }
-        let candidates = self
-            .deps
-            .platform
-            .device_info()
-            .await
-            .map(|d| d.ip_addr)
-            .unwrap_or_default();
         let hub = RealImageHubClient::from_config(&self.deps.image_hub);
         let report = match images::ensure_images(
             self.deps.ssh.as_ref(),
             &hub,
-            &RealSourceIpResolver,
             &rt,
             &self.deps.image_hub,
-            &candidates,
         )
         .await
         {
@@ -1618,24 +1609,12 @@ impl DeployActivities {
         let kind = Self::component_kind(&req);
         let target = nodes::ssh_target_of(&node);
         let comp = self.monitor_component(&node, kind);
-        let candidates = self
-            .deps
-            .platform
-            .device_info()
-            .await
-            .map(|d| d.ip_addr)
-            .unwrap_or_default();
         let hub = RealImageHubClient::from_config(&self.deps.image_hub);
-        let workdir = monitor::monitor_workdir(&node.id);
         let progress = monitor::store::ImageProgress { db: self.deps.db.clone(), node_id: node.id.clone(), component: kind.as_str().to_string() };
         let res = monitor::ensure_component_image(
             self.deps.ssh.as_ref(),
             &hub,
-            &RealSourceIpResolver,
-            &self.deps.image_hub,
-            &candidates,
             &target,
-            &workdir,
             &comp.image,
             Some(&progress),
         )

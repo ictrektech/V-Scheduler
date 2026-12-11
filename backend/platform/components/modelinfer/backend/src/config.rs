@@ -99,8 +99,7 @@ pub struct Config {
     #[arg(long, env = "MODELINFER_NFS_SERVER", default_value = "")]
     pub nfs_server: String,
 
-    /// image-hub registry 地址 host 覆盖（空 = 按节点自动解析：
-    /// 本机路由源地址同网段 → 平台设备同网段 → 节点默认网关 → 首个可用本机 IP）
+    /// 管理进程访问 Image Hub 时使用的 registry host 覆盖。
     #[arg(long, env = "MODELINFER_IMAGE_HUB_SERVER", default_value = "")]
     pub image_hub_server: String,
 
@@ -108,7 +107,7 @@ pub struct Config {
     #[arg(long, env = "MODELINFER_IMAGE_HUB_PROBE_HOST", default_value = "")]
     pub image_hub_probe_host: String,
 
-    /// VOS 宿主机发布 registry 的地址，供模型节点拉取镜像。
+    /// 兼容旧版本的 registry 发布地址配置。镜像分发通过节点管理连接。
     #[arg(long, env = "MODELINFER_IMAGE_HUB_PUBLISHED_HOST", default_value = "")]
     pub image_hub_published_host: String,
 
@@ -223,7 +222,6 @@ impl Config {
         let mut hub = crate::images::ImageHubConfig::new(self.image_hub_server.clone(), self.image_hub_port)
             .with_concurrency(self.image_hub_concurrency);
         hub.probe_host = self.image_hub_probe_host.clone();
-        hub.published_host = self.image_hub_published_host.clone();
         hub
     }
 
@@ -533,7 +531,6 @@ mod tests {
         assert_eq!(hub.server, "");
         assert_eq!(hub.port, 19913);
         assert_eq!(hub.concurrency, 4, "默认并行度");
-        assert_eq!(hub.addr("10.10.11.90"), "10.10.11.90:19913");
         assert_eq!(hub.registry_base(), "http://127.0.0.1:19913");
 
         let cfg = Config::parse_from([
@@ -542,7 +539,7 @@ mod tests {
         ]);
         let hub = cfg.image_hub();
         assert_eq!(hub.registry_base(), "http://172.17.0.1:19913");
-        assert!(hub.server.is_empty(), "SSH 节点继续按各自网络选择地址");
+        assert!(hub.server.is_empty());
 
         let cfg = Config::parse_from([
             "modelinfer",

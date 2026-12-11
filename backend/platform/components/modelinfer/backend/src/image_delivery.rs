@@ -249,7 +249,7 @@ pub async fn deliver_cached(
         return Err(failure());
     }
     let source = format!("{}/{image}", registry_base.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'));
-    let staging = tempfile::Builder::new().prefix("monitor-relay-")
+    let staging = tempfile::Builder::new().prefix("cached-image-relay-")
         .tempdir_in(image_hub_directory()).map_err(|_| failure())?;
     let archive = staging.path().join("image.tar");
     copy_relay_transport(&source, &image, arch, None, &archive, &|_| {}, registry.scheme()=="http").await?;

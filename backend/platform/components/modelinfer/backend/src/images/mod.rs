@@ -1,18 +1,9 @@
-//! 启动前镜像预检与 image-hub 分发
+//! 启动前镜像预检与 Image Hub 分发。
 //!
-//! 依据卡片 `manifest.images` 逐节点检查镜像是否已就绪；缺失时确认 image-hub registry 上存在，
-//! 再经内置 `image-hub.sh` 在对应节点拉取；hub 亦不具备时中止启动。
-//!
-//! 设计见 `openspec/changes/modelinfer-image-distribution/design.md`（D-MI-ID-01~09）：
-//! - 只管理 `manifest.images`，忽略 `configs` 中的镜像类参数；
-//! - image-hub 地址按节点解析（显式覆盖 → 本机路由源地址同网段 → 平台设备同网段 → 节点默认网关
-//!   → 首个可用本机 IP）；
-//! - 本机路由源地址用标准库 UDP `connect` 探测（等价 `ip -j route get <dst>` 的 prefsrc，
-//!   不引入 `iproute2` 依赖）；
-//! - hub 存在性走 registry v2 只读 `HEAD /v2/<repo>/manifests/<tag>`。
+//! 逐节点检查卡片镜像。管理进程从 Image Hub 读取缺失的镜像，
+//! 再通过节点管理的连接加载到目标 Docker。
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, UdpSocket};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,15 +15,8 @@ use serde_json::Value;
 use crate::deploy::script::sh_quote;
 use crate::deploy::{DeployNode, DeployRuntime};
 use crate::error::{ModelinferError, codes};
-use crate::nfs::is_usable_ip;
 use crate::ssh::{SshExec, SshTarget};
 
-/// 内置 `image-hub.sh`（与 `components/image-hub/frontend/public/image-hub.sh` 逐字节一致，
-/// 经 `scripts/sync-image-hub.sh` 同步；单测校验关键标记，漂移可被发现）
-pub const IMAGE_HUB_SH: &str = include_str!("../../assets/image-hub.sh");
-
-/// 单节点单次镜像拉取命令超时（秒）：大镜像可达数十 GB，按小时起步（MB-BD-011）
-pub const IMAGE_PULL_TIMEOUT_SECS: u64 = 3600;
 /// `ensure-images` activity 的 start_to_close 超时（秒）：覆盖多节点大镜像并行拉取的上界
 pub const IMAGE_ENSURE_ACTIVITY_TIMEOUT_SECS: u64 = 7200;
 /// 节点镜像存在性与架构探测等短命令超时（秒）
@@ -45,12 +29,10 @@ pub const DEFAULT_IMAGE_DISTRIBUTION_CONCURRENCY: usize = 4;
 /// image-hub 配置
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageHubConfig {
-    /// registry 地址 host 覆盖（空 = 按节点自动解析）
+    /// 管理进程访问 registry 时使用的 host 覆盖
     pub server: String,
-    /// 管理进程访问宿主机 registry 的内部地址，节点拉取仍自动选择设备地址。
+    /// 管理进程访问宿主机 registry 的内部地址。
     pub probe_host: String,
-    /// 宿主机发布 registry 的地址，供执行节点拉取。
-    pub published_host: String,
     /// registry 端口
     pub port: u16,
     /// 镜像分发节点级并行度（0 = 不限制 / 全部节点并行）
@@ -62,7 +44,6 @@ impl Default for ImageHubConfig {
         Self {
             server: String::new(),
             probe_host: String::new(),
-            published_host: String::new(),
             port: DEFAULT_IMAGE_HUB_PORT,
             concurrency: DEFAULT_IMAGE_DISTRIBUTION_CONCURRENCY,
         }
@@ -74,7 +55,6 @@ impl ImageHubConfig {
         Self {
             server: server.into(),
             probe_host: String::new(),
-            published_host: String::new(),
             port: if port == 0 { DEFAULT_IMAGE_HUB_PORT } else { port },
             concurrency: DEFAULT_IMAGE_DISTRIBUTION_CONCURRENCY,
         }
@@ -84,11 +64,6 @@ impl ImageHubConfig {
     pub fn with_concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = concurrency;
         self
-    }
-
-    /// 组装 `host:port`
-    pub fn addr(&self, host: &str) -> String {
-        format!("{}:{}", host.trim(), self.port)
     }
 
     /// hub 存在性检查使用的基地址（同宿主默认 `127.0.0.1`）
@@ -138,7 +113,7 @@ pub fn normalize_arch(raw: &str) -> String {
     }
 }
 
-/// 归一镜像引用（与 `image-hub.sh#parse_image_ref` 同规则），返回 `(repository, tag)`
+/// 归一镜像引用，返回 `(repository, tag)`
 ///
 /// - 缺省 registry `docker.io`；单段名补 `library/`；tag 缺省 `latest`；
 /// - 不支持 `@digest`。
@@ -271,63 +246,6 @@ pub fn images_source(override_images: &[Value]) -> &'static str {
     if override_images.is_empty() { "card" } else { "override" }
 }
 
-/// 两个 IPv4 是否同 /24（与 NFS 服务端选择一致）
-pub fn same_subnet(a: &str, b: &str) -> bool {
-    match (a.rsplit_once('.'), b.rsplit_once('.')) {
-        (Some((pa, _)), Some((pb, _))) => !pa.is_empty() && pa == pb,
-        _ => false,
-    }
-}
-
-/// 本机路由源地址探测抽象（便于单测注入）
-pub trait SourceIpResolver: Send + Sync {
-    /// 返回本机到目标 IP 的路由源地址；无路由 / 不支持返回 `None`
-    fn source_ip(&self, dst: &str) -> Option<String>;
-}
-
-/// 生产实现：标准库 UDP `connect` 探测内核为该目标选定的源地址
-///
-/// 等价于 `ip -j route get <dst>` 的 `prefsrc`（不发包、无网络 I/O）；不依赖 `iproute2`。
-pub struct RealSourceIpResolver;
-
-impl SourceIpResolver for RealSourceIpResolver {
-    fn source_ip(&self, dst: &str) -> Option<String> {
-        let addr: IpAddr = dst.trim().parse().ok()?;
-        let bind = match addr {
-            IpAddr::V4(_) => "0.0.0.0:0",
-            IpAddr::V6(_) => "[::]:0",
-        };
-        let sock = UdpSocket::bind(bind).ok()?;
-        sock.connect((addr, 1)).ok()?;
-        match sock.local_addr().ok()?.ip() {
-            IpAddr::V4(v) if !v.is_loopback() && !v.is_unspecified() => Some(v.to_string()),
-            _ => None,
-        }
-    }
-}
-
-/// 测试替身：按目标 IP 预置源地址
-#[derive(Default)]
-pub struct MockSourceIpResolver {
-    map: BTreeMap<String, String>,
-}
-
-impl MockSourceIpResolver {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn with_source(mut self, dst: &str, src: &str) -> Self {
-        self.map.insert(dst.to_string(), src.to_string());
-        self
-    }
-}
-
-impl SourceIpResolver for MockSourceIpResolver {
-    fn source_ip(&self, dst: &str) -> Option<String> {
-        self.map.get(dst).cloned()
-    }
-}
-
 /// 解析 `ip route show default` / `ip -j route show default` 输出中的网关
 pub fn parse_default_gateway(output: &str) -> Option<String> {
     let trimmed = output.trim();
@@ -351,64 +269,6 @@ pub fn parse_default_gateway(output: &str) -> Option<String> {
     None
 }
 
-/// 地址解析输入
-pub struct HubHostInput<'a> {
-    /// 显式覆盖（`MODELINFER_IMAGE_HUB_SERVER`）
-    pub server_override: &'a str,
-    /// 本机到节点 IP 的路由源地址（可能为 None）
-    pub local_source: Option<&'a str>,
-    /// 节点台账 IP
-    pub node_host: &'a str,
-    /// 节点默认网关（可能为空）
-    pub node_gateway: &'a str,
-    /// 平台设备信息中的本机可用 IP 候选
-    pub candidates: &'a [String],
-}
-
-/// 是否为「非空且可用」的本机 / 网关 IP
-fn usable_host(ip: &str) -> bool {
-    !ip.trim().is_empty() && is_usable_ip(ip.trim())
-}
-
-/// 按节点选择 image-hub registry 地址（host 部分，纯函数）
-///
-/// 优先级：显式覆盖 → 本机路由源地址同网段 → 平台设备 IP 同网段 → **本机路由源地址**
-/// → 首个可用本机 IP → 节点默认网关。
-///
-/// 说明：hub 与 modelinfer 同机（host 网络 `0.0.0.0:19913`），故「本机地址」通常即为正确
-/// 答案；本机路由源地址由内核按到该节点的路由选定，双向可达。节点默认网关仅作最后兜底
-/// （网关自身通常并不监听 hub 端口）。
-pub fn pick_hub_host(input: &HubHostInput<'_>) -> Option<String> {
-    if !input.server_override.trim().is_empty() {
-        return Some(input.server_override.trim().to_string());
-    }
-    if let Some(src) = input.local_source
-        && usable_host(src)
-        && same_subnet(src, input.node_host)
-    {
-        return Some(src.to_string());
-    }
-    if let Some(c) = input
-        .candidates
-        .iter()
-        .find(|c| usable_host(c) && same_subnet(c, input.node_host))
-    {
-        return Some(c.clone());
-    }
-    if let Some(src) = input.local_source
-        && usable_host(src)
-    {
-        return Some(src.to_string());
-    }
-    if let Some(c) = input.candidates.iter().find(|c| usable_host(c)) {
-        return Some(c.clone());
-    }
-    if usable_host(input.node_gateway) {
-        return Some(input.node_gateway.trim().to_string());
-    }
-    None
-}
-
 mod monitor_download;
 
 #[async_trait]
@@ -416,11 +276,14 @@ pub trait ImageDownloadProgress: Send + Sync {
     async fn update(&self, detail: &str);
 }
 
-/// Registry lookup and automatic preparation of monitoring dependencies.
+/// Registry lookup, preparation and delivery.
 #[async_trait]
 pub trait ImageHubClient: Send + Sync {
     /// `HEAD /v2/<repository>/manifests/<tag>`：`Ok(true)` 存在、`Ok(false)` 不存在
     async fn manifest_exists(&self, repository: &str, tag: &str) -> Result<bool, ModelinferError>;
+    async fn deliver_image(&self, _ssh: &dyn SshExec, _target: &SshTarget, _image: &str) -> Result<(), ModelinferError> {
+        Err(ModelinferError::new(codes::IMAGE_PULL_FAILED, "Image delivery is unavailable"))
+    }
     async fn download_image(&self, repository: &str, tag: &str, _progress: Option<&dyn ImageDownloadProgress>) -> Result<(), ModelinferError> {
         Err(ModelinferError::new(codes::MONITOR_IMAGE_UNAVAILABLE,
             format!("Automatic monitor image download is unavailable: {repository}:{tag}")))
@@ -459,6 +322,10 @@ application/vnd.oci.image.index.v1+json";
 
 #[async_trait]
 impl ImageHubClient for RealImageHubClient {
+    async fn deliver_image(&self, ssh: &dyn SshExec, target: &SshTarget, image: &str) -> Result<(), ModelinferError> {
+        crate::image_delivery::deliver_cached(ssh, target, image, &self.base).await
+    }
+
     async fn download_image(&self, repository: &str, tag: &str, progress: Option<&dyn ImageDownloadProgress>) -> Result<(), ModelinferError> {
         let api = std::env::var("MODELINFER_IMAGE_HUB_API_URL").map_err(|_| ModelinferError::new(
             codes::MONITOR_IMAGE_UNAVAILABLE, "Monitoring image download API is not configured"))?;
@@ -568,15 +435,8 @@ pub async fn unavailable_images(
     nodes: &[&DeployNode],
     manifest_images: &[Value],
     cfg: &ImageHubConfig,
-    local_candidates: &[String],
 ) -> Result<Vec<String>, ModelinferError> {
-    let availability = check_image_availability(ssh, hub, nodes, manifest_images, cfg.concurrency).await?;
-    if availability.unavailable.is_empty() {
-        check_pull_addresses(
-            ssh, &RealSourceIpResolver, cfg, local_candidates, nodes, &availability.probed,
-        ).await?;
-    }
-    Ok(availability.unavailable)
+    Ok(check_image_availability(ssh, hub, nodes, manifest_images, cfg.concurrency).await?.unavailable)
 }
 
 async fn check_image_availability(
@@ -647,10 +507,8 @@ async fn check_image_availability(
 pub async fn ensure_images(
     ssh: &dyn SshExec,
     hub: &dyn ImageHubClient,
-    srcip: &dyn SourceIpResolver,
     rt: &DeployRuntime,
     cfg: &ImageHubConfig,
-    local_candidates: &[String],
 ) -> Result<ImageEnsureReport, ModelinferError> {
     let mut report = ImageEnsureReport {
         node_count: rt.nodes.len(),
@@ -681,16 +539,15 @@ pub async fn ensure_images(
         ));
     }
 
-    // 所有缺镜像节点通过仓库检查后，才开始分发。
-    let addresses = check_pull_addresses(ssh, srcip, cfg, local_candidates, &nodes, &probed).await?;
     let mut pull_futs = Vec::new();
-    for (idx, addr) in addresses {
-        let node = nodes[idx];
-        let missing = &probed[idx].2;
-        let workdir = &rt.workdir;
+    for (idx, _, missing) in &probed {
+        if missing.is_empty() {
+            continue;
+        }
+        let node = nodes[*idx];
         pull_futs.push(async move {
-            let records = pull_node(ssh, node, workdir, missing, &addr).await?;
-            Ok::<_, ModelinferError>((idx, records))
+            let records = pull_node(ssh, hub, node, missing).await?;
+            Ok::<_, ModelinferError>((*idx, records))
         });
     }
     let mut pulled: Vec<(usize, Vec<ImagePullRecord>)> = Vec::new();
@@ -783,79 +640,26 @@ async fn probe_node(
     Ok((count, missing))
 }
 
-async fn check_pull_addresses(
-    ssh: &dyn SshExec,
-    srcip: &dyn SourceIpResolver,
-    cfg: &ImageHubConfig,
-    candidates: &[String],
-    nodes: &[&DeployNode],
-    probed: &[(usize, usize, Vec<ImageRef>)],
-) -> Result<Vec<(usize, String)>, ModelinferError> {
-    let mut checks = Vec::new();
-    for (index, _, missing) in probed {
-        if !missing.is_empty() {
-            let node = nodes[*index];
-            checks.push(async move {
-                let addr = checked_pull_addr(ssh, srcip, cfg, candidates, &target_of(node)).await?;
-                Ok::<_, ModelinferError>((*index, addr))
-            });
-        }
-    }
-    let mut stream = stream::iter(checks).buffered(effective_concurrency(cfg.concurrency, nodes.len()));
-    let mut addresses = Vec::new();
-    while let Some(result) = stream.next().await {
-        addresses.push(result?);
-    }
-    Ok(addresses)
-}
-
-/// 单节点拉取：建目录 / 上传脚本 → 逐镜像 `image-hub.sh pull`（节点内串行）
+/// 单节点内按清单顺序加载镜像，节点间的并发由调用方限制。
 async fn pull_node(
     ssh: &dyn SshExec,
+    hub: &dyn ImageHubClient,
     node: &DeployNode,
-    workdir: &str,
     missing: &[ImageRef],
-    addr: &str,
 ) -> Result<Vec<ImagePullRecord>, ModelinferError> {
-    let script = format!("{workdir}/.modelinfer/image-hub.sh");
-    prepare_workdir(ssh, &target_of(node), workdir).await?;
-    upload_script(ssh, &target_of(node), &script, IMAGE_HUB_SH).await?;
-
+    let target = target_of(node);
     let mut records = Vec::with_capacity(missing.len());
     for img in missing {
         let full = img.full();
-        let cmd = format!(
-            "bash {} --ih-addr {} pull {}",
-            sh_quote(&script),
-            sh_quote(addr),
-            sh_quote(&full)
-        );
-        let out = ssh
-            .run_with_timeout(
-                &target_of(node),
-                &cmd,
-                Duration::from_secs(IMAGE_PULL_TIMEOUT_SECS),
-            )
-            .await?;
-        if !out.success() {
-            return Err(ModelinferError::new(
-                codes::IMAGE_PULL_FAILED,
-                format!(
-                    "节点 {} 经 image-hub({}) 拉取镜像 {} 失败(exit={}): {}{}",
-                    node.host,
-                    addr,
-                    full,
-                    out.exit_code,
-                    out.stdout.trim(),
-                    out.stderr.trim()
-                ),
-            ));
-        }
+        hub.deliver_image(ssh, &target, &full).await.map_err(|_| ModelinferError::new(
+            codes::IMAGE_PULL_FAILED,
+            format!("无法通过节点管理连接将 Image Hub 镜像 {full} 加载到节点 {}", node.host),
+        ))?;
         records.push(ImagePullRecord {
             node: node.host.clone(),
             image: full,
             ok: true,
-            message: out.stdout.trim().to_string(),
+            message: "Image loaded via managed node connection".into(),
         });
     }
     Ok(records)
@@ -904,136 +708,6 @@ pub(crate) async fn image_present(
     Ok(out.success())
 }
 
-/// 从实际拉取节点验证已选仓库，禁止用容器内探测代替跨节点验证。
-pub(crate) async fn checked_pull_addr(
-    ssh: &dyn SshExec,
-    srcip: &dyn SourceIpResolver,
-    cfg: &ImageHubConfig,
-    candidates: &[String],
-    target: &SshTarget,
-) -> Result<String, ModelinferError> {
-    let host = resolve_hub_host(ssh, srcip, cfg, candidates, &target.host, target).await?;
-    let addr = cfg.addr(&host);
-    let url = format!("http://{addr}/v2/");
-    // 检查 HTTP 响应，不走节点环境中的代理。
-    let cmd = format!(
-        "curl --noproxy '*' --connect-timeout 3 --max-time 5 -fsS -o /dev/null -w '%{{http_code}}' {}",
-        sh_quote(&url)
-    );
-    let output = ssh.run_with_timeout(target, &cmd, Duration::from_secs(8)).await?;
-    if !output.success() || output.stdout.trim() != "200" {
-        return Err(ModelinferError::new(
-            codes::IMAGE_HUB_UNREACHABLE,
-            format!("节点 {} 无法访问 Image Hub {url}。请检查 VOS 应用配置中的「镜像仓库监听地址」及节点到仓库的网络。HTTP {} {}", target.host, output.stdout.trim(), output.stderr.trim()),
-        ));
-    }
-    Ok(addr)
-}
-
-/// 按节点解析 image-hub 地址
-async fn resolve_hub_host(
-    ssh: &dyn SshExec,
-    srcip: &dyn SourceIpResolver,
-    cfg: &ImageHubConfig,
-    candidates: &[String],
-    node_host: &str,
-    target: &SshTarget,
-) -> Result<String, ModelinferError> {
-    if !cfg.server.trim().is_empty() {
-        return Ok(cfg.server.trim().to_string());
-    }
-    let published = cfg.published_host.trim();
-    match published {
-        "0.0.0.0" if target.is_local() => return Ok("127.0.0.1".into()),
-        "" | "0.0.0.0" => {}
-        host if target.is_local() => return Ok(host.to_string()),
-        host if host.eq_ignore_ascii_case("localhost") || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => {
-            return Err(ModelinferError::new(
-                codes::IMAGE_HUB_UNREACHABLE,
-                format!("节点 {node_host} 缺少镜像，但 Image Hub 发布地址 {host} 仅本机可访问。请在 VOS 应用配置中把「镜像仓库监听地址」设为该节点可达的宿主机内网 IP。"),
-            ));
-        }
-        host => return Ok(host.to_string()),
-    }
-
-    let local_source = srcip.source_ip(node_host);
-    let mut gateway = String::new();
-    // 仅在前两级都无法确定同网段地址时才需要节点网关，减少一次 SSH
-    let needs_gateway = {
-        let same_via_source = local_source
-            .as_deref()
-            .map(|s| usable_host(s) && same_subnet(s, node_host))
-            .unwrap_or(false);
-        let same_via_candidates = candidates
-            .iter()
-            .any(|c| usable_host(c) && same_subnet(c, node_host));
-        !same_via_source && !same_via_candidates
-    };
-    if needs_gateway {
-        gateway = node_default_gateway(ssh, target).await.unwrap_or_default();
-    }
-    pick_hub_host(&HubHostInput {
-        server_override: &cfg.server,
-        local_source: local_source.as_deref(),
-        node_host,
-        node_gateway: &gateway,
-        candidates,
-    })
-    .ok_or_else(|| {
-        ModelinferError::new(
-            codes::IMAGE_HUB_UNREACHABLE,
-            format!("无法为节点 {node_host} 确定 image-hub 地址（路由源地址 / 网关 / 设备 IP 均不可用）"),
-        )
-    })
-}
-
-/// 读取节点默认网关（失败不报错，返回 None；`pub(crate)`：供监控镜像分发复用）
-pub(crate) async fn node_default_gateway(ssh: &dyn SshExec, target: &SshTarget) -> Option<String> {
-    let cmd = "ip -j route show default 2>/dev/null || ip route show default";
-    let out = ssh
-        .run_with_timeout(target, cmd, Duration::from_secs(IMAGE_PROBE_TIMEOUT_SECS))
-        .await
-        .ok()?;
-    parse_default_gateway(&out.stdout)
-}
-
-/// 准备节点工作目录（`pub(crate)`：供监控镜像分发复用）
-pub(crate) async fn prepare_workdir(
-    ssh: &dyn SshExec,
-    target: &SshTarget,
-    workdir: &str,
-) -> Result<(), ModelinferError> {
-    let cmd = format!("mkdir -p {}/.modelinfer", sh_quote(workdir));
-    let out = ssh
-        .run_with_timeout(target, &cmd, Duration::from_secs(IMAGE_PROBE_TIMEOUT_SECS))
-        .await?;
-    if !out.success() {
-        return Err(ModelinferError::new(
-            codes::IMAGE_PULL_FAILED,
-            format!("节点 {} 创建工作目录失败: {}", target.host, out.stderr.trim()),
-        ));
-    }
-    Ok(())
-}
-
-/// 上传脚本到节点（`pub(crate)`：供监控镜像分发复用）
-pub(crate) async fn upload_script(
-    ssh: &dyn SshExec,
-    target: &SshTarget,
-    remote: &str,
-    content: &str,
-) -> Result<(), ModelinferError> {
-    let dir = std::env::temp_dir().join("modelinfer-image-hub");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("创建临时目录失败: {e}")))?;
-    let local = dir.join(format!("{}-image-hub.sh", ulid::Ulid::new()));
-    std::fs::write(&local, content)
-        .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("写临时脚本失败: {e}")))?;
-    let res = ssh.upload(target, &local, remote).await;
-    let _ = std::fs::remove_file(&local);
-    res
-}
-
 /// 节点 SSH 目标（`pub(crate)`：供监控镜像分发复用）
 pub(crate) fn target_of(node: &DeployNode) -> SshTarget {
     if node.auth_method == "local" {
@@ -1057,7 +731,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    /// 模拟节点：维护各节点本地镜像集合，支持 `docker image inspect` 与 `image-hub.sh pull`
+    /// 模拟节点：维护各节点本地镜像集合，支持镜像探测及模拟加载
     /// （拉取即把镜像加入集合），用于验证「预检 → 拉取 → 复检」闭环。
     ///
     /// `pull_delay` 用于让并发拉取可观测：单次 pull 在改动镜像集合前 `sleep`，使
@@ -1067,8 +741,7 @@ mod tests {
         images: Mutex<BTreeMap<String, BTreeSet<String>>>,
         calls: Mutex<Vec<String>>,
         uploads: Mutex<Vec<String>>,
-        pull_calls: Mutex<Vec<(String, String, String)>>,
-        gateway: Mutex<String>,
+        pull_calls: Mutex<Vec<(String, String)>>,
         arch: Mutex<String>,
         available: AtomicBool,
         pull_fail: AtomicBool,
@@ -1095,10 +768,6 @@ mod tests {
                 .insert(image.to_string());
             self
         }
-        fn with_gateway(self, gw: &str) -> Self {
-            *self.gateway.lock().unwrap() = gw.to_string();
-            self
-        }
         fn with_arch(self, arch: &str) -> Self {
             *self.arch.lock().unwrap() = arch.to_string();
             self
@@ -1121,7 +790,7 @@ mod tests {
         fn max_active_pulls(&self) -> usize {
             self.max_active_pulls.load(Ordering::SeqCst)
         }
-        fn pull_calls(&self) -> Vec<(String, String, String)> {
+        fn pull_calls(&self) -> Vec<(String, String)> {
             self.pull_calls.lock().unwrap().clone()
         }
         fn calls(&self) -> Vec<String> {
@@ -1166,12 +835,6 @@ mod tests {
             if cmd.starts_with("uname -m") {
                 return Ok(ok(&format!("{}\n", self.arch.lock().unwrap())));
             }
-            if cmd.starts_with("mkdir -p") {
-                return Ok(ok(""));
-            }
-            if cmd.starts_with("curl --noproxy") {
-                return Ok(ok(if target.host == "10.10.11.199" { "404" } else { "200" }));
-            }
             if cmd.contains("docker image inspect") {
                 let q = quoted(cmd);
                 let image = q.first().cloned().unwrap_or_default();
@@ -1183,50 +846,6 @@ mod tests {
                     .map(|s| s.contains(&image))
                     .unwrap_or(false);
                 return Ok(if present { ok("") } else { fail("") });
-            }
-            if cmd.contains("--ih-addr") && cmd.contains(" pull ") {
-                let q = quoted(cmd);
-                // [script, addr, image]
-                let addr = q.get(1).cloned().unwrap_or_default();
-                let image = q.get(2).cloned().unwrap_or_default();
-                self.pull_calls
-                    .lock()
-                    .unwrap()
-                    .push((target.host.clone(), addr, image.clone()));
-                // 并发可观测：进入 pull 即计入活跃数并记录峰值；sleep 让多个节点任务真正重叠
-                let active = self.active_pulls.fetch_add(1, Ordering::SeqCst) + 1;
-                self.max_active_pulls.fetch_max(active, Ordering::SeqCst);
-                let delay = {
-                    let map = self.pull_delay_ms.lock().unwrap();
-                    map.get(&target.host)
-                        .or_else(|| map.get("*"))
-                        .copied()
-                        .unwrap_or(0)
-                };
-                if delay > 0 {
-                    tokio::time::sleep(Duration::from_millis(delay)).await;
-                }
-                let failed = self.pull_fail.load(Ordering::SeqCst);
-                if !failed {
-                    self.images
-                        .lock()
-                        .unwrap()
-                        .entry(target.host.clone())
-                        .or_default()
-                        .insert(image);
-                }
-                self.active_pulls.fetch_sub(1, Ordering::SeqCst);
-                if failed {
-                    return Ok(fail("拉取失败"));
-                }
-                return Ok(ok("完成"));
-            }
-            if cmd.contains("route show default") {
-                let gw = self.gateway.lock().unwrap().clone();
-                if gw.is_empty() {
-                    return Ok(fail(""));
-                }
-                return Ok(ok(&format!("default via {gw} dev eth0 proto dhcp\n")));
             }
             Ok(ok(""))
         }
@@ -1244,6 +863,53 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("{}:{}", target.host, remote));
+            Ok(())
+        }
+    }
+
+    struct TestImageHub<'a> {
+        lookup: &'a MockImageHubClient,
+        node_connection: &'a FakeNodeSsh,
+    }
+
+    #[async_trait]
+    impl ImageHubClient for TestImageHub<'_> {
+        async fn manifest_exists(&self, repository: &str, tag: &str) -> Result<bool, ModelinferError> {
+            self.lookup.manifest_exists(repository, tag).await
+        }
+
+        async fn deliver_image(&self, _: &dyn SshExec, target: &SshTarget, image: &str) -> Result<(), ModelinferError> {
+            let connection = self.node_connection;
+            connection.pull_calls
+                .lock()
+                .unwrap()
+                .push((target.host.clone(), image.to_owned()));
+            // 并发可观测：进入 pull 即计入活跃数并记录峰值；sleep 让多个节点任务真正重叠
+            let active = connection.active_pulls.fetch_add(1, Ordering::SeqCst) + 1;
+            connection.max_active_pulls.fetch_max(active, Ordering::SeqCst);
+            let delay = {
+                let map = connection.pull_delay_ms.lock().unwrap();
+                map.get(&target.host)
+                    .or_else(|| map.get("*"))
+                    .copied()
+                    .unwrap_or(0)
+            };
+            if delay > 0 {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
+            let failed = connection.pull_fail.load(Ordering::SeqCst);
+            if !failed {
+                connection.images
+                    .lock()
+                    .unwrap()
+                    .entry(target.host.clone())
+                    .or_default()
+                    .insert(image.to_owned());
+            }
+            connection.active_pulls.fetch_sub(1, Ordering::SeqCst);
+            if failed {
+                return Err(ModelinferError::new(codes::IMAGE_PULL_FAILED, "mock transfer failed"));
+            }
             Ok(())
         }
     }
@@ -1371,16 +1037,6 @@ mod tests {
     }
 
     #[test]
-    fn same_subnet_and_usable() {
-        assert!(same_subnet("10.10.11.90", "10.10.11.154"));
-        assert!(!same_subnet("10.10.11.90", "192.168.8.74"));
-        assert!(!same_subnet("bad", "10.10.11.154"));
-        assert!(!is_usable_ip("127.0.0.1"));
-        assert!(!is_usable_ip("172.17.0.1"));
-        assert!(is_usable_ip("10.10.11.90"));
-    }
-
-    #[test]
     fn parse_gateway_plain_and_json() {
         assert_eq!(
             parse_default_gateway("default via 10.10.11.90 dev br0 proto dhcp metric 100\n"),
@@ -1393,112 +1049,6 @@ mod tests {
             Some("192.168.8.254".to_string())
         );
         assert_eq!(parse_default_gateway(""), None);
-    }
-
-    #[test]
-    fn pick_hub_host_priority() {
-        let candidates = vec!["172.17.0.1".to_string(), "10.100.10.24".to_string()];
-        // override 最高
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "hub.example:1",
-                local_source: Some("10.10.11.90"),
-                node_host: "10.10.11.154",
-                node_gateway: "10.10.11.90",
-                candidates: &candidates,
-            }),
-            Some("hub.example:1".to_string())
-        );
-        // 本机路由源地址同网段优先
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "",
-                local_source: Some("10.10.11.90"),
-                node_host: "10.10.11.154",
-                node_gateway: "192.168.8.254",
-                candidates: &candidates,
-            }),
-            Some("10.10.11.90".to_string())
-        );
-        // 跨网段 → 本机路由源地址（hub 与 modelinfer 同机，通常即正确答案）
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "",
-                local_source: Some("10.10.11.90"),
-                node_host: "192.168.8.74",
-                node_gateway: "192.168.8.254",
-                candidates: &candidates,
-            }),
-            Some("10.10.11.90".to_string())
-        );
-        // 跨网段且本机地址不可用 → 节点默认网关（最后兜底）
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "",
-                local_source: None,
-                node_host: "192.168.8.74",
-                node_gateway: "192.168.8.254",
-                candidates: &[],
-            }),
-            Some("192.168.8.254".to_string())
-        );
-        // 平台设备 IP 同网段
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "",
-                local_source: None,
-                node_host: "10.100.10.21",
-                node_gateway: "",
-                candidates: &candidates,
-            }),
-            Some("10.100.10.24".to_string())
-        );
-        // 兜底首个可用本机 IP（排除 docker 网桥）
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "",
-                local_source: None,
-                node_host: "10.9.9.9",
-                node_gateway: "",
-                candidates: &candidates,
-            }),
-            Some("10.100.10.24".to_string())
-        );
-        assert_eq!(
-            pick_hub_host(&HubHostInput {
-                server_override: "",
-                local_source: None,
-                node_host: "10.9.9.9",
-                node_gateway: "",
-                candidates: &[],
-            }),
-            None
-        );
-    }
-
-    #[test]
-    fn embedded_script_markers() {
-        assert!(IMAGE_HUB_SH.starts_with("#!/usr/bin/env bash"));
-        for marker in ["--ih-addr", "pull", "push", "socat"] {
-            assert!(IMAGE_HUB_SH.contains(marker), "内置脚本缺少标记 {marker}");
-        }
-    }
-
-    /// 与 image-hub 组件源码逐字节一致（monorepo 内生效；源码不在时跳过）
-    ///
-    /// 漂移时执行 `components/modelinfer/scripts/sync-image-hub.sh` 同步。
-    #[test]
-    fn embedded_script_matches_image_hub_source_if_available() {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../image-hub/frontend/public/image-hub.sh");
-        if !p.exists() {
-            return;
-        }
-        let src = std::fs::read_to_string(&p).expect("读取 image-hub 源码脚本");
-        assert_eq!(
-            src, IMAGE_HUB_SH,
-            "内置 image-hub.sh 与 image-hub 组件源码不一致，请执行 scripts/sync-image-hub.sh"
-        );
     }
 
     #[tokio::test]
@@ -1515,7 +1065,7 @@ mod tests {
             json!({"name": "reg.example/arm:1", "arch": "arm64"}),
             json!({"name": "reg.example/amd:1", "arch": "amd64"}),
         ];
-        let missing = unavailable_images(&ssh, &hub, &[&nodes[0], &nodes[1]], &images, &ImageHubConfig::new("hub.local", 36113), &[])
+        let missing = unavailable_images(&ssh, &hub, &[&nodes[0], &nodes[1]], &images, &ImageHubConfig::new("hub.local", 36113))
             .await.unwrap();
         assert_eq!(missing, ["reg.example/arm:1", "docker.io/library/alpine:latest"]);
         let mut calls = hub.recorded_calls();
@@ -1531,10 +1081,10 @@ mod tests {
         let n = node("n", "10.0.0.1");
         let ssh = FakeNodeSsh::new().with_image("10.0.0.1", "reg.example/local:1");
         let hub = MockImageHubClient::failing();
-        assert!(unavailable_images(&ssh, &hub, &[&n], &[json!("reg.example/local:1")], &ImageHubConfig::default(), &[])
+        assert!(unavailable_images(&ssh, &hub, &[&n], &[json!("reg.example/local:1")], &ImageHubConfig::default())
             .await.unwrap().is_empty());
         assert!(hub.recorded_calls().is_empty());
-        let error = unavailable_images(&ssh, &hub, &[&n], &[json!("reg.example/other:1")], &ImageHubConfig::default(), &[])
+        let error = unavailable_images(&ssh, &hub, &[&n], &[json!("reg.example/other:1")], &ImageHubConfig::default())
             .await.unwrap_err();
         assert_eq!(error.code, codes::IMAGE_HUB_UNREACHABLE);
     }
@@ -1546,11 +1096,9 @@ mod tests {
         let hub = MockImageHubClient::new();
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new().with_source("10.10.11.154", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap();
@@ -1559,7 +1107,7 @@ mod tests {
         // 未触发 hub 查询与拉取
         assert!(hub.recorded_calls().is_empty());
         assert!(ssh.pull_calls().is_empty());
-        assert!(!ssh.calls().iter().any(|c| c.contains("image-hub.sh")));
+        assert!(ssh.uploads.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1572,13 +1120,9 @@ mod tests {
         let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new()
-                .with_source("10.10.11.154", "10.10.11.90")
-                .with_source("10.10.11.155", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap();
@@ -1586,12 +1130,32 @@ mod tests {
         let pulls = ssh.pull_calls();
         assert_eq!(pulls.len(), 1);
         assert_eq!(pulls[0].0, "10.10.11.155");
-        assert_eq!(pulls[0].1, "10.10.11.90:19913");
-        assert_eq!(pulls[0].2, "reg.example/x:1");
+        assert_eq!(pulls[0].1, "reg.example/x:1");
         assert_eq!(report.pulls.len(), 1);
         assert!(report.pulls[0].ok);
         // 已存在的 n1 未被拉取
-        assert!(!pulls.iter().any(|(h, _, _)| h == "10.10.11.154"));
+        assert!(!pulls.iter().any(|(h, _)| h == "10.10.11.154"));
+    }
+
+    #[tokio::test]
+    async fn preflight_and_delivery_work_with_controller_only_registry() {
+        let rt = runtime(vec![node("remote", "10.10.11.199")], vec![json!("reg.example/x:1")]);
+        let ssh = FakeNodeSsh::new();
+        let registry = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
+        let hub = TestImageHub { lookup: &registry, node_connection: &ssh };
+        let cfg = ImageHubConfig::default();
+        assert_eq!(cfg.registry_base(), "http://127.0.0.1:19913");
+
+        let missing = unavailable_images(&ssh, &hub, &rt.ordered_nodes(), &rt.manifest_images, &cfg)
+            .await.unwrap();
+        assert!(missing.is_empty());
+        assert!(ssh.pull_calls().is_empty());
+
+        let report = ensure_images(&ssh, &hub, &rt, &cfg).await.unwrap();
+        assert_eq!(report.nodes_missing, 1);
+        assert_eq!(ssh.pull_calls(), [("10.10.11.199".into(), "reg.example/x:1".into())]);
+        assert!(ssh.uploads.lock().unwrap().is_empty());
+        assert!(ssh.calls().iter().all(|call| call.contains("uname -m") || call.contains("docker image inspect")));
     }
 
     #[tokio::test]
@@ -1602,11 +1166,9 @@ mod tests {
         let hub = MockImageHubClient::new(); // 空 = 不存在
         let err = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new(),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap_err();
@@ -1623,11 +1185,9 @@ mod tests {
         let hub = MockImageHubClient::failing();
         let err = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new(),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap_err();
@@ -1641,132 +1201,13 @@ mod tests {
         let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
         let err = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new().with_source("10.10.11.154", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap_err();
         assert_eq!(err.code, codes::IMAGE_PULL_FAILED);
-    }
-
-    #[tokio::test]
-    async fn ensure_images_uses_override_addr() {
-        let rt = runtime(vec![node("n1", "10.10.11.154")], vec![json!("reg.example/x:1")]);
-        let ssh = FakeNodeSsh::new();
-        let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
-        let cfg = ImageHubConfig::new("hub.local", 5000);
-        let report = ensure_images(&ssh, &hub, &MockSourceIpResolver::new(), &rt, &cfg, &[])
-            .await
-            .unwrap();
-        assert_eq!(report.pulls.len(), 1);
-        assert_eq!(ssh.pull_calls()[0].1, "hub.local:5000");
-    }
-
-    #[tokio::test]
-    async fn ensure_images_uses_published_registry_for_the_target_namespace() {
-        let node_host = "10.10.11.154";
-        let source = MockSourceIpResolver::new().with_source(node_host, "10.10.11.90");
-        for (local, published_host, expected_host) in [
-            (true, "127.0.0.1", "127.0.0.1"),
-            (true, "0.0.0.0", "127.0.0.1"),
-            (true, "10.10.12.90", "10.10.12.90"),
-            (false, "10.10.12.90", "10.10.12.90"),
-            (false, "0.0.0.0", "10.10.11.90"),
-        ] {
-            let mut target = node("n1", node_host);
-            if local {
-                target.auth_method = "local".to_string();
-            }
-            let rt = runtime(vec![target], vec![json!("reg.example/x:1")]);
-            let ssh = FakeNodeSsh::new();
-            let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
-            let mut cfg = ImageHubConfig::new("", 36114);
-            cfg.probe_host = "127.0.0.1".to_string();
-            cfg.published_host = published_host.to_string();
-
-            assert_eq!(cfg.registry_base(), "http://127.0.0.1:36114");
-            ensure_images(&ssh, &hub, &source, &rt, &cfg, &[])
-                .await
-                .unwrap();
-            assert_eq!(ssh.pull_calls()[0].1, format!("{expected_host}:36114"));
-        }
-    }
-
-    #[tokio::test]
-    async fn ensure_images_checks_all_missing_nodes_before_uploading_or_pulling() {
-        let rt = runtime(
-            vec![node("n1", "10.10.11.154"), node("n2", "10.10.11.199")],
-            vec![json!("reg.example/x:1")],
-        );
-        let ssh = FakeNodeSsh::new();
-        let registry = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
-        let cfg = ImageHubConfig::new("10.10.11.150", 36113);
-        let error = ensure_images(&ssh, &registry, &MockSourceIpResolver::new(), &rt, &cfg, &[])
-            .await.unwrap_err();
-
-        assert_eq!(error.code, codes::IMAGE_HUB_UNREACHABLE);
-        assert!(error.msg.contains("节点 10.10.11.199"));
-        assert!(error.msg.contains("http://10.10.11.150:36113/v2/"));
-        assert_eq!(ssh.calls().iter().filter(|call| call.contains("curl --noproxy")).count(), 2);
-        assert!(ssh.uploads.lock().unwrap().is_empty());
-        assert!(ssh.pull_calls().is_empty());
-    }
-
-    #[tokio::test]
-    async fn remote_image_pull_rejects_host_only_publish_address() {
-        let node = node("remote", "10.10.11.154");
-        let mut cfg = ImageHubConfig::new("", 36113);
-        cfg.published_host = "127.0.0.1".into();
-        let ssh = FakeNodeSsh::new();
-        let source = MockSourceIpResolver::new().with_source("10.10.11.154", "10.10.11.150");
-        let error = checked_pull_addr(&ssh, &source, &cfg, &[], &target_of(&node))
-            .await.unwrap_err();
-        assert_eq!(error.code, codes::IMAGE_HUB_UNREACHABLE);
-        assert!(error.msg.contains("镜像仓库监听地址"));
-        assert!(ssh.calls().is_empty());
-    }
-
-    #[tokio::test]
-    async fn ensure_images_cross_subnet_uses_local_source() {
-        let rt = runtime(vec![node("n1", "192.168.8.74")], vec![json!("reg.example/x:1")]);
-        let ssh = FakeNodeSsh::new().with_gateway("192.168.8.254");
-        let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
-        let report = ensure_images(
-            &ssh,
-            &hub,
-            // 本机路由源地址与节点不同网段：hub 与 modelinfer 同机 → 用本机地址
-            &MockSourceIpResolver::new().with_source("192.168.8.74", "10.10.11.90"),
-            &rt,
-            &ImageHubConfig::default(),
-            &[],
-        )
-        .await
-        .unwrap();
-        assert_eq!(report.pulls.len(), 1);
-        assert_eq!(ssh.pull_calls()[0].1, "10.10.11.90:19913");
-    }
-
-    #[tokio::test]
-    async fn ensure_images_falls_back_to_node_gateway_when_no_local_ip() {
-        let rt = runtime(vec![node("n1", "192.168.8.74")], vec![json!("reg.example/x:1")]);
-        let ssh = FakeNodeSsh::new().with_gateway("192.168.8.254");
-        let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
-        let report = ensure_images(
-            &ssh,
-            &hub,
-            // 本机无可用地址 → 节点默认网关兜底
-            &MockSourceIpResolver::new(),
-            &rt,
-            &ImageHubConfig::default(),
-            &[],
-        )
-        .await
-        .unwrap();
-        assert_eq!(report.pulls.len(), 1);
-        assert_eq!(ssh.pull_calls()[0].1, "192.168.8.254:19913");
     }
 
     #[tokio::test]
@@ -1776,11 +1217,9 @@ mod tests {
         let hub = MockImageHubClient::new();
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new(),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap();
@@ -1800,11 +1239,9 @@ mod tests {
         let hub = MockImageHubClient::new();
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new(),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap();
@@ -1837,14 +1274,9 @@ mod tests {
         let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new()
-                .with_source("10.10.11.154", "10.10.11.90")
-                .with_source("10.10.11.155", "10.10.11.90")
-                .with_source("10.10.11.156", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(), // 默认并发度 4，节点数 3
-            &[],
         )
         .await
         .unwrap();
@@ -1869,14 +1301,9 @@ mod tests {
         let cfg = ImageHubConfig::default().with_concurrency(1);
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new()
-                .with_source("10.10.11.154", "10.10.11.90")
-                .with_source("10.10.11.155", "10.10.11.90")
-                .with_source("10.10.11.156", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &cfg,
-            &[],
         )
         .await
         .unwrap();
@@ -1903,11 +1330,9 @@ mod tests {
         ]);
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new().with_source("10.10.11.154", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap();
@@ -1928,13 +1353,9 @@ mod tests {
         let hub = MockImageHubClient::new().with_existing(&["reg.example/x:1"]);
         let report = ensure_images(
             &ssh,
-            &hub,
-            &MockSourceIpResolver::new()
-                .with_source("10.10.11.154", "10.10.11.90")
-                .with_source("10.10.11.155", "10.10.11.90"),
+            &TestImageHub { lookup: &hub, node_connection: &ssh },
             &rt,
             &ImageHubConfig::default(),
-            &[],
         )
         .await
         .unwrap();

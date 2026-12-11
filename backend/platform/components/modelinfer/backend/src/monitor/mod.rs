@@ -735,15 +735,10 @@ pub async fn verify_component(
 /// - 节点本地已有 → `Ok(false)`（零副作用）；
 /// - 节点与内置镜像中心均无 → 自动下载到镜像中心，再向节点分发；
 /// - 下载或分发失败 → `20738`；下载完成但镜像仍缺失 → `20737`。
-#[allow(clippy::too_many_arguments)] // 镜像分发编排的显式依赖（SSH/registry/源地址/配置/目标/目录/镜像）
 pub async fn ensure_component_image(
     ssh: &dyn SshExec,
     hub: &dyn crate::images::ImageHubClient,
-    _srcip: &dyn crate::images::SourceIpResolver,
-    cfg: &crate::images::ImageHubConfig,
-    _candidates: &[String],
     target: &SshTarget,
-    _workdir: &str,
     image: &str,
     progress: Option<&dyn crate::images::ImageDownloadProgress>,
 ) -> Result<bool, ModelinferError> {
@@ -765,7 +760,7 @@ pub async fn ensure_component_image(
         progress.update(&format!("Distributing monitoring image to node: {full}")).await;
     }
     // Reuse the node manager's Rust archive delivery over the saved node connection.
-    crate::image_delivery::deliver_cached(ssh, target, &full, &cfg.registry_base()).await
+    hub.deliver_image(ssh, target, &full).await
         .map_err(|error| ModelinferError::new(codes::MONITOR_PULL_FAILED,
             format!("Monitoring image transfer failed: {error}")))?;
     if !crate::images::image_present(ssh, target, &full).await? {
@@ -976,18 +971,14 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_image_skips_when_present_locally() {
-        use crate::images::{ImageHubConfig, MockImageHubClient, MockSourceIpResolver};
+        use crate::images::MockImageHubClient;
         let ssh = crate::ssh::MockSshExec::new().with_rule("docker image inspect", 0, "");
         let hub = MockImageHubClient::new();
         let target = SshTarget::new("10.0.0.1", 22, "root", "x");
         let pulled = ensure_component_image(
             &ssh,
             &hub,
-            &MockSourceIpResolver::new(),
-            &ImageHubConfig::default(),
-            &[],
             &target,
-            "/opt/modelinfer/monitor",
             DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE,
             None,
         )
@@ -999,18 +990,14 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_image_unavailable_is_20737_and_never_pulls() {
-        use crate::images::{ImageHubConfig, MockImageHubClient, MockSourceIpResolver};
+        use crate::images::MockImageHubClient;
         let ssh = crate::ssh::MockSshExec::new().with_failing_host("10.0.0.1");
         let hub = MockImageHubClient::new();
         let target = SshTarget::new("10.0.0.1", 22, "root", "x");
         let err = ensure_component_image(
             &ssh,
             &hub,
-            &MockSourceIpResolver::new(),
-            &ImageHubConfig::default(),
-            &[],
             &target,
-            "/opt/modelinfer/monitor",
             DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE,
             None,
         )
