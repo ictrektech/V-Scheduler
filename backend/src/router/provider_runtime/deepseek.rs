@@ -3,13 +3,12 @@ use crate::provider_adapter::{context, options};
 
 const PROVIDER: &str = "deepseek";
 const DEFAULT_BASE: &str = "https://api.deepseek.com";
+const ENV_KEY: &str = "DEEPSEEK_API_KEY";
 
 pub(super) fn supports(upstream: &Upstream) -> bool {
     upstream.provider == PROVIDER
         && upstream.provider_credentials["type"] != "oauth"
-        && upstream.provider_credentials["env"]
-            .as_object()
-            .is_none_or(|env| env.is_empty())
+        && credential_environment_supported(upstream, &[ENV_KEY])
 }
 
 fn models() -> Value {
@@ -128,7 +127,7 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let key = provider_key(upstream)?;
+    let key = provider_key_from_env(upstream, &[ENV_KEY])?;
     if operation == "models" {
         return Ok(native_stream::response(
             200,

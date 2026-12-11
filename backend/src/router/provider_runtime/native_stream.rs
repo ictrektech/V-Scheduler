@@ -27,7 +27,7 @@ fn failure_message() -> Value {
 pub(super) async fn translate(
     result: reqwest::Response,
     body: Value,
-    decode: fn(Value) -> Result<Value, ()>,
+    decode: impl FnMut(Value) -> Result<Value, ()> + Send + 'static,
 ) -> Api<reqwest::Response> {
     let model = body["model"].as_str().unwrap_or_default().to_owned();
     let streaming = body["stream"] == true;
@@ -46,7 +46,7 @@ pub(super) async fn translate(
     };
     let inner = Box::pin(result.bytes_stream());
     let mut state = Events::new(body, model, streaming);
-    state.decode = decode;
+    state.decode = Box::new(decode);
     let mut output = Box::pin(futures_util::stream::unfold(
         (inner, state),
         |(mut upstream, mut events)| async move {
@@ -103,7 +103,7 @@ struct Tool {
 
 struct Events {
     adapter: Adapter,
-    decode: fn(Value) -> Result<Value, ()>,
+    decode: Box<dyn FnMut(Value) -> Result<Value, ()> + Send>,
     bytes: Vec<u8>,
     frame: String,
     model: String,
@@ -121,7 +121,7 @@ impl Events {
     fn new(body: Value, model: String, streaming: bool) -> Self {
         Self {
             adapter: Adapter::new(body),
-            decode: Ok,
+            decode: Box::new(Ok),
             bytes: Vec::new(),
             frame: String::new(),
             model,

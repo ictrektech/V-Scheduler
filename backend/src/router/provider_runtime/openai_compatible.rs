@@ -40,9 +40,7 @@ pub(super) fn provider(
         .iter()
         .find(|provider| provider.id == upstream.provider)?;
     if upstream.provider_credentials["type"] == "oauth"
-        || upstream.provider_credentials["env"]
-            .as_object()
-            .is_some_and(|env| env.keys().any(|key| key != &provider.env_key))
+        || !credential_environment_supported(upstream, &[&provider.env_key])
     {
         return None;
     }
@@ -239,12 +237,7 @@ impl Provider {
         operation: &str,
         body: Value,
     ) -> Api<reqwest::Response> {
-        let key = provider_key(upstream).or_else(|failure| {
-            upstream.provider_credentials["env"][self.env_key.as_str()]
-                .as_str()
-                .filter(|key| !key.is_empty())
-                .ok_or(failure)
-        })?;
+        let key = provider_key_from_env(upstream, &[&self.env_key])?;
         if operation == "models" {
             return Ok(native_stream::response(
                 200,

@@ -1,8 +1,10 @@
 use super::*;
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 const PROVIDER: &str = "google";
+const ENV_KEY: &str = "GEMINI_API_KEY";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,9 +27,7 @@ fn catalog() -> &'static [GoogleModel] {
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
     if upstream.provider != PROVIDER
         || upstream.provider_credentials["type"] == "oauth"
-        || upstream.provider_credentials["env"]
-            .as_object()
-            .is_some_and(|env| !env.is_empty())
+        || !credential_environment_supported(upstream, &[ENV_KEY])
     {
         return false;
     }
@@ -42,24 +42,24 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         return false;
     };
     let vision = model.input.iter().any(|input| input == "image");
-    body["tools"].is_null()
-        && (body["reasoning_effort"].is_null() || body["reasoning_effort"] == "off")
-        && body["messages"].as_array().is_some_and(|messages| {
-            messages.iter().all(|message| {
-                let role = message["role"].as_str();
-                let content = &message["content"];
-                let blocks = content.as_array().is_some_and(|blocks| {
-                    blocks.iter().all(|block| {
-                        block["type"] == "text"
-                            || (vision && role == Some("user") && block["type"] == "image_url")
-                    })
-                });
-                matches!(role, Some("system" | "developer" | "user" | "assistant"))
-                    && (content.is_string() || blocks)
-                    && message["reasoning_content"].is_null()
-                    && message["tool_calls"].is_null()
-            })
+    body["messages"].as_array().is_some_and(|messages| {
+        messages.iter().all(|message| {
+            let role = message["role"].as_str();
+            let content = &message["content"];
+            let blocks = content.as_array().is_some_and(|blocks| {
+                blocks.iter().all(|block| {
+                    block["type"] == "text"
+                        || (vision
+                            && matches!(role, Some("user" | "tool"))
+                            && block["type"] == "image_url")
+                })
+            });
+            matches!(
+                role,
+                Some("system" | "developer" | "user" | "assistant" | "tool")
+            ) && (content.is_string() || blocks || content.is_null() && role == Some("assistant"))
         })
+    })
 }
 
 fn models() -> Value {
@@ -76,6 +76,93 @@ fn models() -> Value {
     json!({"models":models,"catalog":true})
 }
 
+fn gemini_major(id: &str) -> Option<u8> {
+    let version = id.strip_prefix("gemini-")?.trim_start_matches("live-");
+    version.split(['.', '-']).next()?.parse().ok()
+}
+
+fn tool_id(id: &Value) -> String {
+    id.as_str()
+        .unwrap_or_default()
+        .chars()
+        .take(64)
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn inline_image(block: &Value) -> Value {
+    json!({"inlineData":{"mimeType":block["mimeType"],"data":block["data"]}})
+}
+
+fn config_thinking(model: &GoogleModel, requested: &Value) -> Value {
+    let id = &model.id;
+    let discrete = gemini_major(id).is_some_and(|version| version >= 3)
+        && (id.contains("-pro") || id.contains("-flash"))
+        || matches!(
+            id.as_str(),
+            "gemini-flash-latest" | "gemini-flash-lite-latest"
+        )
+        || id.contains("gemma-4")
+        || id.contains("gemma4");
+    let levels = ["minimal", "low", "medium", "high", "xhigh", "max"];
+    let level = requested
+        .as_str()
+        .and_then(|level| levels.iter().position(|value| value == &level))
+        .and_then(|index| {
+            levels[index..]
+                .iter()
+                .chain(levels[..index].iter().rev())
+                .find_map(|level| {
+                    model.thinking_level_map[*level]
+                        .as_str()
+                        .map(str::to_ascii_lowercase)
+                        .or_else(|| {
+                            (model.thinking_level_map.is_null()
+                                && matches!(*level, "minimal" | "low" | "medium" | "high"))
+                            .then(|| (*level).to_owned())
+                        })
+                })
+        });
+    if let Some(level) = level {
+        if discrete {
+            return json!({"includeThoughts":true,"thinkingLevel":level.to_ascii_uppercase()});
+        }
+        let budget = if id.contains("2.5-flash") || id.contains("2.5-pro") {
+            match level.as_str() {
+                "minimal" if id.contains("2.5-flash-lite") => 512,
+                "minimal" => 128,
+                "low" => 2048,
+                "medium" => 8192,
+                _ if id.contains("2.5-pro") => 32768,
+                _ => 24576,
+            }
+        } else {
+            -1
+        };
+        return json!({"includeThoughts":true,"thinkingBudget":budget});
+    }
+    if discrete
+        && model
+            .thinking_level_map
+            .get("off")
+            .is_some_and(Value::is_null)
+    {
+        if let Some(fallback) = levels
+            .iter()
+            .find_map(|level| model.thinking_level_map[*level].as_str())
+        {
+            return json!({"thinkingLevel":fallback.to_ascii_uppercase()});
+        }
+    }
+    json!({"thinkingBudget":0})
+}
+
 fn request(body: &Value, model: &GoogleModel) -> Api<Value> {
     let metadata = json!({"api":model.api,"provider":PROVIDER,"id":model.id});
     let context = crate::provider_adapter::context(body, &metadata)
@@ -84,9 +171,49 @@ fn request(body: &Value, model: &GoogleModel) -> Api<Value> {
         .map_err(|error| Failure::new(400, &error))?;
     let mut instructions = Vec::new();
     let mut contents = Vec::<Value>::new();
+    let version = gemini_major(&model.id);
+    let include_id = version.is_some_and(|version| version >= 3)
+        || model.id.starts_with("claude-")
+        || model.id.starts_with("gpt-oss-");
+    let nested_images = version.is_none_or(|version| version >= 3);
     for message in context["messages"].as_array().unwrap() {
         if message["role"] == "system" {
             instructions.push(message["content"].as_str().unwrap_or_default());
+            continue;
+        }
+        let content = message["content"].as_array().unwrap();
+        if message["role"] == "toolResult" {
+            let mut images: Vec<_> = content
+                .iter()
+                .filter(|block| block["type"] == "image")
+                .map(inline_image)
+                .collect();
+            let output = content
+                .iter()
+                .filter_map(|block| block["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut response = json!({"name":message["toolName"],"response":{
+                "output":if output.is_empty() && !images.is_empty() { "(see attached image)" } else { &output }
+            }});
+            if include_id {
+                response["id"] = json!(tool_id(&message["toolCallId"]));
+            }
+            if nested_images && !images.is_empty() {
+                response["parts"] = json!(std::mem::take(&mut images));
+            }
+            let part = json!({"functionResponse":response});
+            if let Some(last) = contents.last_mut().filter(|last| {
+                last["role"] == "user" && last["parts"][0].get("functionResponse").is_some()
+            }) {
+                last["parts"].as_array_mut().unwrap().push(part);
+            } else {
+                contents.push(json!({"role":"user","parts":[part]}));
+            }
+            if !images.is_empty() {
+                images.insert(0, json!({"text":"Tool result image:"}));
+                contents.push(json!({"role":"user","parts":images}));
+            }
             continue;
         }
         let role = if message["role"] == "assistant" {
@@ -94,18 +221,38 @@ fn request(body: &Value, model: &GoogleModel) -> Api<Value> {
         } else {
             "user"
         };
-        let parts: Vec<_> = message["content"]
-            .as_array()
-            .unwrap()
+        let parts: Vec<_> = content
             .iter()
-            .map(|block| {
-                if block["type"] == "image" {
-                    json!({"inlineData":{"mimeType":block["mimeType"],"data":block["data"]}})
-                } else {
-                    json!({"text":block["text"]})
+            .filter_map(|block| match block["type"].as_str() {
+                Some("image") => Some(inline_image(block)),
+                Some("thinking")
+                    if block["thinking"]
+                        .as_str()
+                        .is_some_and(|thought| !thought.trim().is_empty()) =>
+                {
+                    Some(json!({"thought":true,"text":block["thinking"]}))
                 }
+                Some("toolCall") => {
+                    let mut call = json!({"name":block["name"],"args":block["arguments"]});
+                    if include_id {
+                        call["id"] = json!(tool_id(&block["id"]));
+                    }
+                    Some(json!({"functionCall":call}))
+                }
+                Some("text")
+                    if role != "model"
+                        || block["text"]
+                            .as_str()
+                            .is_some_and(|text| !text.trim().is_empty()) =>
+                {
+                    Some(json!({"text":block["text"]}))
+                }
+                _ => None,
             })
             .collect();
+        if parts.is_empty() {
+            continue;
+        }
         if let Some(last) = contents.last_mut().filter(|row| row["role"] == role) {
             last["parts"].as_array_mut().unwrap().extend(parts);
         } else {
@@ -118,34 +265,33 @@ fn request(body: &Value, model: &GoogleModel) -> Api<Value> {
         config["temperature"] = temperature.clone();
     }
     if model.reasoning {
-        let levels = &model.thinking_level_map;
-        let minimum = levels
-            .get("off")
-            .filter(|value| value.is_null())
-            .and_then(|_| {
-                ["minimal", "low", "medium", "high"]
-                    .iter()
-                    .find_map(|level| levels[*level].as_str())
-            });
-        config["thinkingConfig"] = minimum.map_or_else(
-            || json!({"thinkingBudget":0}),
-            |level| json!({"thinkingLevel":level.to_ascii_uppercase()}),
-        );
+        config["thinkingConfig"] = config_thinking(model, &options["reasoning"]);
     }
     let mut request = json!({"contents":contents,"generationConfig":config});
     if !instructions.is_empty() {
         request["systemInstruction"] = json!({"parts":[{"text":instructions.join("\n\n")}]});
     }
+    if let Some(tools) = context["tools"].as_array() {
+        let declarations: Vec<_> = tools
+            .iter()
+            .map(|tool| {
+                json!({"name":tool["name"],
+            "description":tool["description"],"parametersJsonSchema":tool["parameters"]})
+            })
+            .collect();
+        request["tools"] = json!([{"functionDeclarations":declarations}]);
+    }
     Ok(request)
 }
 
-fn translate(value: Value) -> Result<Value, ()> {
+fn translate(value: Value, ids: &mut HashSet<String>) -> Result<Value, ()> {
     if !value["error"].is_null() || !value["promptFeedback"]["blockReason"].is_null() {
         return Err(());
     }
     let candidate = &value["candidates"][0];
     let mut answer = String::new();
     let mut thought = String::new();
+    let mut calls = Vec::new();
     if let Some(parts) = candidate["content"]["parts"].as_array() {
         for part in parts {
             if let Some(text) = part["text"].as_str() {
@@ -155,11 +301,27 @@ fn translate(value: Value) -> Result<Value, ()> {
                     answer.push_str(text);
                 }
             }
+            if let Some(call) = part["functionCall"].as_object() {
+                let index = ids.len();
+                let id = call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty() && !ids.contains(*id))
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("gemini_{}", uuid::Uuid::new_v4().simple()));
+                ids.insert(id.clone());
+                let arguments = call
+                    .get("args")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}))
+                    .to_string();
+                calls.push(json!({"index":index,"id":id,"function":{"name":call.get("name"),"arguments":arguments}}));
+            }
         }
     }
     let finish = match candidate["finishReason"].as_str() {
         None | Some("FINISH_REASON_UNSPECIFIED") => Value::Null,
-        Some("STOP") => json!("stop"),
+        Some("STOP") => json!(if ids.is_empty() { "stop" } else { "tool_calls" }),
         Some("MAX_TOKENS") => json!("length"),
         _ => return Err(()),
     };
@@ -169,6 +331,9 @@ fn translate(value: Value) -> Result<Value, ()> {
     }
     if !thought.is_empty() {
         delta["reasoning_content"] = json!(thought);
+    }
+    if !calls.is_empty() {
+        delta["tool_calls"] = json!(calls);
     }
     let mut output = json!({"choices":[{"delta":delta,"finish_reason":finish}]});
     let usage = &value["usageMetadata"];
@@ -189,7 +354,7 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let key = provider_key(upstream)?;
+    let key = provider_key_from_env(upstream, &[ENV_KEY])?;
     if operation == "models" {
         return Ok(native_stream::response(
             200,
@@ -227,7 +392,8 @@ pub(super) async fn call(
                 "native provider request failed",
             )
         })?;
-    native_stream::translate(response, body, translate).await
+    let mut ids = HashSet::new();
+    native_stream::translate(response, body, move |value| translate(value, &mut ids)).await
 }
 
 #[cfg(test)]
@@ -255,6 +421,58 @@ mod tests {
         );
     }
 
+    #[test]
+    fn supports_reasoning_and_tool_history_for_gemini_versions() {
+        let mut body = json!({"model":"gemini-3.1-pro-preview","reasoning_effort":"minimal",
+            "messages":[
+                {"role":"user","content":"Weather?"},
+                {"role":"assistant","tool_calls":[{"type":"function","id":"call:one","function":{"name":"weather","arguments":"{}"}}]},
+                {"role":"tool","tool_call_id":"call:one","content":"Sunny"}
+            ],"tools":[{"type":"function","function":{"name":"weather"}}]});
+        let get_model = |id| catalog().iter().find(|model| model.id == id).unwrap();
+        let wire = request(&body, get_model("gemini-3.1-pro-preview")).unwrap();
+        assert_eq!(
+            wire["contents"][1]["parts"][0]["functionCall"]["id"],
+            "call_one"
+        );
+        assert_eq!(
+            wire["contents"][2]["parts"][0]["functionResponse"]["id"],
+            "call_one"
+        );
+        assert_eq!(
+            wire["contents"][2]["parts"][0]["functionResponse"]["response"]["output"],
+            "Sunny"
+        );
+        assert_eq!(
+            wire["tools"][0]["functionDeclarations"][0]["name"],
+            "weather"
+        );
+        assert_eq!(
+            wire["generationConfig"]["thinkingConfig"],
+            json!({"includeThoughts":true,"thinkingLevel":"LOW"})
+        );
+        body["model"] = json!("gemini-2.5-flash");
+        let wire = request(&body, get_model("gemini-2.5-flash")).unwrap();
+        assert!(
+            wire["contents"][1]["parts"][0]["functionCall"]
+                .get("id")
+                .is_none()
+        );
+        assert_eq!(
+            wire["generationConfig"]["thinkingConfig"],
+            json!({"includeThoughts":true,"thinkingBudget":128})
+        );
+
+        let mut ids = HashSet::new();
+        let first = translate(json!({"candidates":[{"content":{"parts":[{"functionCall":{"name":"weather","args":{"city":"Oslo"}}}]}}]}), &mut ids).unwrap();
+        let first = &first["choices"][0]["delta"]["tool_calls"][0];
+        assert_eq!(first["function"]["name"], "weather");
+        assert_eq!(first["function"]["arguments"], "{\"city\":\"Oslo\"}");
+        let terminal =
+            translate(json!({"candidates":[{"finishReason":"STOP"}]}), &mut ids).unwrap();
+        assert_eq!(terminal["choices"][0]["finish_reason"], "tool_calls");
+    }
+
     #[tokio::test]
     async fn google_native_transport_preserves_api_key_auth_and_stream_completion() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -275,7 +493,7 @@ mod tests {
         let upstream = Upstream {
             provider: PROVIDER.into(),
             base_url: base,
-            api_key: "fixture-key".into(),
+            provider_credentials: json!({"type":"api_key","env":{"GEMINI_API_KEY":"fixture-key"}}),
             ..Default::default()
         };
         let mut body = json!({"model":"gemini-2.5-flash","messages":[{"role":"system","content":"Instruction"},{"role":"user","content":"Question"}]});

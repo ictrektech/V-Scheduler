@@ -819,7 +819,7 @@ Messages 示例去掉 `"stream":true` 即返回 JSON。工具和图像输入取�
 
 原生 SDK 例子：`{"name":"DeepSeek Native","kind":"cloud","protocol":"pi","provider":"deepseek","base_url":"https://api.deepseek.com","api_key":"<provider-key>"}`。OAuth 继续使用已授权的 `{"type":"oauth","access":"...","refresh":"...","expires":<Unix毫秒>,...}`；pi-ai 执行供应商刷新，原来的私有缓存、凭据作用域和 0600 权限保留。初次授权仍由供应商支持的客户端完成，应用不新增登录向导。Bedrock/Vertex/Azure/Cloudflare 的区域、项目和账号配置沿用原 `provider_credentials.env`，不继承其他连接的凭据。
 
-Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek 的直接 API Key 和指定 Gemini、Claude 模型的 API Key 请求由 Rust 直接发送。Claude 的文本、内嵌图片、函数工具调用和受支持模型的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。OAuth、环境变量鉴权及需要管理多轮思考状态的 Claude 请求由镜像内固定版本的 SDK 处理。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
+Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek、Gemini 和指定 Claude 模型使用 API Key 时由 Rust 直接发送请求。也支持从连接配置的 `provider_credentials.env` 读取 `DEEPSEEK_API_KEY`、`GEMINI_API_KEY` 或 `ANTHROPIC_API_KEY`，以及 Anthropic 的 Bearer 配置 `ANTHROPIC_AUTH_TOKEN`。Gemini 和 Claude 的文本、内嵌图片、函数工具调用和受支持模型的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。Claude 的 OAuth、工作负载身份和需要管理多轮思考状态的路径由镜像内固定版本的 SDK 处理。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
 
 Groq 和 Cerebras 原生模式接受现有 API Key，也分别接受 `provider_credentials.env.GROQ_API_KEY` 和 `provider_credentials.env.CEREBRAS_API_KEY`。Rust 传输沿用模型目录和 Chat Completions 请求格式，包括 SSE、函数工具和模型支持的推理档位。
 

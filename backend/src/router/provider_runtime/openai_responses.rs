@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 const PROVIDER: &str = "openai";
 const BASE: &str = "https://api.openai.com/v1";
+const ENV_KEY: &str = "OPENAI_API_KEY";
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 #[derive(Deserialize)]
@@ -27,23 +28,12 @@ fn model(body: &Value) -> Option<&'static Model> {
     catalog().iter().find(|model| body["model"] == model.id)
 }
 
-fn api_key(upstream: &Upstream) -> Api<&str> {
-    provider_key(upstream).or_else(|error| {
-        upstream.provider_credentials["env"]["OPENAI_API_KEY"]
-            .as_str()
-            .filter(|key| !key.is_empty())
-            .ok_or(error)
-    })
-}
-
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
     if upstream.provider != PROVIDER
         || upstream.provider_credentials["type"] == "oauth"
-        || upstream.provider_credentials["env"]
-            .as_object()
-            .is_some_and(|env| env.keys().any(|key| key != "OPENAI_API_KEY"))
+        || !credential_environment_supported(upstream, &[ENV_KEY])
         || ((upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == BASE)
-            && api_key(upstream).is_ok_and(|key| !key.starts_with("sk-")))
+            && provider_key_from_env(upstream, &[ENV_KEY]).is_ok_and(|key| !key.starts_with("sk-")))
     {
         return false;
     }
@@ -308,7 +298,7 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let key = api_key(upstream)?;
+    let key = provider_key_from_env(upstream, &[ENV_KEY])?;
     if operation == "models" {
         return Ok(native_stream::response(
             200,

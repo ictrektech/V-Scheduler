@@ -54,6 +54,22 @@ fn provider_key(upstream: &Upstream) -> Api<&str> {
         })
 }
 
+fn credential_environment_supported(upstream: &Upstream, keys: &[&str]) -> bool {
+    upstream.provider_credentials["env"].as_object().is_none_or(|values| {
+        values.keys().all(|key| keys.contains(&key.as_str()))
+    })
+}
+
+fn environment_value<'a>(upstream: &'a Upstream, key: &str) -> Option<&'a str> {
+    upstream.provider_credentials["env"][key].as_str().filter(|value| !value.is_empty())
+}
+
+fn provider_key_from_env<'a>(upstream: &'a Upstream, keys: &[&str]) -> Api<&'a str> {
+    provider_key(upstream).or_else(|error| {
+        keys.iter().find_map(|key| environment_value(upstream, key)).ok_or(error)
+    })
+}
+
 fn estimated_tokens(context: &Value) -> u64 {
     let length =
         |value: &Value| value.as_str().map_or(0, |text| text.encode_utf16().count()) as u64;

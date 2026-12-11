@@ -4,6 +4,23 @@ use serde::Deserialize;
 
 const PROVIDER: &str = "anthropic";
 const DEFAULT_BASE: &str = "https://api.anthropic.com";
+const AUTH_TOKEN: &str = "ANTHROPIC_AUTH_TOKEN";
+const ENV_KEYS: [&str; 2] = ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+
+enum Auth<'a> {
+    Key(&'a str),
+    Bearer(&'a str),
+}
+
+fn auth(upstream: &Upstream) -> Api<Auth<'_>> {
+    if let Ok(key) = provider_key(upstream) {
+        return Ok(Auth::Key(key));
+    }
+    if let Some(token) = environment_value(upstream, AUTH_TOKEN) {
+        return Ok(Auth::Bearer(token));
+    }
+    provider_key_from_env(upstream, &ENV_KEYS).map(Auth::Key)
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,10 +51,9 @@ fn model(body: &Value) -> Option<&'static Model> {
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
     if upstream.provider != PROVIDER
         || upstream.provider_credentials["type"] == "oauth"
-        || upstream.provider_credentials["env"]
-            .as_object()
-            .is_some_and(|env| !env.is_empty())
-        || provider_key(upstream).is_ok_and(|key| key.contains("sk-ant-oat"))
+        || !credential_environment_supported(upstream, &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1]])
+        || auth(upstream)
+            .is_ok_and(|auth| matches!(auth, Auth::Key(key) if key.contains("sk-ant-oat")))
     {
         return false;
     }
@@ -302,7 +318,7 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let key = provider_key(upstream)?;
+    let auth = auth(upstream)?;
     if operation == "models" {
         return Ok(native_stream::response(
             200,
@@ -321,9 +337,12 @@ pub(super) async fn call(
     let mut request = gateway
         .client
         .post(format!("{}/v1/messages", base.trim_end_matches('/')))
-        .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .timeout(Duration::from_secs(120));
+    request = match auth {
+        Auth::Key(key) => request.header("x-api-key", key),
+        Auth::Bearer(token) => request.bearer_auth(token),
+    };
     if let Some(beta) = body_wire["betas"][0].as_str() {
         request = request.header("anthropic-beta", beta);
         body_wire.as_object_mut().unwrap().remove("betas");
@@ -370,7 +389,11 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let fixture = Router::new().route("/v1/messages", axum::routing::post(
             |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
-                assert_eq!(headers["x-api-key"], "fixture-key");
+                match (headers.get("x-api-key"), headers.get("authorization")) {
+                    (Some(key), None) => assert_eq!(key, "fixture-key"),
+                    (None, Some(token)) => assert_eq!(token, "Bearer fixture-bearer"),
+                    _ => panic!("unexpected Anthropic fixture credentials"),
+                }
                 assert_eq!(headers["anthropic-version"], "2023-06-01");
                 assert_eq!(body["system"][0]["text"], "Instruction");
                 assert_eq!(body["thinking"]["type"], "disabled");
@@ -396,7 +419,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
         let root = crate::router::tests::temp();
         let gateway = crate::router::tests::gateway(&root, Router::new());
-        let upstream = Upstream {
+        let mut upstream = Upstream {
             provider: PROVIDER.into(),
             base_url: base,
             api_key: "fixture-key".into(),
@@ -428,6 +451,11 @@ mod tests {
         );
         for stream in [false, true] {
             body["stream"] = json!(stream);
+            if stream {
+                upstream.api_key.clear();
+                upstream.provider_credentials =
+                    json!({"type":"api_key","env":{"ANTHROPIC_AUTH_TOKEN":"fixture-bearer"}});
+            }
             let response = super::super::response(&gateway, &upstream, "chat", body.clone())
                 .await
                 .unwrap();
