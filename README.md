@@ -451,9 +451,10 @@ V-Voice 自动绑定与其他执行应用一样，使用本机新鲜心跳中的
 Image Studio 声明可重跑能力后，Scheduler 为新的执行策略建立独立的已校准执行器身份，
 在空闲时迁移绑定并保留预算、共享目录和凭证；不会覆盖管理员对旧执行器的编辑或禁用。
 
-在已同步的构建机上运行 `python3 scripts/e2e-image-policy-migration.py`，可验证
+在已同步的构建机上设置 `SCHEDULER_TEST_RUNTIME` 为已载入的 V-Scheduler 运行镜像，
+从 `backend/` 运行 `cargo test --locked --test image_policy_migration image_restart_policy_migration_acceptance -- --exact --ignored`，可验证
 旧策略升级、空发现期间的管理员禁用保护、显式恢复后的身份迁移及预算/凭证保留。
-该隔离协议测试使用临时 PostgreSQL、Node 服务及 Rust 控制器，测试模型声明不是生产校准。
+该隔离协议测试使用临时 PostgreSQL、Rust 协议模拟服务及控制器。测试审批只用于隔离环境。
 
 自动绑定继续保留旧执行端严格校验的兼容地址；新应用的公开接入仍推荐使用
 `v-scheduler`。执行策略迁移等待已有排队任务完成或取消，避免旧任务失去执行器。
