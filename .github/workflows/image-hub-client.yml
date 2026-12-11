@@ -50,7 +50,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y musl-tools
           printf 'CC_%s=%s\n' "${TARGET//-/_}" "$(command -v musl-gcc)" >> "$GITHUB_ENV"
-          printf 'CARGO_TARGET_%s_LINKER=%s\n' "$(tr '[:lower:]-' '[:upper:]_' <<< "$TARGET")" "$(command -v musl-gcc)" >> "$GITHUB_ENV"
+          if [[ "$TARGET" == aarch64-unknown-linux-musl ]]; then
+            printf 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=%s\n' "$(command -v musl-gcc)" >> "$GITHUB_ENV"
+          fi
           echo "XZ2_STATIC=1" >> "$GITHUB_ENV"
 
       - name: Test the client and build the platform binary
