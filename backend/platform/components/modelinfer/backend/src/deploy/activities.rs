@@ -1547,7 +1547,7 @@ impl DeployActivities {
     ) {
         let step = match result {
             Ok(detail) => monitor::store::MonitorStep::new(name, title).done(true, detail.clone()),
-            Err(e) => monitor::store::MonitorStep::new(name, title).done(false, e.msg.clone()),
+            Err(e) => monitor::store::MonitorStep::new(name, title).done(false, format!("[{}] {}", e.code, e.msg)),
         };
         if let Err(e) = monitor::store::append_step(&self.deps.db, node_id, component, step).await {
             tracing::warn!(target: "modelinfer_monitor", error = %e.msg, "记录监控步骤失败（忽略）");
@@ -1627,6 +1627,7 @@ impl DeployActivities {
             .unwrap_or_default();
         let hub = RealImageHubClient::from_config(&self.deps.image_hub);
         let workdir = monitor::monitor_workdir(&node.id);
+        let progress = monitor::store::ImageProgress { db: self.deps.db.clone(), node_id: node.id.clone(), component: kind.as_str().to_string() };
         let res = monitor::ensure_component_image(
             self.deps.ssh.as_ref(),
             &hub,
@@ -1636,6 +1637,7 @@ impl DeployActivities {
             &target,
             &workdir,
             &comp.image,
+            Some(&progress),
         )
         .await
         .map(|pulled| if pulled { format!("已从 image-hub 拉取 {}", comp.image) } else { format!("节点本地已具备 {}", comp.image) })
@@ -1734,15 +1736,20 @@ impl DeployActivities {
         req: MonitorFailReq,
     ) -> Result<(), ActivityError> {
         let kind = monitor::ComponentKind::parse(&req.component).unwrap_or(monitor::ComponentKind::NodeExporter);
+        // Preserve the activity's concrete failure instead of Temporal's generic wrapper.
+        let error = monitor::store::get(&self.deps.db, &req.node_id, kind.as_str()).await
+            .ok().flatten().and_then(|row| serde_json::from_str::<Vec<monitor::store::MonitorStep>>(&row.steps_json).ok())
+            .and_then(|steps| steps.into_iter().rev().find(|step| step.name == req.stage && step.state == "failed"))
+            .map(|step| step.detail).unwrap_or(req.error);
         self.monitor_record(
             &req.node_id,
             kind.as_str(),
             &req.stage,
             &req.stage,
-            &Err(ModelinferError::new(codes::MONITOR_DEPLOY_FAILED, req.error.clone())),
+            &Err(ModelinferError::new(codes::MONITOR_DEPLOY_FAILED, error.clone())),
         )
         .await;
-        monitor::store::finish(&self.deps.db, &req.node_id, kind.as_str(), monitor::store::state::FAILED, &req.error)
+        monitor::store::finish(&self.deps.db, &req.node_id, kind.as_str(), monitor::store::state::FAILED, &error)
             .await
             .map_err(map_err)?;
         Ok(())

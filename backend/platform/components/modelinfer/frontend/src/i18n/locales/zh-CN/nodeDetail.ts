@@ -63,9 +63,9 @@ export default {
     componentEmpty: '尚未发起该组件部署',
     unknownImage: '对应镜像',
     imageHub: {
-      missing: '需要前往 image-hub，下载 {image} 镜像后重新部署。',
-      pullFailed: '经 image-hub 拉取 {image} 镜像失败，请前往 image-hub 确认镜像可下载后重新部署。',
-      unreachable: '无法连接 image-hub 获取 {image} 镜像，请检查 image-hub 地址与网络，或前往 image-hub 下载后重新部署。',
+      missing: '依赖镜像 {image} 尚未准备好。点击「部署 / 重新部署」将自动下载并分发，无需手动下载。',
+      pullFailed: '自动准备镜像 {image} 失败。请查看「部署进度」中的具体原因，恢复网络或修正镜像配置后点击重新部署。',
+      unreachable: '内置镜像中心或节点分发通路不可达，无法准备 {image}。请查看「部署进度」并检查连接后重试。',
     },
     openImageHub: '前往 image-hub 下载镜像',
   },

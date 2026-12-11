@@ -3,7 +3,6 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { NodeMonitor } from '@/api/nodes';
-import { openResourceHub } from '@/platform/resource-hub';
 import { monitorImageHubGuidance } from '@/utils/monitorError';
 
 const props = defineProps<{ monitor: NodeMonitor }>();
@@ -21,9 +20,6 @@ const hint = computed(() =>
 <template>
   <div v-if="guidance" class="mi-image-hub-hint">
     <span class="mi-image-hub-hint__text">{{ hint }}</span>
-    <a-button type="link" size="small" @click="openResourceHub('images')">
-      {{ t('nodeDetail.monitor.openImageHub') }}
-    </a-button>
   </div>
 </template>
 

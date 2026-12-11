@@ -660,9 +660,9 @@
       "componentEmpty": "尚未發起該元件部署",
       "unknownImage": "對應映像檔",
       "imageHub": {
-        "missing": "需要前往 image-hub，下載 {image} 映像檔後重新部署。",
-        "pullFailed": "經 image-hub 拉取 {image} 映像檔失敗，請前往 image-hub 確認映像檔可下載後重新部署。",
-        "unreachable": "無法連線 image-hub 獲取 {image} 映像檔，請檢查 image-hub 地址與網路，或前往 image-hub 下載後重新部署。"
+        "missing": "依賴映像 {image} 尚未準備好。按「部署 / 重新部署」會自動下載及分發，無需手動下載。",
+        "pullFailed": "自動準備映像 {image} 失敗。請查看「部署進度」的具體原因，恢復連線或修正設定後重新部署。",
+        "unreachable": "內建映像服務或節點分發通路無法連線，無法準備 {image}。請查看「部署進度」並檢查連線後重試。"
       },
       "openImageHub": "前往 image-hub 下載映像檔"
     },

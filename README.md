@@ -640,3 +640,11 @@ A VOS administrator can enable or cancel direct admission in Models & Providers 
 参考图许可由 Scheduler 自动绑定下发：匹配标定中 reference_allowed=true 的模型进入排序后的 reference_models；省略或 false 默认不授权，非布尔值产生 invalid reference approval。异步绑定始终携带该数组，同步绑定不携带。该服务间字段不改变任务、许可或远端登记 API，接收应用须支持它才可使用参考图。可在「节点管理 → 应用统一接入」检查接入与预算，并在「API 文档 → 应用接入」查看契约。
 
 Scheduler automatic binding sends reference-image approval: models with reference_allowed=true in matching calibrations enter the sorted reference_models array. Omitted or false means no approval; non-boolean values produce invalid reference approval. Asynchronous bindings always include the array; synchronous bindings omit it. This service-to-service field does not change task, permit or remote registration APIs. The receiving application must support it to use reference images. Check integration and budgets in Node management → Unified application integration; read the contract in API documentation → Application integration.
+
+## 节点监控依赖自动准备 / Automatic monitoring dependencies
+
+在「推理部署 → 节点监控」添加节点或点击「部署 / 重新部署」后，系统复用节点管理中保存的连接和权限：先使用节点已有镜像，缺失时自动下载到内置镜像中心，再分发并启动监控。计算节点无需访问外网。「部署进度」显示下载、分发和具体错误；恢复连接后在当前页面重新部署即可。首次下载需要主节点能访问镜像源，已有镜像可离线复用。
+
+In Inference Deployments → Node Monitoring, adding a node or clicking Deploy / Redeploy uses the connection and permissions saved in Node Management. Existing node images are reused; missing dependencies are downloaded into the built-in image service, delivered to the node, and started automatically. Compute nodes need no Internet access. Deploy Progress shows download, delivery and concrete failures. Restore connectivity and redeploy on the same page. First downloads require upstream access from the primary; cached images can be reused offline.
+
+See [node monitoring API and recovery](docs/node-management.md#monitoring-dependencies).

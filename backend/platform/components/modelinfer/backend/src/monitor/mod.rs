@@ -733,8 +733,8 @@ pub async fn verify_component(
 ///
 /// 返回是否执行了拉取。**绝不**直接 `docker pull`（算力节点无外网）：
 /// - 节点本地已有 → `Ok(false)`（零副作用）；
-/// - 节点与 image-hub 均无 → `20737`（中止）；
-/// - 拉取失败 / 拉取后仍缺失 → `20738`。
+/// - 节点与内置镜像中心均无 → 自动下载到镜像中心，再向节点分发；
+/// - 下载或分发失败 → `20738`；下载完成但镜像仍缺失 → `20737`。
 #[allow(clippy::too_many_arguments)] // 镜像分发编排的显式依赖（SSH/registry/源地址/配置/目标/目录/镜像）
 pub async fn ensure_component_image(
     ssh: &dyn SshExec,
@@ -745,6 +745,7 @@ pub async fn ensure_component_image(
     target: &SshTarget,
     workdir: &str,
     image: &str,
+    progress: Option<&dyn crate::images::ImageDownloadProgress>,
 ) -> Result<bool, ModelinferError> {
     let (repository, tag) = crate::images::normalize_image_ref(image)?;
     let full = format!("{repository}:{tag}");
@@ -754,10 +755,14 @@ pub async fn ensure_component_image(
     }
     // 2. image-hub 存在性
     if !hub.manifest_exists(&repository, &tag).await? {
-        return Err(ModelinferError::new(
-            codes::MONITOR_IMAGE_UNAVAILABLE,
-            format!("监控镜像在节点与 image-hub 上均不存在，已中止（不会直接 docker pull）: {full}"),
-        ));
+        hub.download_image(&repository, &tag, progress).await?;
+        if !hub.manifest_exists(&repository, &tag).await? {
+            return Err(ModelinferError::new(codes::MONITOR_IMAGE_UNAVAILABLE,
+                format!("Monitoring image download finished but the manifest is missing: {full}")));
+        }
+    }
+    if let Some(progress) = progress {
+        progress.update(&format!("Distributing monitoring image to node: {full}")).await;
     }
     // 3. 经 image-hub.sh 拉取
     let addr = crate::images::checked_pull_addr(ssh, srcip, cfg, candidates, target).await?;
@@ -1009,6 +1014,7 @@ mod tests {
             &target,
             "/opt/modelinfer/monitor",
             DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE,
+            None,
         )
         .await
         .unwrap();
@@ -1031,6 +1037,7 @@ mod tests {
             &target,
             "/opt/modelinfer/monitor",
             DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE,
+            None,
         )
         .await
         .unwrap_err();

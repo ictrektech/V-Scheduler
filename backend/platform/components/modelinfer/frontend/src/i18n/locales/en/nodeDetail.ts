@@ -63,9 +63,9 @@ export default {
     componentEmpty: 'Deployment for this component has not been triggered yet',
     unknownImage: 'the required image',
     imageHub: {
-      missing: 'Open image-hub and download the {image} image, then redeploy.',
-      pullFailed: 'Pulling the {image} image via image-hub failed. Open image-hub to verify the image is available, then redeploy.',
-      unreachable: 'The image-hub could not be reached to obtain the {image} image. Check the image-hub address and network, or download it in image-hub, then redeploy.',
+      missing: 'The dependency image {image} is not ready. Click Deploy / Redeploy to download and distribute it automatically; no manual download is needed.',
+      pullFailed: 'Automatic preparation of {image} failed. Check Deploy Progress for the cause, restore connectivity or correct the image configuration, then redeploy.',
+      unreachable: 'The built-in image service or node delivery route is unreachable for {image}. Check Deploy Progress and connectivity, then redeploy.',
     },
     openImageHub: 'Download image in image-hub',
   },

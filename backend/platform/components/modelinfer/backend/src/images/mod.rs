@@ -409,11 +409,22 @@ pub fn pick_hub_host(input: &HubHostInput<'_>) -> Option<String> {
     None
 }
 
-/// image-hub registry 只读客户端（存在性判定）
+mod monitor_download;
+
+#[async_trait]
+pub trait ImageDownloadProgress: Send + Sync {
+    async fn update(&self, detail: &str);
+}
+
+/// Registry lookup and automatic preparation of monitoring dependencies.
 #[async_trait]
 pub trait ImageHubClient: Send + Sync {
     /// `HEAD /v2/<repository>/manifests/<tag>`：`Ok(true)` 存在、`Ok(false)` 不存在
     async fn manifest_exists(&self, repository: &str, tag: &str) -> Result<bool, ModelinferError>;
+    async fn download_image(&self, repository: &str, tag: &str, _progress: Option<&dyn ImageDownloadProgress>) -> Result<(), ModelinferError> {
+        Err(ModelinferError::new(codes::MONITOR_IMAGE_UNAVAILABLE,
+            format!("Automatic monitor image download is unavailable: {repository}:{tag}")))
+    }
 }
 
 /// 生产实现（reqwest，registry v2 只读 HEAD）
@@ -425,6 +436,7 @@ pub struct RealImageHubClient {
 impl RealImageHubClient {
     pub fn new(base: impl Into<String>) -> Self {
         let client = reqwest::Client::builder()
+            .no_proxy()
             .timeout(Duration::from_secs(15))
             .build()
             .unwrap_or_default();
@@ -447,6 +459,12 @@ application/vnd.oci.image.index.v1+json";
 
 #[async_trait]
 impl ImageHubClient for RealImageHubClient {
+    async fn download_image(&self, repository: &str, tag: &str, progress: Option<&dyn ImageDownloadProgress>) -> Result<(), ModelinferError> {
+        let api = std::env::var("MODELINFER_IMAGE_HUB_API_URL").map_err(|_| ModelinferError::new(
+            codes::MONITOR_IMAGE_UNAVAILABLE, "Monitoring image download API is not configured"))?;
+        self.download_monitor_image(&api, repository, tag, progress).await
+    }
+
     async fn manifest_exists(&self, repository: &str, tag: &str) -> Result<bool, ModelinferError> {
         let url = format!("{}/v2/{}/manifests/{}", self.base, repository, tag);
         let resp = self

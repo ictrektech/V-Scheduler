@@ -91,6 +91,7 @@ pub fn start(database_url: &str) -> Option<tokio::task::JoinHandle<()>> {
                 .env("VOS_MODELINFER_TASK_QUEUE", "v-scheduler-inference")
                 .env("MODELINFER_PLATFORM_APP_ID", "com.ictrek.v-scheduler")
                 .env("MODELINFER_MODEL_HUB_DIR", "/data")
+                .env("MODELINFER_IMAGE_HUB_API_URL", crate::image_hub_runtime::ORIGIN)
                 .env_remove("SCHEDULER_PGV_BOOTSTRAP_PASSWORD")
                 .stdin(Stdio::null())
                 .kill_on_drop(true)

@@ -81,3 +81,51 @@ Node Management, Execution resources, and Application backends show the scanned 
 SSH 节点会在后台轮询复验已保存的连接。鉴权失败、sudo 权限不足、超时和无法连接分别显示，保留上次扫描的主机名和 Profile。VOS 登录失效时应用会尝试续期，并在当前页面重试读取。
 
 The scheduler rechecks saved SSH connections in the background. It distinguishes rejected credentials, sudo authorization, timeouts, and unreachable hosts while preserving the last scanned hostname and profile. When a VOS session expires, the app attempts to renew it and retries reads on the current page.
+
+
+<a id="monitoring-dependencies"></a>
+## 节点监控依赖 / Monitoring dependencies
+
+在「推理部署 → 节点监控」添加节点或点击「部署 / 重新部署」后，系统复用节点管理中保存的连接和权限：先使用节点已有镜像，缺失时自动下载到内置镜像中心，再分发并启动监控。计算节点无需访问外网。「部署进度」显示下载、分发和具体错误；恢复连接后在当前页面重新部署即可。首次下载需要主节点能访问镜像源，已有镜像可离线复用。
+
+In Inference Deployments → Node Monitoring, adding a node or clicking Deploy / Redeploy uses the connection and permissions saved in Node Management. Existing node images are reused; missing dependencies are downloaded into the built-in image service, delivered to the node, and started automatically. Compute nodes need no Internet access. Deploy Progress shows download, delivery and concrete failures. Restore connectivity and redeploy on the same page. First downloads require upstream access from the primary; cached images can be reused offline.
+
+主节点保存镜像中心已有的上游认证和代理配置，下载时复用这些配置。下载固定的监控镜像标签并保留全部平台，以支持主节点和计算节点架构不同。并发节点复用同一镜像下载；重新部署会接续仍在运行的下载任务。不会因重复部署强制重拉节点已缓存镜像。节点身份、SSH 密码/私钥、sudo 与本机执行权限仍由节点管理统一维护。
+
+Downloads reuse the image service’s saved registry authentication and proxy configuration. Exact monitoring tags are downloaded for all platforms, supporting different primary/compute architectures. Concurrent nodes share a download; redeployment reuses a still-running transfer. Cached node images are not forcibly pulled again. Node identities, SSH passwords/keys, sudo and local execution permissions remain owned by Node Management.
+
+### API
+
+监控接口与字段保持兼容：管理员使用现有 VOS Bearer 令牌，POST /inference/runtime/nodes/{id}/monitor/deploy 无请求体，GET /inference/runtime/nodes/{id}/monitor 查询组件和步骤。组件状态为 pending、deploying、deployed、failed；steps 的状态为 running、succeeded、failed。ensure-image 步骤现在包含自动下载进度，last_error 保留具体失败原因。
+
+The monitoring API and fields remain compatible. Administrators use their existing VOS Bearer token: POST /inference/runtime/nodes/{id}/monitor/deploy has no request body; GET /inference/runtime/nodes/{id}/monitor returns components and steps. Component states are pending, deploying, deployed and failed; step states are running, succeeded and failed. The ensure-image step now includes automatic download progress, and last_error preserves the concrete cause.
+
+- Base: `/api/com.ictrek.v-scheduler/scheduler/api/v1` under VOS; direct controller base `http://<host>:<controller-port>/api/v1` (default port 38120). HTTPS is provided by VOS. Header: `Authorization: Bearer <VOS administrator access token>`. Use the existing VOS login/iframe bridge; no separate node credentials are sent to monitoring APIs. JSON responses use `Content-Type: application/json`.
+- `{id}` is the existing node ID returned by the node inventory, not a host address. POST has no query/body fields and returns the current snapshot after starting applicable workflows; HTTP success does not mean deployment is complete. Poll GET every three seconds until each component is `deployed` or `failed`. GET has no query/body fields. Responses can still contain the previous snapshot immediately after POST. Redeploy only once per attempt; POST has no idempotency key. There is no cancellation endpoint for the monitoring workflow.
+- `{id}` 为节点清单的现有 ID，不是主机地址。POST 无查询参数或请求体，异步触发适用组件部署后返回当前快照；HTTP 成功不表示部署完成。每三秒轮询 GET，直到组件为 `deployed` 或 `failed`。刚触发时可能仍读到上次快照。每次重试只点一次，POST 无幂等键，监控工作流无取消接口。
+- Response: The inference runtime envelope is `{code, category, data, msg, version}`; `data` is `{node_id: string, components: MonitorView[]}`. `code=0` means the API operation succeeded. Inspect component states for async errors. / 响应沿用推理运行时的 envelope，异步错误需检查组件状态。
+
+| MonitorView field / 字段 | Type and meaning / 类型与含义 |
+| --- | --- |
+| `node_id`, `component`, `category` | Strings; node ID, `node-exporter` or `nvidia-gpu-exporter`, `system` or `gpu`. NVIDIA monitoring is included only for applicable hardware. / 节点 ID、组件类型与指标分类；GPU 组件按硬件适用性返回。 |
+| `state` | `pending`: not started; `deploying`: working; `deployed`: verified; `failed`: retry after resolving error. / 未开始、部署中、验证成功、失败待重试。 |
+| `service_id`, `service_name`, `image`, `workflow_id` | Strings; monitoring service identity, exact image and workflow ID; empty before available. / 服务标识、精确镜像和工作流 ID，尚未生成时为空字符串。 |
+| `last_error` | String; empty without failure, otherwise concrete dynamic cause (including image-service code when available). / 无错误为空，否则为具体动态原因。 |
+| `steps` | Array of `{name,title,state,detail,started_at,finished_at}`; empty before start. `name`: `prepare`, `ensure-image`, `deploy`, `register-consul`, `verify`, `finish`; `title/detail`: display text; `state`: `running`, `succeeded`, `failed`; timestamps strings; `finished_at` null while running. / 步骤数组，开始前为空；详情含下载和分发进度，未结束时间为 null。 |
+| `deployed_at` | Nullable timestamp string, last successful deployment. / 上次部署成功时间。 |
+| `created_at`, `updated_at` | Timestamp strings, empty for an unpersisted pending view. / 创建和更新时间，未持久化的待部署视图为空。 |
+
+Preparation failures retain the existing codes: `20737` means the required image is still missing or automatic download is not configured; `20738` means upstream download, cancellation, timeout or node delivery failed; `20730` means registry lookup/address/reachability failed. An upstream download is bounded to 30 minutes per attempt with two retries; the monitoring waiter waits up to one hour and a retry resumes an existing active transfer. A transfer succeeding without a visible manifest is a failure, never a successful deployment. Generic VOS authentication/authorization failures remain HTTP 401/403; unknown node and workflow errors retain the runtime API's existing error envelope. No inference request routes, resource admission or execution permissions change.
+
+准备失败保留原错误码：`20737` 为镜像仍缺失或自动下载未配置；`20738` 为下载、取消、超时或节点分发失败；`20730` 为镜像仓库查询、地址或连接失败。上游每次下载限时 30 分钟并重试两次，监控等待最多一小时，重新部署可接续已有任务。下载成功却查不到 manifest 仍算失败。VOS 鉴权失败保持 HTTP 401/403，未知节点和工作流异常沿用原运行时错误响应。推理请求路由、资源准入和执行权限不变。
+
+```sh
+curl -fsS -X POST "$BASE/inference/runtime/nodes/$NODE_ID/monitor/deploy" -H "Authorization: Bearer $VOS_TOKEN"
+curl -fsS "$BASE/inference/runtime/nodes/$NODE_ID/monitor" -H "Authorization: Bearer $VOS_TOKEN"
+```
+
+### 统一节点接入 / Shared node access
+
+节点管理保存节点身份、硬件 Profile、连接方式和凭据。应用后端部署（`/backend-deployments`）、远程 Ollama（`/ollama-nodes`）、权重传输及推理镜像操作复用内部 node-manager 接口；内置推理部署和监控工作流读取同一节点记录，通过 `nodes::ssh_target_of` 与 `SshExec` 复用 SSH / 本机执行、sudo 和宿主机权限检查。它们不要求用户在各功能重新填写连接信息。节点清单或监控在线不等于已获得推理资源准入，执行器心跳和批准预算仍分别校验。
+
+Node Management owns identities, hardware profiles, connection modes and credentials. Application backend deployments (`/backend-deployments`), remote Ollama (`/ollama-nodes`), weight transfers and inference image operations reuse the internal node-manager API. Embedded inference and monitoring workflows read the same node records and use `nodes::ssh_target_of` and `SshExec` for SSH/local execution, sudo and host-access checks. Users do not enter separate connection details for each feature. Inventory visibility and healthy monitoring do not grant inference admission; executor heartbeats and approved budgets are checked separately.

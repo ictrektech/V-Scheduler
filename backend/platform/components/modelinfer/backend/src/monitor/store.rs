@@ -231,7 +231,13 @@ pub async fn append_step(
         return Ok(());
     };
     let mut steps: Vec<MonitorStep> = serde_json::from_str(&existing.steps_json).unwrap_or_default();
-    steps.push(step);
+    if let Some(previous) = steps.iter_mut().rev().find(|old| old.name == step.name) {
+        let started_at = previous.started_at.clone();
+        *previous = step;
+        previous.started_at = started_at;
+    } else {
+        steps.push(step);
+    }
     let mut am: node_monitor::ActiveModel = existing.into();
     am.steps_json = Set(serde_json::to_string(&steps).unwrap_or_else(|_| "[]".into()));
     am.updated_at = Set(time::now_iso());
@@ -366,6 +372,21 @@ mod tests {
     use crate::db;
 
     #[tokio::test]
+    async fn progress_replaces_step_and_keeps_start_time() {
+        let db = db::connect("sqlite::memory:").await.unwrap();
+        begin(&db, "n1", "node-exporter", "wf", "image", "system", "service-id", "service-name").await.unwrap();
+        let first = MonitorStep::new("ensure-image", "Image");
+        let started = first.started_at.clone();
+        append_step(&db, "n1", "node-exporter", first).await.unwrap();
+        append_step(&db, "n1", "node-exporter", MonitorStep::new("ensure-image", "Image").done(false, "[20738] upstream unavailable")).await.unwrap();
+        let view = view_of(&db, "n1", "node-exporter").await.unwrap();
+        assert_eq!(view.steps.len(), 1);
+        assert_eq!(view.steps[0].started_at, started);
+        assert_eq!(view.steps[0].state, "failed");
+        assert!(view.steps[0].detail.contains("upstream unavailable"));
+    }
+
+    #[tokio::test]
     async fn begin_append_finish_roundtrip_multi_component() {
         let db = db::connect("sqlite::memory:").await.unwrap();
         view_of(&db, "n1", "node-exporter").await.unwrap(); // 空态
@@ -435,5 +456,21 @@ mod tests {
         assert_eq!(v.state, "failed");
         assert_eq!(v.last_error, "boom");
         assert_eq!(v.category, "gpu");
+    }
+}
+/// The existing deployment progress panel also reports the internal download task.
+pub struct ImageProgress {
+    pub db: DatabaseConnection,
+    pub node_id: String,
+    pub component: String,
+}
+#[async_trait::async_trait]
+impl crate::images::ImageDownloadProgress for ImageProgress {
+    async fn update(&self, detail: &str) {
+        let mut step = MonitorStep::new("ensure-image", "Prepare monitoring image");
+        step.detail = detail.to_owned();
+        if let Err(error) = append_step(&self.db, &self.node_id, &self.component, step).await {
+            tracing::warn!(code = error.code, "Unable to record monitor image progress");
+        }
     }
 }
