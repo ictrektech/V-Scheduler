@@ -564,6 +564,8 @@ Auto 卡片提供「配置候选与策略」入口，作为内置路由显示，
 
 发布时可设置 `SCHEDULER_IMAGE_TAG_SUFFIX=auto87` 再运行原有 `build_image.sh --sheet ...`，生成 `arm_YYYYMMDD_auto87` / `amd_YYYYMMDD_auto87` 独立标签，避免 VOS 拉取同名日期标签时覆盖刚构建镜像的引用；Feishu 仍由脚本记录完整标签。
 
+镜像构建入口由 Rust 发布工具执行，构建机需提供 Cargo、Docker Buildx 和 tar。用 `--dry-run` 核对架构、Feishu 工作表和镜像标签。正式执行会验证镜像内的前端、推理目录和服务二进制，推送并检查注册表清单，再将标签写入选定工作表并读回确认。
+
 镜像发布前检查文件系统层数，最多 120 层，为 Docker 的可写层保留空间。若 `--application-only` 的基础镜像已接近上限，请去掉该参数并在对应架构构建机上做完整构建。此检查只影响镜像发布流程，应用 API 保持兼容。
 
 Auto 支持 Anthropic Messages（`POST /v1/messages`），可选原生 Anthropic 或由网关转换到 Chat Completions 的候选模型。普通和流式请求示例见应用内「API 文档 → 应用接入」。

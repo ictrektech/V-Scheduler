@@ -6,8 +6,8 @@ use std::{collections::BTreeMap, fs, path::Path, time::Duration};
 
 const BASE: &str = "https://open.feishu.cn/open-apis";
 const SPREADSHEET: &str = "Htotsn3oahO1zxt73YMcaB1zn8e";
-const REGISTRY: &str = "swr.cn-southwest-2.myhuaweicloud.com/ictrek";
-const SCHEDULER: &str = "v-scheduler";
+pub(super) const REGISTRY: &str = "swr.cn-southwest-2.myhuaweicloud.com/ictrek";
+pub(super) const SCHEDULER: &str = "v-scheduler";
 const OLLAMA: &str = "ollama_server";
 
 struct Component {
@@ -147,6 +147,149 @@ fn range(client: &Client, token: &str, tab: &str, cells: &str) -> Result<Value> 
     Ok(value["data"]["valueRange"]["values"].clone())
 }
 
+fn sheet_metadata(client: &Client, token: &str) -> Result<Value> {
+    response(
+        client
+            .get(format!(
+                "{BASE}/sheets/v3/spreadsheets/{SPREADSHEET}/sheets/query"
+            ))
+            .bearer_auth(token),
+    )
+}
+
+pub(super) struct ReleaseSheet {
+    client: Client,
+    token: String,
+    id: String,
+    columns: usize,
+}
+
+impl ReleaseSheet {
+    pub(super) fn open(credentials: &Path, title: &str) -> Result<Self> {
+        let client = Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        let token =
+            tenant_token(&client, credentials).context("read write-capable Feishu credentials")?;
+        let sheets = sheet_metadata(&client, &token)?;
+        let sheet = sheets["data"]["sheets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|sheet| sheet["title"] == title)
+            .with_context(|| format!("sheet title not found: {title}"))?;
+        let id = sheet["sheet_id"]
+            .as_str()
+            .context("release sheet ID is missing")?
+            .to_owned();
+        let columns = sheet["grid_properties"]["column_count"]
+            .as_u64()
+            .context("release sheet column count is missing")?
+            .try_into()?;
+        Ok(Self {
+            client,
+            token,
+            id,
+            columns,
+        })
+    }
+
+    fn get(&self, cells: &str) -> Result<Value> {
+        range(&self.client, &self.token, &self.id, cells)
+    }
+
+    fn change_dimension(&self, action: &str, payload: Value) -> Result<()> {
+        let url = format!("{BASE}/sheets/v2/spreadsheets/{SPREADSHEET}/{action}");
+        response(
+            self.client
+                .post(url)
+                .bearer_auth(&self.token)
+                .json(&payload),
+        )?;
+        Ok(())
+    }
+
+    fn write(&self, cells: &str, values: Value) -> Result<()> {
+        let url = format!("{BASE}/sheets/v2/spreadsheets/{SPREADSHEET}/values");
+        response(self.client.put(url).bearer_auth(&self.token).json(&json!({
+            "valueRange":{"range":format!("{}!{cells}", self.id), "values":values}
+        })))?;
+        Ok(())
+    }
+
+    pub(super) fn record_scheduler(&self, repository: &str, date: &str, tag: &str) -> Result<()> {
+        let headers = self.get("A1:ZZ2")?;
+        let (index, existing) = release_column(&headers, SCHEDULER);
+        if !existing {
+            if index >= self.columns {
+                self.change_dimension(
+                    "dimension_range",
+                    json!({
+                        "dimension":{"sheetId":self.id,"majorDimension":"COLUMNS","length":1}
+                    }),
+                )?;
+            } else {
+                self.change_dimension("insert_dimension_range", json!({
+                    "dimension":{"sheetId":self.id,"majorDimension":"COLUMNS","startIndex":index,"endIndex":index+1},
+                    "inheritStyle":"BEFORE"
+                }))?;
+            }
+        }
+        let col = column_letter(index + 1);
+        self.write(
+            &format!("{col}1:{col}2"),
+            json!([[SCHEDULER], [repository]]),
+        )?;
+        let dates = self.get("A4:A2000")?;
+        let row = match release_date_row(&dates, date) {
+            Some(row) => row,
+            None => {
+                self.change_dimension("insert_dimension_range", json!({
+                    "dimension":{"sheetId":self.id,"majorDimension":"ROWS","startIndex":3,"endIndex":4},
+                    "inheritStyle":"AFTER"
+                }))?;
+                self.write("A4:A4", json!([[date]]))?;
+                4
+            }
+        };
+        let cells = format!("{col}{row}:{col}{row}");
+        self.write(&cells, json!([[tag]]))?;
+        ensure!(
+            self.get(&cells)? == json!([[tag]]),
+            "Feishu image tag readback mismatch"
+        );
+        Ok(())
+    }
+}
+
+fn release_column(headers: &Value, component: &str) -> (usize, bool) {
+    if let Some(index) = headers[0]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .position(|cell| cell_text(cell) == component)
+    {
+        return (index, true);
+    }
+    let last = headers
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.as_array())
+        .filter_map(|row| row.iter().rposition(|cell| !cell_text(cell).is_empty()))
+        .max()
+        .unwrap_or(0);
+    (last + 1, false)
+}
+
+fn release_date_row(rows: &Value, date: &str) -> Option<usize> {
+    rows.as_array()?
+        .iter()
+        .position(|row| cell_text(&row[0]) == date)
+        .map(|index| index + 4)
+}
+
 fn image(
     client: &Client,
     token: &str,
@@ -192,13 +335,7 @@ pub(super) fn write_images(path: &Path, credentials: [&Path; 2]) -> Result<()> {
         }
     }
     let token = token.context("failed to read Feishu credentials")?;
-    let sheets = response(
-        client
-            .get(format!(
-                "{BASE}/sheets/v3/spreadsheets/{SPREADSHEET}/sheets/query"
-            ))
-            .bearer_auth(&token),
-    )?;
+    let sheets = sheet_metadata(&client, &token)?;
     let sheets: BTreeMap<_, _> = sheets["data"]["sheets"]
         .as_array()
         .context("Feishu returned no sheet list")?
@@ -237,6 +374,17 @@ pub(super) fn write_images(path: &Path, credentials: [&Path; 2]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_release_uses_exact_component_and_existing_date() {
+        let headers = json!([["date","v-scheduler-worker",{"text":"v-scheduler"}],[null,null,"repo","another"]]);
+        assert_eq!(release_column(&headers, SCHEDULER), (2, true));
+        assert_eq!(release_column(&headers, "new-component"), (4, false));
+        assert_eq!(release_column(&Value::Null, "new-component"), (1, false));
+        let dates = json!([[20261212], [], ["20261211"]]);
+        assert_eq!(release_date_row(&dates, "20261211"), Some(6));
+        assert_eq!(release_date_row(&dates, "20261210"), None);
+    }
 
     #[test]
     fn matches_platform_tag_format() {

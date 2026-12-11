@@ -1,5 +1,6 @@
 mod api_documentation;
 mod feishu;
+mod image;
 mod package;
 mod rust_builder;
 mod template;
@@ -168,6 +169,11 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, root, options @ ..]
+            if action == "publish-image" || action == "publish-gateway-image" =>
+        {
+            image::publish(Path::new(root), options, action == "publish-gateway-image")
+        }
         [action, root] if action == "publish-rust-builder" => {
             rust_builder::publish(Path::new(root))
         }
