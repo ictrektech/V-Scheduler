@@ -1,3 +1,5 @@
+#[cfg(any(target_arch = "wasm32", test))]
+mod about;
 #[cfg(target_arch = "wasm32")]
 mod activity;
 #[cfg(target_arch = "wasm32")]
@@ -139,6 +141,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn node_identity() -> u64 {
         run(super::node_identity::display)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn about() -> u64 {
+        run(super::about::render)
     }
 }
 
