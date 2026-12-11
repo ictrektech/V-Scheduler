@@ -15,5 +15,15 @@
   {"id":"claude-sonnet-4-5-20250929","maxTokens":64000},
   {"id":"claude-sonnet-4-6","maxTokens":128000,"adaptive":true},
   {"id":"claude-sonnet-5","maxTokens":128000,"adaptive":true,"extendedEffort":true},
-  {"id":"claude-sonnet-5-5","maxTokens":128000,"sdkOnly":true}
+  {"id":"claude-sonnet-5-5","maxTokens":128000,"sdkOnly":true},
+  {"id":"MiniMax-M2.7","provider":"minimax","context":204800,"maxTokens":131072,"textOnly":true},
+  {"id":"MiniMax-M2.7-highspeed","provider":"minimax","context":204800,"maxTokens":131072,"textOnly":true},
+  {"id":"MiniMax-M3","provider":"minimax","context":1000000,"maxTokens":512000},
+  {"id":"MiniMax-M2.7","provider":"minimax-cn","context":204800,"maxTokens":131072,"textOnly":true},
+  {"id":"MiniMax-M2.7-highspeed","provider":"minimax-cn","context":204800,"maxTokens":131072,"textOnly":true},
+  {"id":"MiniMax-M3","provider":"minimax-cn","context":1000000,"maxTokens":512000},
+  {"id":"k3","provider":"kimi-coding","context":1048576,"maxTokens":131072,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
+  {"id":"k3-256k","provider":"kimi-coding","context":262144,"maxTokens":131072,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
+  {"id":"kimi-for-coding","provider":"kimi-coding","context":1048576,"maxTokens":32768,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
+  {"id":"kimi-for-coding-highspeed","provider":"kimi-coding","context":262144,"maxTokens":32768,"adaptive":true}
 ]

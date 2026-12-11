@@ -12,7 +12,22 @@ enum Auth<'a> {
     Bearer(&'a str),
 }
 
+fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
+    match provider {
+        PROVIDER => Some((DEFAULT_BASE, ENV_KEYS[1])),
+        "kimi-coding" => Some(("https://api.kimi.com/coding", "KIMI_API_KEY")),
+        "minimax" => Some(("https://api.minimax.io/anthropic", "MINIMAX_API_KEY")),
+        "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
+        _ => None,
+    }
+}
+
 fn auth(upstream: &Upstream) -> Api<Auth<'_>> {
+    if upstream.provider != PROVIDER {
+        let (_, key) = endpoint(&upstream.provider)
+            .ok_or_else(|| Failure::new(400, "unknown native provider"))?;
+        return provider_key_from_env(upstream, &[key]).map(Auth::Key);
+    }
     if let Ok(key) = provider_key(upstream) {
         return Ok(Auth::Key(key));
     }
@@ -37,6 +52,20 @@ struct Model {
     extended_effort: bool,
     #[serde(default)]
     small_context: bool,
+    provider: Option<String>,
+    context: Option<u64>,
+    #[serde(default)]
+    text_only: bool,
+    #[serde(default)]
+    omit_disabled: bool,
+    #[serde(default)]
+    effort: Value,
+}
+
+impl Model {
+    fn provider(&self) -> &str {
+        self.provider.as_deref().unwrap_or(PROVIDER)
+    }
 }
 
 fn catalog() -> &'static [Model] {
@@ -44,23 +73,35 @@ fn catalog() -> &'static [Model] {
     CATALOG.get_or_init(|| serde_json::from_str(include_str!("anthropic-catalog.json")).unwrap())
 }
 
-fn model(body: &Value) -> Option<&'static Model> {
-    catalog().iter().find(|model| body["model"] == model.id)
+fn model_for(provider: &str, body: &Value) -> Option<&'static Model> {
+    catalog()
+        .iter()
+        .find(|model| body["model"] == model.id && model.provider() == provider)
 }
 
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
-    if upstream.provider != PROVIDER
-        || upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1]])
-        || auth(upstream)
-            .is_ok_and(|auth| matches!(auth, Auth::Key(key) if key.contains("sk-ant-oat")))
+    let Some((_, env_key)) = endpoint(&upstream.provider) else {
+        return false;
+    };
+    let anthropic = upstream.provider == PROVIDER;
+    let keys = [env_key];
+    let allowed = if anthropic {
+        &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1]][..]
+    } else {
+        &keys
+    };
+    if upstream.provider_credentials["type"] == "oauth"
+        || !credential_environment_supported(upstream, allowed)
+        || anthropic
+            && auth(upstream)
+                .is_ok_and(|auth| matches!(auth, Auth::Key(key) if key.contains("sk-ant-oat")))
     {
         return false;
     }
     if operation == "models" {
         return true;
     }
-    if model(body).is_none_or(|model| model.sdk_only) {
+    if model_for(&upstream.provider, body).is_none_or(|model| model.sdk_only) {
         return false;
     }
     let mut conversation_started = false;
@@ -71,16 +112,21 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
                 return false;
             }
             conversation_started |= !system;
-            message["reasoning_content"].is_null()
+            let image = message["content"]
+                .as_array()
+                .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
+            (anthropic || !image) && message["reasoning_content"].is_null()
         })
     })
 }
 
-fn models() -> Value {
-    let models: Vec<_> = catalog().iter().map(|model| json!({
-        "id":model.id,"kind":"chat","capabilities":["chat","completion","tools","vision","thinking"],
-        "endpoints":["chat_completions"]
-    })).collect();
+fn models(provider: &str) -> Value {
+    let models: Vec<_> = catalog().iter().filter(|model| model.provider() == provider).map(|model| {
+        let mut capabilities = vec!["chat", "completion", "tools"];
+        if !model.text_only { capabilities.push("vision"); }
+        capabilities.push("thinking");
+        json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
+    }).collect();
     json!({"models":models,"catalog":true})
 }
 
@@ -111,19 +157,19 @@ fn wire_block(block: &Value) -> Value {
     }
 }
 
-struct Thinking {
+struct Thinking<'a> {
     tokens: u64,
     mode: Value,
-    effort: Option<&'static str>,
+    effort: Option<&'a str>,
     interleaved: bool,
 }
 
-fn thinking(context: &Value, options: &Value, model: &Model) -> Thinking {
-    let window: u64 = if model.small_context {
+fn thinking<'a>(context: &Value, options: &Value, model: &'a Model) -> Thinking<'a> {
+    let window: u64 = model.context.unwrap_or(if model.small_context {
         200_000
     } else {
         1_000_000
-    };
+    });
     let available = window
         .saturating_sub(estimated_tokens(context) + 4_096)
         .max(1);
@@ -134,18 +180,22 @@ fn thinking(context: &Value, options: &Value, model: &Model) -> Thinking {
     match options["reasoning"].as_str() {
         None => Thinking {
             tokens,
-            mode: json!({"type":"disabled"}),
+            mode: if model.omit_disabled {
+                Value::Null
+            } else {
+                json!({"type":"disabled"})
+            },
             effort: None,
             interleaved: false,
         },
         Some(level) if model.adaptive => {
-            let effort = match level {
+            let effort = model.effort[level].as_str().unwrap_or(match level {
                 "minimal" | "low" => "low",
                 "medium" => "medium",
                 "xhigh" if model.extended_effort => "xhigh",
-                "max" => "max",
+                "max" if model.provider() == PROVIDER => "max",
                 _ => "high",
-            };
+            });
             Thinking {
                 tokens,
                 mode: json!({"type":"adaptive","display":"summarized"}),
@@ -174,7 +224,7 @@ fn thinking(context: &Value, options: &Value, model: &Model) -> Thinking {
 }
 
 fn request(body: &Value, model: &Model) -> Api<Value> {
-    let metadata = json!({"api":"anthropic-messages","provider":PROVIDER,"id":model.id});
+    let metadata = json!({"api":"anthropic-messages","provider":model.provider(),"id":model.id});
     let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let cache = json!({"type":"ephemeral"});
@@ -219,8 +269,11 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
             cache.clone();
     }
     let thinking = thinking(&context, &options, model);
-    let mut request = json!({"model":model.id,"messages":messages,"stream":true,
-        "max_tokens":thinking.tokens,"thinking":thinking.mode});
+    let mut request =
+        json!({"model":model.id,"messages":messages,"stream":true,"max_tokens":thinking.tokens});
+    if !thinking.mode.is_null() {
+        request["thinking"] = thinking.mode;
+    }
     if let Some(effort) = thinking.effort {
         request["output_config"] = json!({"effort":effort});
     }
@@ -233,7 +286,7 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
     }
     if let Some(temperature) = options
         .get("temperature")
-        .filter(|_| !model.temperature_unsupported && request["thinking"]["type"] == "disabled")
+        .filter(|_| !model.temperature_unsupported && options["reasoning"].is_null())
     {
         request["temperature"] = temperature.clone();
     }
@@ -323,13 +376,15 @@ pub(super) async fn call(
         return Ok(native_stream::response(
             200,
             "application/json",
-            models().to_string(),
+            models(&upstream.provider).to_string(),
         ));
     }
-    let model = model(&body)
+    let model = model_for(&upstream.provider, &body)
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
     let base = if upstream.base_url.is_empty() {
-        DEFAULT_BASE
+        endpoint(&upstream.provider)
+            .ok_or_else(|| Failure::new(400, "unknown native provider"))?
+            .0
     } else {
         &upstream.base_url
     };
@@ -360,13 +415,113 @@ pub(super) async fn call(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn routes_minimax_and_kimi_anthropic_messages_using_regional_keys() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/v1/messages", axum::routing::post(
+            |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(headers["anthropic-version"], "2023-06-01");
+                match headers["x-api-key"].to_str().unwrap() {
+                    "kimi-fixture" => {
+                        assert_eq!(body["model"], "k3");
+                        if body["thinking"].is_object() {
+                            assert_eq!(body["thinking"]["type"], "adaptive");
+                            assert_eq!(body["output_config"]["effort"], "max");
+                            assert_eq!(body["max_tokens"], 128);
+                        } else {
+                            assert_eq!(body["temperature"], 0.3);
+                            assert!(body.get("thinking").is_none());
+                        }
+                    }
+                    "minimax-fixture" | "minimax-cn-fixture" => {
+                        assert_eq!(body["model"], "MiniMax-M2.7");
+                        assert_eq!(body["thinking"]["type"], "enabled");
+                        assert_eq!(headers["anthropic-beta"], "interleaved-thinking-2025-05-14");
+                    }
+                    _ => panic!("unexpected fixture credentials"),
+                };
+                let frames = [
+                    json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer"}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                    json!({"type":"message_stop"}),
+                ];
+                let output: String = frames.iter().map(|frame| format!("data: {frame}\n\n")).collect();
+                ([("content-type","text/event-stream")],output)
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        for (provider, model, env_key, key, effort, stream) in [
+            (
+                "kimi-coding",
+                "k3",
+                "KIMI_API_KEY",
+                "kimi-fixture",
+                "off",
+                false,
+            ),
+            (
+                "kimi-coding",
+                "k3",
+                "KIMI_API_KEY",
+                "kimi-fixture",
+                "max",
+                true,
+            ),
+            (
+                "minimax",
+                "MiniMax-M2.7",
+                "MINIMAX_API_KEY",
+                "minimax-fixture",
+                "low",
+                true,
+            ),
+            (
+                "minimax-cn",
+                "MiniMax-M2.7",
+                "MINIMAX_CN_API_KEY",
+                "minimax-cn-fixture",
+                "low",
+                false,
+            ),
+        ] {
+            let upstream = Upstream {
+                provider: provider.into(),
+                base_url: base.clone(),
+                provider_credentials: json!({"type":"api_key","env":{(env_key):key}}),
+                ..Default::default()
+            };
+            let response = super::super::response(
+                &gateway,
+                &upstream,
+                "chat",
+                json!({
+                    "model":model,"stream":stream,"reasoning_effort":effort,"max_tokens":128,
+                    "temperature":0.3,"messages":[{"role":"user","content":"Question"}],
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(response.status(), 200);
+            let text = response.text().await.unwrap();
+            assert!(text.contains("answer"));
+            if stream {
+                assert!(text.ends_with("data: [DONE]\n\n"));
+            }
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn maps_budget_and_adaptive_thinking_with_compatible_sampling() {
         let mut body = json!({
             "model":"claude-haiku-4-5","messages":[{"role":"user","content":"Question"}],
             "max_tokens":128,"reasoning_effort":"medium","temperature":0.4,
         });
-        let first = request(&body, model(&body).unwrap()).unwrap();
+        let first = request(&body, model_for(PROVIDER, &body).unwrap()).unwrap();
         assert_eq!(
             first["thinking"],
             json!({"type":"enabled","budget_tokens":7296,"display":"summarized"})
@@ -375,7 +530,7 @@ mod tests {
         assert!(first.get("temperature").is_none());
         body["model"] = json!("claude-opus-4-7");
         body["reasoning_effort"] = json!("xhigh");
-        let second = request(&body, model(&body).unwrap()).unwrap();
+        let second = request(&body, model_for(PROVIDER, &body).unwrap()).unwrap();
         assert_eq!(second["thinking"]["type"], "adaptive");
         assert_eq!(second["output_config"]["effort"], "xhigh");
         assert_eq!(second["max_tokens"], 128);
