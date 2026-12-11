@@ -9,6 +9,8 @@ mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
 #[cfg(any(target_arch = "wasm32", test))]
+mod image_catalog;
+#[cfg(any(target_arch = "wasm32", test))]
 mod inference_queue;
 #[cfg(target_arch = "wasm32")]
 mod model_catalog;
@@ -156,6 +158,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn about() -> u64 {
         run(super::about::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn image_catalog() -> u64 {
+        run(super::image_catalog::update)
     }
 
     #[unsafe(no_mangle)]
