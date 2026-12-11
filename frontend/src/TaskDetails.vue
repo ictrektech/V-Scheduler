@@ -2,7 +2,7 @@
 import {onMounted,onUnmounted,ref,watch} from 'vue'
 import Icon from './Icon.vue'
 import {loadActivityRenderer} from './activity'
-import {mergeEvents,waitLabel,waitReasons,type Task,type Attempt,type TaskEvent} from './task-experience'
+import {loadTaskRenderer,waitLabel,waitReasons,type Task,type Attempt,type TaskEvent} from './task-experience'
 const props=defineProps<{task:Task,actionBusy:boolean,request:(path:string)=>Promise<any>,demo:boolean,labels:Record<string,string>,t:(text:string)=>string,nodeName:(id:string)=>string,locale:string}>()
 const emit=defineEmits<{close:[],cancel:[task:Task],retry:[task:Task],delete:[task:Task]}>()
 const detail=ref(props.task),attempts=ref<Attempt[]>([]),events=ref<TaskEvent[]>([]),tab=ref('overview'),loading=ref(false),failed=ref(false),nextCursor=ref<string|null>(null),olderBusy=ref(false),olderFailed=ref(false),now=ref(Date.now())
@@ -12,14 +12,12 @@ async function refresh(){
  if(props.demo||loading.value)return
  loading.value=true
  try{
-  const [task,history,timeline]=await Promise.all([props.request(`tasks/${props.task.task_id}`),props.request(`tasks/${props.task.task_id}/attempts`),props.request(`tasks/${props.task.task_id}/events?limit=50`)])
+  const [task,history,timeline,renderer]=await Promise.all([props.request(`tasks/${props.task.task_id}`),props.request(`tasks/${props.task.task_id}/attempts`),props.request(`tasks/${props.task.task_id}/events?limit=50`),loadTaskRenderer()])
   if(!alive)return
   if(task.version<detail.value.version)return
   detail.value=task;attempts.value=history
-  // If an entire page arrived between polls, restart from the latest page so
-  // the older-page cursor can still reach every intervening event.
-  const gap=events.value.length>0&&timeline.items.length>0&&!timeline.items.some((item:TaskEvent)=>events.value.some(old=>old.cursor===item.cursor))
-  events.value=gap?timeline.items:mergeEvents(events.value,timeline.items)
+  const {gap,items}=renderer.timeline(events.value,timeline.items,true)
+  events.value=items
   if(!loadedHistory||gap){nextCursor.value=timeline.next_cursor;loadedHistory=true}
   failed.value=false
  }catch{if(alive)failed.value=true}
@@ -28,7 +26,7 @@ async function refresh(){
 async function older(){
  if(!nextCursor.value||olderBusy.value)return
  olderBusy.value=true
- try{const data=await props.request(`tasks/${props.task.task_id}/events?limit=50&cursor=${encodeURIComponent(nextCursor.value)}`);if(alive){events.value=mergeEvents(events.value,data.items);nextCursor.value=data.next_cursor;olderFailed.value=false}}
+ try{const [data,renderer]=await Promise.all([props.request(`tasks/${props.task.task_id}/events?limit=50&cursor=${encodeURIComponent(nextCursor.value)}`),loadTaskRenderer()]);if(alive){events.value=renderer.timeline(events.value,data.items,false).items;nextCursor.value=data.next_cursor;olderFailed.value=false}}
  catch{if(alive)olderFailed.value=true}finally{if(alive)olderBusy.value=false}
 }
 function time(value:string){const ms=Date.parse(value);return Number.isFinite(ms)?new Intl.DateTimeFormat(props.locale,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(ms):'—'}

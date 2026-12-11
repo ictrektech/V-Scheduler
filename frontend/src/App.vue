@@ -29,7 +29,7 @@ import {createLocaleController,localeOptions,type Locale,type Preference} from '
 import {messages} from './messages'
 import {translateAdditional} from './translations.js'
 import TaskDetails from './TaskDetails.vue'
-import {matchesTask,waitLabel,compareWaitingTasks,type Task} from './task-experience'
+import {loadTaskRenderer,waitLabel,type Task,type TaskBoard} from './task-experience'
 type Node={primary?:boolean,source_hardware?:{gpu_model?:string,gpus?:any[]},modelinfer_source?:{fresh:boolean,node:{busy?:boolean,hostname?:string,address?:string,profile?:string}},display_name?:string,management_enabled?:boolean,health_state?:string,vos_applications?:{fresh:boolean,data:{app_id:string,installed_app_id:string,state:string}[]},executors?:{id:string}[],managed?:boolean,vos_node?:{display_name?:string,role?:string},vos_metrics?:{fresh:boolean,observed_at:string,data:{device_name?:string,hostname?:string,cpu_used_percent?:number,memory_used_mib?:number,memory_total_mib?:number}},id:string,capacities:{cpu_millicores:number,memory_mib:number,gpu_slots:number},draining:boolean,heartbeat:string|null,report:{observed_at?:string,executor_health?:Record<string,{healthy:boolean,observed_at:string}>,arch?:string,memory_available_mib?:number,memory_total_mib?:number,cpu_used_percent?:number,gpus?:{utilization_percent?:number,total_mib:number,free_mib:number}[]}}
 type Reservation={attempt_id:string,task_id:string,node_id:string,state:string,resources:{gpu_slots:number,memory_mib:number}}
 const locale=ref<Locale>('en'),preference=ref<Preference>('auto')
@@ -77,7 +77,22 @@ const pendingTasks=ref(new Set<string>())
 const appFilter=ref(''),nodeFilter=ref(''),taskPages=ref(1),taskCursor=ref<string|null>(null)
 const appOptions=computed(()=>[...new Set(tasks.value.map(task=>task.app_id))].sort())
 const labels=computed<Record<string,string>>(()=>Object.fromEntries(Object.entries({queued:'排队中',assigned:'已预约',running:'运行中',cancelling:'取消中',recovering:'核验中',cancelled:'已取消',succeeded:'已完成',failed:'失败',retry_wait:'等待重试'}).map(([k,v])=>[k,t(v)])))
-const shown=computed(()=>tasks.value.filter(task=>(filter.value==='all'||task.status===filter.value)&&matchesTask(task,search.value,appFilter.value,nodeFilter.value,targetNode)))
+const taskRenderer=ref<Awaited<ReturnType<typeof loadTaskRenderer>>|null>(null)
+const taskRendererFailed=ref(false)
+const taskClock=ref(Date.now())
+async function loadTaskBoard(){
+ try {
+  taskRenderer.value=await loadTaskRenderer()
+  taskRendererFailed.value=false
+ } catch {
+  taskRendererFailed.value=true
+ }
+}
+const emptyBoard:TaskBoard={shown:[],nodes:{},lanes:{}}
+const board=computed(()=>taskRenderer.value?.board(tasks.value,nodes.value,{
+ query:search.value,app:appFilter.value,node:nodeFilter.value,status:filter.value,
+},taskClock.value)??emptyBoard)
+const shown=computed(()=>board.value.shown.map(index=>tasks.value[index]))
 const active=computed(()=>tasks.value.filter(task=>['assigned','running','cancelling','recovering'].includes(task.status)).length)
 const queued=computed(()=>tasks.value.filter(task=>['queued','retry_wait'].includes(task.status)).length)
 const basePath=new URL('./',location.href.split('#')[0]).pathname
@@ -278,15 +293,18 @@ async function remove(){if(!deleting.value)return;if(demo.value){tasks.value=tas
 async function drain(node:Node){if(demo.value){node.draining=!node.draining;return}try{await api(`nodes/${node.id}/drain`,{draining:!node.draining});await refresh()}catch(e){showError(e)}}
 async function confirmStop(){if(!confirmPermit.value||!stopEvidence.value.trim())return;try{await api(`permits/${confirmPermit.value.attempt_id}/confirm-stopped`,{stopped:true,evidence:stopEvidence.value});confirmPermit.value=null;stopEvidence.value='';await refresh()}catch(e){showError(e)}}
 function select(task:Task){selected.value=task}
-function targetNode(task:Task){return task.node_id||nodes.value.find(n=>n.executors?.some(e=>e.id===task.executor_id))?.id||'unassigned'}
+function targetNode(task:Task){return board.value.nodes[task.task_id]||'unassigned'}
 function nodeName(id:string){
  const node=nodes.value.find(n=>n.id===id)
  const name=nodeIdentity(node).name
  return node?.primary ? [name,t('主节点（本机）')].filter(Boolean).join(' · ') : name||(demo.value?id:t('未命名设备'))
 }
-function recentTasks(id:string){return shown.value.filter(task=>targetNode(task)===id&&['failed','succeeded','cancelled'].includes(task.status)).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,2)}
-function laneTasks(id:string,waiting:boolean){const now=Date.now();return shown.value.filter(task=>targetNode(task)===id&&(waiting?['queued','retry_wait'].includes(task.status):['assigned','running','cancelling','recovering'].includes(task.status))).sort((a,b)=>waiting?compareWaitingTasks(a,b,now):a.created_at.localeCompare(b.created_at)||a.task_id.localeCompare(b.task_id))}
-const lanes=computed(()=>nodes.value.filter(n=>n.managed!==false).map(n=>({id:n.id,name:nodeName(n.id),draining:n.draining})).concat(tasks.value.some(t=>targetNode(t)==='unassigned')?[{id:'unassigned',name:t('待分配'),draining:false}]:[]))
+function recentTasks(id:string){return (board.value.lanes[id]?.recent??[]).map(index=>tasks.value[index])}
+function laneTasks(id:string,waiting:boolean){
+ const lane=board.value.lanes[id]
+ return (waiting?lane?.waiting??[]:lane?.current??[]).map(index=>tasks.value[index])
+}
+const lanes=computed(()=>nodes.value.filter(n=>n.managed!==false).map(n=>({id:n.id,name:nodeName(n.id),draining:n.draining})).concat(Object.values(board.value.nodes).includes('unassigned')?[{id:'unassigned',name:t('待分配'),draining:false}]:[]))
 function preview(){resetFilters();taskCursor.value=null;taskPages.value=1;demo.value=true;connected.value=false;error.value='';selected.value=null;filter.value='all';search.value='';const now=Date.now();nodes.value=[{id:'demo-gpu-01',managed:true,capacities:{cpu_millicores:8000,memory_mib:32768,gpu_slots:1},draining:false,heartbeat:new Date(now).toISOString(),report:{cpu_used_percent:38,memory_total_mib:32768,memory_available_mib:18432,gpus:[{total_mib:24576,free_mib:12288,utilization_percent:72}]},executors:[{id:'demo.image'}]},{id:'demo-gpu-02',managed:true,capacities:{cpu_millicores:4000,memory_mib:16384,gpu_slots:1},draining:false,heartbeat:new Date(now).toISOString(),report:{cpu_used_percent:12,memory_total_mib:16384,memory_available_mib:14336},executors:[{id:'demo.batch'}]}];tasks.value=[['000001','running','demo-gpu-01','image-studio','demo.image',0.58],['000002','queued',null,'image-studio','demo.image',0],['000003','queued',null,'image-studio','demo.image',0],['000004','queued',null,'demo-app','demo.batch',0],['000005','failed','demo-gpu-02','demo-app','demo.batch',0],['000006','succeeded','demo-gpu-01','image-studio','demo.image',1]].map(([id,status,node,app,executor,progress],index)=>({task_id:'demo-'+id,app_task_id:'sample-'+id,executor_id:executor as string,app_id:app as string,status:status as string,node_id:node as string|null,version:1,attempt_count:status==='queued'?0:1,can_retry:status==='failed',progress:{percent:progress as number},wait_reasons:[],created_at:new Date(now+index*1000).toISOString(),result:{}}));reservations.value=[{attempt_id:'demo-attempt',task_id:'demo-000001',node_id:'demo-gpu-01',state:'active',resources:{gpu_slots:1,memory_mib:8192}}]}
 function used(node:Node){return reservations.value.filter(r=>r.node_id===node.id).reduce((n,r)=>n+r.resources.gpu_slots,0)}
 function nodeHealth(node:Node){return node.health_state||(node.managed===false?'observing':node.draining?'draining':demo.value?'ready':'unavailable')}
@@ -300,6 +318,7 @@ function syncPage(){
 }
 window.addEventListener('hashchange',syncPage)
 watch(page,value=>{if(value!=='model-hub')targetService.value='';if(!vosPage&&(location.hash.slice(1)||'overview')!==value)location.hash=value;selected.value=null;void nextTick(()=>window.scrollTo(0,0))})
+watch(page,value=>{if(value==='resources'&&!taskRenderer.value)void loadTaskBoard()},{immediate:true})
 watch(locale,()=>{document.title=`V-Scheduler · ${t('模型路由与资源调度')}`},{immediate:true})
 let timer:ReturnType<typeof setInterval>
 onMounted(()=>{
@@ -307,7 +326,8 @@ onMounted(()=>{
  window.addEventListener('focus',resumeWorkspace)
  window.addEventListener('online',resumeWorkspace)
  document.addEventListener('visibilitychange',resumeWorkspace)
- timer=setInterval(()=>{if(!busy.value&&!connected.value&&!demo.value)void connect();else void refresh()
+ timer=setInterval(()=>{if(page.value==='resources')taskClock.value=Date.now()
+  if(!busy.value&&!connected.value&&!demo.value)void connect();else void refresh()
   if(page.value==='api'&&specError.value&&!specLoading.value)void loadSpec()
  },4000)
 })
@@ -332,6 +352,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
     <span>{{t(runtimeStale?'正在等待调度服务恢复，页面会自动重新连接。':'正在恢复 VOS 会话，已加载的数据仍可查看。')}}</span>
     <button class="quiet" type="button" @click="resumeWorkspace">{{t('重试连接')}}</button>
    </div>
+   <div v-if="taskRendererFailed&&page==='resources'" class="error" role="alert">{{t('加载失败')}} <button class="text-button" @click="loadTaskBoard">{{t('重试')}}</button></div>
    <div v-if="error&&(page==='resources'||page==='nodes')" class="error" role="alert">{{t(errors[error]||error)}}<code v-if="errors[error]">{{error}}</code><code v-if="errorRequestId">{{errorRequestId}}</code></div>
    <div v-if="setupError" class="error" role="alert">{{locale==='zh-CN'?(setupMessages[setupError]||setupError):t(setupError)}}
     <small v-if="setupRequestId"> {{t('请求 ID')}} {{setupRequestId}}</small>

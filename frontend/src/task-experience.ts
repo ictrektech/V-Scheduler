@@ -1,3 +1,5 @@
+import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
+
 export type Task={scheduling?:{priority?:string},app_task_id?:string,executor_id?:string,task_id:string,app_id:string,status:string,node_id:string|null,version:number,attempt_count:number,can_retry:boolean,progress:{percent?:number,stage?:string,message?:string},wait_reasons:string[],created_at:string,result:unknown}
 export type Attempt={attempt_id:string,fence:number,node_id:string,status:string,result:unknown,created_at:string,stopped_at:string|null}
 export type TaskEvent={cursor:number,task_id:string,status:string,version:number,progress:Task['progress'],created_at:string}
@@ -14,15 +16,29 @@ export const waitReasons:Record<string,[string,string]>={
  WAIT_RESOURCE_OR_NODE:['等待资源或节点','等待可用节点与资源预算，不代表任务失败。'],
 }
 export function waitLabel(code:string,t:(value:string)=>string){return t(waitReasons[code]?.[0]||code)}
-export function matchesTask(task:Task,query:string,app:string,node:string,targetNode:(task:Task)=>string){
- const needle=query.trim().toLowerCase()
- return (!app||task.app_id===app)&&(!node||targetNode(task)===node)&&(!needle||[task.task_id,task.app_task_id,task.app_id,task.executor_id].filter(Boolean).join(' ').toLowerCase().includes(needle))
-}
-export function mergeEvents(previous:TaskEvent[],incoming:TaskEvent[]){
- return [...new Map([...previous,...incoming].map(event=>[event.cursor,event])).values()].sort((a,b)=>b.cursor-a.cursor)
+type Node = {id:string,executors?:{id:string}[]}
+type Filters = {query:string,app:string,node:string,status:string}
+type Lane = {waiting:number[],current:number[],recent:number[]}
+export type TaskBoard = {shown:number[],nodes:Record<string,string>,lanes:Record<string,Lane>}
+
+export function taskRenderer(instance: WebAssembly.Instance) {
+ const run = browserOperation(instance, 'task_experience')
+ return {
+  board(tasks: Task[], nodes: Node[], filters: Filters, now: number) {
+   const entries = tasks.map(({task_id,app_task_id,app_id,executor_id,node_id,status,created_at,scheduling}) => ({
+    task: {task_id,app_task_id,app_id,executor_id,node_id,status,created_at,scheduling},
+    created_ms: Date.parse(created_at),
+   }))
+   return run(JSON.stringify({
+    ...filters, now, tasks: entries, nodes: nodes.map(({id,executors}) => ({id,executors})),
+   })) as TaskBoard
+  },
+  timeline(previous: TaskEvent[], incoming: TaskEvent[], latest: boolean) {
+   return run(JSON.stringify({kind:'timeline',previous,incoming,latest})) as {gap:boolean,items:TaskEvent[]}
+  },
+ }
 }
 
-export function compareWaitingTasks(a:Task,b:Task,now:number){
- const score=(task:Task)=>({background:0,interactive:1,high:2}[task.scheduling?.priority||'background']||0)+Math.max(0,Math.floor((now-Date.parse(task.created_at))/30000)||0)
- return score(b)-score(a)||a.created_at.localeCompare(b.created_at)||a.task_id.localeCompare(b.task_id)
+export async function loadTaskRenderer() {
+ return taskRenderer(await loadBrowserRust())
 }

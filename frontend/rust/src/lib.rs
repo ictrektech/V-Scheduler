@@ -18,6 +18,8 @@ mod node_identity;
 mod node_telemetry;
 #[cfg(target_arch = "wasm32")]
 mod speed;
+#[cfg(any(target_arch = "wasm32", test))]
+mod task_experience;
 
 use serde_json::{Value, json};
 
@@ -162,6 +164,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn model_options() -> u64 {
         run(super::model_options::execute)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn task_experience() -> u64 {
+        run(super::task_experience::calculate)
     }
 
     #[unsafe(no_mangle)]
