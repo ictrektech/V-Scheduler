@@ -30,7 +30,7 @@ import {messages} from './messages'
 import {translateAdditional} from './translations.js'
 import TaskDetails from './TaskDetails.vue'
 import {loadTaskRenderer,waitLabel,type Task,type TaskBoard} from './task-experience'
-type Node={primary?:boolean,source_hardware?:{gpu_model?:string,gpus?:any[]},modelinfer_source?:{fresh:boolean,node:{busy?:boolean,hostname?:string,address?:string,profile?:string}},display_name?:string,management_enabled?:boolean,health_state?:string,vos_applications?:{fresh:boolean,data:{app_id:string,installed_app_id:string,state:string}[]},executors?:{id:string}[],managed?:boolean,vos_node?:{display_name?:string,role?:string},vos_metrics?:{fresh:boolean,observed_at:string,data:{device_name?:string,hostname?:string,cpu_used_percent?:number,memory_used_mib?:number,memory_total_mib?:number}},id:string,capacities:{cpu_millicores:number,memory_mib:number,gpu_slots:number},draining:boolean,heartbeat:string|null,report:{observed_at?:string,executor_health?:Record<string,{healthy:boolean,observed_at:string}>,arch?:string,memory_available_mib?:number,memory_total_mib?:number,cpu_used_percent?:number,gpus?:{utilization_percent?:number,total_mib:number,free_mib:number}[]}}
+type Node={primary?:boolean,source_hardware?:{gpu_model?:string,gpus?:any[]},modelinfer_source?:{fresh:boolean,node:{busy?:boolean,hostname?:string,address?:string,profile?:string,host_resources?:{observed_at?:string}}},display_name?:string,management_enabled?:boolean,health_state?:string,vos_applications?:{fresh:boolean,data:{app_id:string,installed_app_id:string,state:string}[]},executors?:{id:string}[],managed?:boolean,vos_node?:{display_name?:string,role?:string},vos_metrics?:{fresh:boolean,observed_at:string,data:{device_name?:string,hostname?:string,cpu_used_percent?:number,memory_used_mib?:number,memory_total_mib?:number}},id:string,capacities:{cpu_millicores:number,memory_mib:number,gpu_slots:number},draining:boolean,heartbeat:string|null,report:{observed_at?:string,executor_health?:Record<string,{healthy:boolean,observed_at:string}>,arch?:string,memory_available_mib?:number,memory_total_mib?:number,cpu_used_percent?:number,gpus?:{utilization_percent?:number,total_mib:number,free_mib:number}[]}}
 type Reservation={attempt_id:string,task_id:string,node_id:string,state:string,resources:{gpu_slots:number,memory_mib:number}}
 const locale=ref<Locale>('en'),preference=ref<Preference>('auto')
 const language=createLocaleController({window,document,navigator,storage:localStorage},(value, currentPreference)=>{locale.value=value;preference.value=currentPreference})
@@ -97,7 +97,6 @@ const active=computed(()=>tasks.value.filter(task=>['assigned','running','cancel
 const queued=computed(()=>tasks.value.filter(task=>['queued','retry_wait'].includes(task.status)).length)
 const basePath=new URL('./',location.href.split('#')[0]).pathname
 const apiBase=apiBases(location.pathname).scheduler
-const managementApiUrl=new URL(apiBase,location.origin).href
 const gatewayPages=['overview','models','upstreams','playground']
 const gatewayTab=computed(()=>page.value==='api'?'apidoc':page.value==='upstreams'?'models':page.value)
 const gatewayVisible=computed(()=>gatewayPages.includes(page.value)||(page.value==='api'&&docMode.value==='gateway'))
@@ -375,7 +374,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    <ApplicationBackends v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo&&nodeTab==='backends'" :request="api" :t="t"
      @api="page='api';docMode='scheduler';operationKey='POST /backend-deployments'"/>
    <ManagedComputeNodes v-if="page==='nodes'&&connected" v-show="nodeViewerOnly||demo||nodeTab==='nodes'" :visible="nodeViewerOnly||demo||nodeTab==='nodes'" :request="api" :locale="locale" @deploy="openModelHubDeployment"/>
-   <NodeManagement v-if="page==='nodes'&&connected&&!nodeViewerOnly&&(demo||nodeTab==='nodes')" :request="api" :nodes="nodes" :api-url="managementApiUrl" :t="t" :locale="locale" @refresh="refresh" @select="openPage($event)"/>
+   <NodeManagement v-if="page==='nodes'&&connected&&!nodeViewerOnly&&(demo||nodeTab==='nodes')" :request="api" :nodes="nodes" :t="t" :locale="locale" @refresh="refresh" @select="openPage($event)"/>
    <RuntimeWorkspace v-if="connected&&!nodeViewerOnly&&page==='image-hub'" key="image-hub"
      kind="image-hub" :session-recovering="sessionStale" :request="api" :locale="locale" :t="t"/>
    <RuntimeWorkspace v-if="connected&&!nodeViewerOnly&&(page==='inference'||page==='images')"

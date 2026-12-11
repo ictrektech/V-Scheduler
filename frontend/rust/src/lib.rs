@@ -41,6 +41,8 @@ mod model_runtime;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_identity;
 #[cfg(any(target_arch = "wasm32", test))]
+mod node_management;
+#[cfg(any(target_arch = "wasm32", test))]
 mod node_telemetry;
 #[cfg(any(target_arch = "wasm32", test))]
 mod registry_api_docs;
@@ -270,6 +272,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn model_references() -> u64 {
         run(super::model_references::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn node_management() -> u64 {
+        run(super::node_management::update)
     }
 
     #[unsafe(no_mangle)]

@@ -7,7 +7,7 @@ type Effect = {event:ViewEvent} & (
  | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>}
  | {kind:'delay',milliseconds:number,form?:string}
 ) | (
- {kind:'notify',name:string,value?:unknown}|{kind:'clear_file',slot:string}
+ {kind:'notify',name:string,value?:unknown}|{kind:'clear_file',slot:string}|{kind:'download',text:string,filename:string,mime:string}
 )
 type ViewReply = {html:string, state:unknown, effects:Effect[], privateFields?:Record<string,string>}
 
@@ -20,6 +20,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  detailErrors?: boolean
  errorMessage?: (error:unknown)=>string
  errorFlags?: (error:unknown)=>Record<string,boolean>
+ dateLocale?: ()=>string
  pollMs?: number
  failed: ()=>void
 }) {
@@ -79,6 +80,13 @@ export function mountRustView(host: HTMLElement, name: string, options: {
      if(next&&scrollTop!==undefined)next.scrollTop=scrollTop
     }
    } else options.receive?.(state)
+   if(options.dateLocale){
+    const formatter=new Intl.DateTimeFormat(options.dateLocale(),{dateStyle:'short',timeStyle:'short'})
+    host.querySelectorAll<HTMLTimeElement>('time[data-local-date]').forEach(element=>{
+     const instant=new Date(element.dateTime)
+     if(Number.isFinite(instant.getTime()))element.textContent=formatter.format(instant)
+    })
+   }
    for (const effect of reply.effects) void perform(effect)
   } catch {
    options.failed()
@@ -98,6 +106,15 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   }
   if (effect.kind==='notify') {
    options.notify?.(effect.name,effect.value)
+   return
+  }
+  if (effect.kind==='download') {
+   const url=URL.createObjectURL(new Blob([effect.text],{type:effect.mime}))
+   const link=document.createElement('a')
+   link.href=url
+   link.download=effect.filename
+   link.click()
+   window.setTimeout(()=>URL.revokeObjectURL(url),1000)
    return
   }
   if (effect.kind==='clear_file') {
@@ -168,7 +185,8 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   }
   const checkbox=target instanceof HTMLInputElement&&target.type==='checkbox'
   const number=target instanceof HTMLInputElement&&target.type==='number'
-  const value=checkbox&&target.dataset.value===undefined?target.checked
+  const value=target instanceof HTMLSelectElement&&target.multiple?Array.from(target.selectedOptions,option=>option.value)
+   :checkbox&&target.dataset.value===undefined?target.checked
    :number?(target.value===''?null:target.valueAsNumber)
    :target.dataset.value??target.value
   dispatch({type:target.dataset.action,value,image:target.dataset.image,action:target.dataset.operation})
