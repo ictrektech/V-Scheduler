@@ -101,7 +101,7 @@ onUnmounted(()=>{disposed=true;clearInterval(timer)})
 <template>
  <div class="model-hub">
   <nav v-if="!docsOnly" class="hub-tabs" :aria-label="t('模型管理')"><button v-for="item in [{id:'models',label:'本地模型'},{id:'pull',label:'拉取模型'},{id:'import',label:'压缩包导入'},{id:'tasks',label:'下载任务'},{id:'runtime',label:'推理服务'},{id:'lifecycle',label:'模型接入状态'},{id:'references',label:'别名与引用'},{id:'layout',label:'路径与应用接入'}]" :key="item.id" :class="{current:tab===item.id}" @click="tab=item.id">{{t(item.label)}}</button></nav>
-  <WeightLayout v-if="tab==='layout'" :t="t" @weight-docs="emit('weightDocs')"/>
+  <WeightLayout v-if="tab==='layout'" :t="t" :locale="locale" @weight-docs="emit('weightDocs')"/>
   <p v-if="error" class="error" role="alert">{{error}}</p><p v-if="notice" class="hub-notice" role="status">{{notice}}</p>
   <template v-if="tab==='models'">
    <section class="panel hub-toolbar"><input v-model="modelQuery" :placeholder="t('搜索模型')"><select v-model="status"><option v-for="state in ['all','ready','pulling','failed','deleting']" :key="state" :value="state">{{t(state)}}</option></select><button :disabled="busy" @click="syncModels">{{t('同步磁盘')}}</button><button :disabled="busy" @click="checkAll">{{t('检查全部更新')}}</button><button @click="tab='pull'">{{t('拉取模型')}}</button><button @click="tab='import'">{{t('压缩包导入')}}</button></section>
@@ -121,7 +121,7 @@ onUnmounted(()=>{disposed=true;clearInterval(timer)})
   </template>
   <section v-if="tab==='references'" class="panel hub-card"><h2>{{t('别名与引用')}}</h2><h3>{{t('模型别名')}}</h3><form class="hub-toolbar" @submit.prevent="createAlias"><input v-model="aliasName" required :placeholder="t('别名')"><input v-model="aliasTarget" required placeholder="hf://org/repo"><button :disabled="busy">{{t('创建别名')}}</button></form><div class="hub-file-list"><div v-for="alias in aliases" :key="alias.alias"><code>{{alias.alias}} → {{alias.target_model_id}}</code><button @click="deleteAlias(alias.alias)">{{t('删除')}}</button></div></div><h3>{{t('容器引用')}}</h3><p>{{t('已绑定的模型会阻止删除；解除引用不会停止外部容器。')}}</p><form class="hub-toolbar" @submit.prevent="bind"><input v-model="containerId" required placeholder="container_id"><input v-model="containerModel" required placeholder="hf://org/repo"><input v-model.number="containerCount" type="number" min="1" required :aria-label="t('引用计数')"><button :disabled="busy">{{t('绑定')}}</button></form><div class="hub-file-list"><div v-for="binding in bindings" :key="binding.container_id"><code>{{binding.container_id}} → {{binding.model_id}} × {{binding.ref_count}}</code><button @click="unbind(binding.container_id)">{{t('解除引用')}}</button></div></div></section>
   <ModelLifecycle v-if="tab==='lifecycle'" :t="t" :locale="locale"/>
-  <ModelHubGuide v-if="docsOnly" :t="t"/>
+  <ModelHubGuide v-if="docsOnly" :t="t" :locale="locale"/>
   <div v-if="budgetDraft" class="hub-modal-backdrop" @click.self="budgetDraft=null">
    <form class="panel hub-modal" @submit.prevent="saveBudget">
     <h2>{{t('校准模型预算')}}</h2>

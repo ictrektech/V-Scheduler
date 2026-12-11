@@ -103,9 +103,13 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  }
 
  function click(event: MouseEvent) {
-  const target=event.target instanceof Element?event.target.closest<HTMLElement>('button[data-action],[data-self][data-action]'):null
+  const target=event.target instanceof Element?event.target.closest<HTMLElement>('button[data-action],a[data-action],[data-self][data-action]'):null
   if (!target || !host.contains(target) || (target instanceof HTMLButtonElement && target.disabled)
     || (target.hasAttribute('data-self') && event.target!==target)) return
+  if (target instanceof HTMLAnchorElement) {
+   if (event.metaKey||event.ctrlKey||event.shiftKey||event.altKey) return
+   event.preventDefault()
+  }
   dispatch({type:target.dataset.action??'',value:target.dataset.value,image:target.dataset.image,action:target.dataset.operation})
  }
 
