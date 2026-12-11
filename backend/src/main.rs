@@ -31,6 +31,8 @@ enum Mode {
     PreparePgv,
     #[command(hide = true)]
     ProviderAdapter,
+    #[command(hide = true)]
+    PrepareImageCatalogConfig { input: PathBuf, output: PathBuf },
     SyncProviderCatalog {
         snapshot: PathBuf,
         #[arg(long, default_value = ".")]
@@ -68,6 +70,7 @@ async fn shutdown_signal() -> std::io::Result<()> {
 async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Mode::ProviderAdapter => provider_adapter::run(),
+        Mode::PrepareImageCatalogConfig { input, output } => controller::prepare_image_catalog_config(&input, &output),
         Mode::PreparePgv => pgv_handoff::run(),
         Mode::SyncProviderCatalog { snapshot, root } => router::sync_snapshot(&root, &snapshot),
         Mode::Controller {

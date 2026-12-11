@@ -230,6 +230,8 @@ mod tests {
 
 mod live;
 
+pub(crate) use live::prepare_image_catalog_config;
+
 pub(super) async fn live_images(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     let can_manage = access(&app, &headers).await?;
     Ok(ok(json!({"items":live::entries().await?, "can_manage":can_manage})))

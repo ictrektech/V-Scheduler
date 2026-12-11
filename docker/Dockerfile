@@ -103,23 +103,11 @@ ENV CARGO_TARGET_DIR=/build/target
 ARG CARGO_OFFLINE=false
 RUN if [ "$CARGO_OFFLINE" = true ]; then cargo build --release --locked --offline; else cargo build --release --locked; fi
 
-FROM node:24-bookworm-slim AS scheduler-image-catalog
+FROM scheduler-core AS scheduler-image-catalog
 RUN --mount=type=secret,id=feishu_inference_catalog,mode=0400 \
     mkdir -p /out && \
-    node -e ' \
-      const fs = require("node:fs"); \
-      const input = "/run/secrets/feishu_inference_catalog"; \
-      const output = "/out/feishu-inference-images.json"; \
-      if (!fs.existsSync(input)) { fs.writeFileSync(output, "", {mode: 0o400}); process.exit(0); } \
-      let config; \
-      try { config = JSON.parse(fs.readFileSync(input, "utf8")); } \
-      catch { console.error("Invalid Feishu catalog configuration"); process.exit(1); } \
-      const app_id = config.feishu_app_id ?? config.app_id; \
-      const app_secret = config.feishu_app_secret ?? config.app_secret; \
-      if (typeof app_id !== "string" || !app_id.trim() || typeof app_secret !== "string" || !app_secret.trim()) { \
-        console.error("Missing Feishu read-only catalog settings"); process.exit(1); \
-      } \
-      fs.writeFileSync(output, JSON.stringify({app_id, app_secret}), {mode: 0o400});'
+    /build/target/release/v-scheduler prepare-image-catalog-config \
+      /run/secrets/feishu_inference_catalog /out/feishu-inference-images.json
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-catalog-only
 COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-scheduler

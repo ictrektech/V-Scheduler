@@ -8,6 +8,7 @@ mod management;
 mod managed_nodes;
 mod model_budget;
 mod compute_catalog;
+pub(crate) use compute_catalog::prepare_image_catalog_config;
 mod backend_deployments;
 mod backend_transfers;
 mod backend_models;

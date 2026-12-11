@@ -21,6 +21,36 @@ struct Credentials {
     app_secret: String,
 }
 
+pub(crate) fn prepare_image_catalog_config(
+    input: &std::path::Path,
+    output: &std::path::Path,
+) -> anyhow::Result<()> {
+    use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
+
+    let contents = match fs::read(input) {
+        Ok(bytes) => {
+            let settings: Value = serde_json::from_slice(&bytes)
+                .map_err(|_| anyhow::anyhow!("Invalid Feishu catalog configuration"))?;
+            let credential = |preferred: &str, fallback: &str| {
+                let value = &settings[preferred];
+                let value = if value.is_null() { &settings[fallback] } else { value };
+                value.as_str().filter(|value| !value.trim().is_empty()).map(str::to_owned)
+            };
+            let missing = || anyhow::anyhow!("Missing Feishu read-only catalog settings");
+            let credentials = Credentials {
+                app_id: credential("feishu_app_id", "app_id").ok_or_else(missing)?,
+                app_secret: credential("feishu_app_secret", "app_secret").ok_or_else(missing)?,
+            };
+            serde_json::to_vec(&credentials)?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o400).open(output)?;
+    file.write_all(&contents)?;
+    Ok(())
+}
+
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
