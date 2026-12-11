@@ -3,6 +3,7 @@
 mod anthropic;
 mod deepseek;
 mod google;
+mod mistral;
 mod native_stream;
 mod openai_compatible;
 mod openai_responses;
@@ -106,6 +107,7 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
     if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
     if anthropic::supports(u,operation,&body) { return anthropic::call(g,u,operation,body).await; }
+    if mistral::supports(u,operation,&body) { return mistral::call(g,u,operation,body).await; }
     if let Some(provider) = openai_compatible::provider(u, operation, &body) {
         return provider.call(g, u, operation, body).await;
     }
