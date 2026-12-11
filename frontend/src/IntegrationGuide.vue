@@ -191,6 +191,7 @@ PUT /api/v1/auto-routing
   <p>{{t('安装支持的应用后，网关会按发现间隔读取其可用模型与服务。内置三个 Ollama 由本应用直接接入；其他应用支持 Image Studio、V-Voice、V-Music、ML Server 和视频结构化服务。')}}</p>
   <p>{{t('V-Voice 就绪后会主动接入调度器，自动绑定已校准的执行器与模型映射。外部云端服务可在上游页面配置。')}}</p>
   <p>{{t('自动绑定必须收到 configured=true 且 binding_revision 与当前下发版本一致的回执；HTTP 200 或绑定文件存在不代表已接入。应用升级或重启后自动重试，原身份和资源校准继续核验。')}}</p>
+  <p>{{t('参考图许可由 Scheduler 自动绑定下发：匹配标定中 reference_allowed=true 的模型进入排序后的 reference_models；省略或 false 默认不授权，非布尔值产生 invalid reference approval。异步绑定始终携带该数组，同步绑定不携带。该服务间字段不改变任务、许可或远端登记 API，接收应用须支持它才可使用参考图。可在「节点管理 → 应用统一接入」检查接入与预算，并在「API 文档 → 应用接入」查看契约。')}}</p>
   <p>{{t('V-Voice 0.0.27 保留 ONNX、声纹与 audio.cpp GGUF，移除四个 PyTorch 原生音乐模型；绑定以实际就绪模型和匹配审批为准。')}}</p>
   <h3 id="integration-scheduling" tabindex="-1">{{t('注册调度模式与直接放行')}}</h3>
   <p>{{t('注册只让模型可被发现，不代表资源预算和执行器已获批。自管的外部推理服务可由管理员在注册时声明 scheduler.mode=direct；需要资源调度的服务应完成节点、执行器、模型预算审批与绑定。不要用直接放行掩盖缺失的资源绑定。')}}</p>

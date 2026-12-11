@@ -26,13 +26,14 @@ ARM CPU 上的 Image Studio SD Turbo 完成本机实测后纳入自动绑定。�
 
 ## 交接字段与执行责任
 
-绑定包含 `protocol_version=1`、单调递增 `binding_revision`、`app_id`、固定调度 `url=http://v-router:8080/scheduler/api/v1`、本应用的 `token` 与 `executor_token`、固定 `upstream_url`、`execution_settings`、`models`、`gateway_executors`、`model_limits` 及 Image Studio 的 `model_parameters`。客户端先核验 VOS 身份、固定地址和控制器执行器，再以 0600 原子落盘；服务凭据不得交给业务用户。
+绑定包含 `protocol_version=1`、单调递增 `binding_revision`、`app_id`、固定调度 `url=http://v-router:8080/scheduler/api/v1`、本应用的 `token` 与 `executor_token`、固定 `upstream_url`、`execution_settings`、`models`、`gateway_executors`、`model_limits` 及 Image Studio 的 `model_parameters` 与 `reference_models`。客户端先核验 VOS 身份、固定地址和控制器执行器，再以 0600 原子落盘；服务凭据不得交给业务用户。
 
 这里的 `v-router` 是上述三款已发布旧客户端的固定兼容契约，实际指向 `v-scheduler` 统一容器。新客户端推荐正式 `v-scheduler` 地址；这些旧客户端后续切换时须同步核验收发两端契约，不能只改文档或放宽地址白名单。
 
 - Music 限额包含 `duration_seconds`、`prompt_characters`、`negative_prompt_characters`。
 - Desensitize NER 包含 `text_characters`、`max_tokens`；OCR 包含 `input_bytes`、`input_width`、`input_height`、`input_pixels`、`input_pages`。解码前及实际推理前均检查。
-- Image Studio 包含图像、批次、视频、hires 和文本范围；`model_parameters` 完整匹配实测 JobRecord 的 19 个运行参数及 `has_reference`，使用 `model@variant` 原生 ID。不能用默认参数的预算放行其他 offload、缓存、后端或参考图组合。
+- Image Studio 包含图像、批次、视频、hires 和文本范围；`model_parameters` 完整匹配实测 JobRecord 的 19 个运行参数，使用 `model@variant` 原生 ID。Scheduler 原样下发 `has_reference`；参考图许可独立表达，客户端须显式支持该许可后才能按其语义匹配运行参数。不能用默认参数的预算放行其他 offload、缓存、后端或参考图组合。
+- Image Studio 的参考图许可单独下发：校准条目声明 `reference_allowed: true` 后，绑定里该模型出现在 `reference_models`。该数组按模型 ID 排序，仅包含当前节点匹配的批准模型；未声明或为 `false` 时不加入，空数组表示无参考图许可，同步应用不带该字段。`null`、字符串等非布尔值会使匹配条目的绑定失败，诊断为 `invalid reference approval`。这只是 Scheduler 的服务间授权输出，业务应用须支持该字段；不能据此认定图生图端到端可用。任务与许可 API 不变，远端模型登记契约不变。sd-turbo 的共同预算为 CPU 6500 millicores、RAM 8192 MiB、VRAM 6144 MiB，覆盖记录的两种模式峰值并留余量。
 
 直接同步调用由应用取得、续租和释放自己的许可。经统一网关调用时，应用使用独立身份核验并认领网关许可，不重复预约。Image Studio 使用持久任务、outbox 和现有 `start/inspect/cancel` 执行适配；网关的异步桥接许可经控制器核验后移交。原生业务接口、输入文件、输出权限仍由业务应用管理，业务 API 不必全部改写成网关 API。
 
@@ -92,3 +93,24 @@ AMD Desensitize 记录 `des-local-0485474694a64047ab5e982d6f41d890` 实测 NER 4
 Desensitize 的 ARM 预算分别来自 `des-tc229-b0acd2ad3f4f495fb81e6c9fa6f608be`（CPU 1179 millicores，保守内存 4371 MiB）和 `des-tc192-5aa1ed15f71b4460a4d698574f22dc36`（CPU 1003 millicores，保守内存 4091 MiB），均完成最大输入、真实 CUDA provider / 线程核对及卸载退出。统一内存计入 RAM，不将进程显存采样当作独立 VRAM 预算。L4T 未把接近 4 GiB 的观测值批准为无余量的 4 GiB；使用 5 GiB 后仍须通过实际物理空闲内存及安全余量检查，资源不足时保持等待。原生测量通过不代表最终业务 API / 自动绑定已验收。
 
 Thor Desensitize 真实可信绑定业务验收 `actual-binding/7c5f41f7a94e448fa845ad3cdaebbed1` 已通过：4096 字符 NER 实际替换、精确 4 MiB / 1024×1024 OCR 实际文本、两次原生许可均释放；越界输入先行拒绝且不新增许可。该应用使用真实业务 API，不提供 OpenAI 模型推理接口。
+
+
+### Reference-image approval contract / 参考图许可契约
+
+Scheduler sends the existing JSON binding to the application's `POST /api/v1/scheduler/binding` using the VOS application context Bearer credential. This is a service-to-service exchange, not a new public Scheduler endpoint. `reference_models` is a sorted array of unique native model IDs (`model` or `model@variant`), scoped to the matching application, node, hardware, execution settings and approved model mapping. Asynchronous bindings include `[]` when no model has approval; synchronous bindings omit the field. In calibration configuration, `reference_allowed` is an optional boolean: omitted/false denies, true grants inclusion, and null or any non-boolean value fails an applicable binding with `invalid reference approval`. Fix the configuration and let reconciliation retry. Existing binding revision, authentication and active-execution guards remain in force.
+
+Scheduler continues to send `model_parameters` unchanged, including `has_reference`. Consumers must explicitly implement the separate approval semantics; this release alone does not establish end-to-end image editing support. Remote model registration and public task/permit APIs are unchanged. The shared sd-turbo budget is 6500 CPU millicores, 8192 MiB RAM and 6144 MiB VRAM, above recorded peaks for both modes.
+
+交接仍为携带 VOS 应用上下文 Bearer 凭据的 JSON `POST /api/v1/scheduler/binding`，目标是接收应用，不是新增 Scheduler 公共接口。`reference_models` 为无重复、排序后的原生模型 ID 字符串数组（`model` 或 `model@variant`），仅对应当前应用、节点、硬件、运行配置及模型映射。异步绑定无许可时返回空数组，同步绑定省略字段。无效配置修正后由自动协调重试；原绑定版本、认证和执行中保护不变。
+
+Binding fragment / 绑定片段（其余既有字段省略）：
+
+```json
+{"reference_models":["sd-turbo"]}
+```
+
+No approved reference models / 无参考图许可：
+
+```json
+{"reference_models":[]}
+```

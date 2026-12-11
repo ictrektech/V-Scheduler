@@ -521,3 +521,8 @@ In Models and upstreams → Add a single model, enter its model ID and set the m
 ### Remote VOS browser session
 
 The app establishes or restores a session with same-origin HTTPS POST `/api/com.ictrek.v-scheduler/api/v1/browser-session` under the current VOS device path. The JSON body includes the device path `prefix` and the current VOS user `subject`. The first authorization submits VOS's callback `code` and PKCE `code_verifier`. Subsequent requests restore the session using the app's HttpOnly cookie. The response provides a short-lived `access_token` and remaining `expires_in` seconds. The application session is available across tabs in the same browser. HTTP 401 means app authorization is required, 403 means the request is cross-origin or lacks HTTPS, and 503 means VOS authorization is temporarily unavailable. Service API callers continue to use bearer tokens.
+
+
+## Reference-image approval in automatic binding
+
+Scheduler automatic binding sends reference-image approval: models with reference_allowed=true in matching calibrations enter the sorted reference_models array. Omitted or false means no approval; non-boolean values produce invalid reference approval. Asynchronous bindings always include the array; synchronous bindings omit it. This service-to-service field does not change task, permit or remote registration APIs. The receiving application must support it to use reference images. Check integration and budgets in Node management → Unified application integration; read the contract in API documentation → Application integration.
