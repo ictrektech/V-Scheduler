@@ -2,7 +2,7 @@ import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
 
 type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok?:boolean}
 type Effect = {event:ViewEvent} & (
- {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
+ {kind:'request',path:string,body?:unknown,method?:string,headers?:Record<string,string>} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
  | {kind:'requests',requests:{path:string,optional?:boolean}[]}
  | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>}
  | {kind:'delay',milliseconds:number,form?:string}
@@ -12,7 +12,7 @@ type Effect = {event:ViewEvent} & (
 type ViewReply = {html:string, state:unknown, effects:Effect[], privateFields?:Record<string,string>}
 
 export function mountRustView(host: HTMLElement, name: string, options: {
- request?: (path:string,body?:unknown,method?:string)=>Promise<unknown>
+ request?: (path:string,body?:unknown,method?:string,headers?:Record<string,string>)=>Promise<unknown>
  translate: (label:string)=>string
  context?: (event:ViewEvent)=>unknown
  receive?: (state:unknown)=>void
@@ -21,6 +21,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  errorMessage?: (error:unknown)=>string
  errorFlags?: (error:unknown)=>Record<string,boolean>
  dateLocale?: ()=>string
+ dateFormat?: Intl.DateTimeFormatOptions
  pollMs?: number
  failed: ()=>void
 }) {
@@ -81,7 +82,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
     }
    } else options.receive?.(state)
    if(options.dateLocale){
-    const formatter=new Intl.DateTimeFormat(options.dateLocale(),{dateStyle:'short',timeStyle:'short'})
+    const formatter=new Intl.DateTimeFormat(options.dateLocale(),options.dateFormat??{dateStyle:'short',timeStyle:'short'})
     host.querySelectorAll<HTMLTimeElement>('time[data-local-date]').forEach(element=>{
      const instant=new Date(element.dateTime)
      if(Number.isFinite(instant.getTime()))element.textContent=formatter.format(instant)
@@ -127,7 +128,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   try {
    let value: unknown
    let ok=true
-   if (effect.kind==='request'&&options.request) value=await options.request(effect.path,effect.body,effect.method)
+   if (effect.kind==='request'&&options.request) value=await options.request(effect.path,effect.body,effect.method,effect.headers)
    else if (effect.kind==='request') throw new Error('Missing request transport')
    else if (effect.kind==='requests') {
     const request=options.request
@@ -154,8 +155,8 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    }
    dispatch({...effect.event,...{ok,value}})
   } catch (error) {
-   const failure=error as {code?:string,status?:number,session?:boolean,message?:string}
-   const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session,
+   const failure=error as {code?:string,status?:number,session?:boolean,message?:string,requestId?:string}
+   const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session,request_id:failure?.requestId,
     message:options.errorMessage?.(error)??(options.detailErrors?failure?.message:undefined)}
    dispatch({...effect.event,...result,...options.errorFlags?.(error)})
   }

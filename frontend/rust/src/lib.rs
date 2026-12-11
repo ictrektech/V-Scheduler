@@ -17,6 +17,8 @@ mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
 #[cfg(any(target_arch = "wasm32", test))]
+mod icons;
+#[cfg(any(target_arch = "wasm32", test))]
 mod image_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_queue;
@@ -51,11 +53,15 @@ mod registry_api_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod remote_ollama;
 #[cfg(any(target_arch = "wasm32", test))]
+mod resource_board;
+#[cfg(any(target_arch = "wasm32", test))]
 mod runtime_workspace;
 #[cfg(any(target_arch = "wasm32", test))]
 mod scheduling_activity;
 #[cfg(target_arch = "wasm32")]
 mod speed;
+#[cfg(any(target_arch = "wasm32", test))]
+mod task_detail;
 #[cfg(any(target_arch = "wasm32", test))]
 mod task_experience;
 
@@ -294,6 +300,11 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn resource_board() -> u64 {
+        run(super::resource_board::update)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn managed_nodes() -> u64 {
         run(super::managed_nodes::update)
     }
@@ -321,6 +332,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn model_options() -> u64 {
         run(super::model_options::execute)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn task_detail() -> u64 {
+        run(super::task_detail::update)
     }
 
     #[unsafe(no_mangle)]

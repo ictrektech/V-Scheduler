@@ -36,7 +36,7 @@ const updateTests=()=>view?.dispatch({type:'evidence'})
 onMounted(()=>{
  if(!host.value)return
  view=mountRustView(host.value,'model_lifecycle',{
-  request:gatewayRequest,context,translate:props.t,pollMs:5000,errorMessage:userErrorMessage,
+  request:(path,body,method)=>gatewayRequest(path,body,method),context,translate:props.t,pollMs:5000,errorMessage:userErrorMessage,
   failed:()=>{failed.value=true},
  })
  window.addEventListener('vscheduler:model-test',updateTests)
