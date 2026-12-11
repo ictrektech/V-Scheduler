@@ -5,6 +5,7 @@ mod deepseek;
 mod google;
 mod native_stream;
 mod openai_compatible;
+mod openai_responses;
 
 use super::*;
 use sha2::{Digest, Sha256};
@@ -91,6 +92,9 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     if anthropic::supports(u,operation,&body) { return anthropic::call(g,u,operation,body).await; }
     if let Some(provider) = openai_compatible::provider(u, operation, &body) {
         return provider.call(g, u, operation, body).await;
+    }
+    if openai_responses::supports(u,operation,&body) {
+        return openai_responses::call(g,u,operation,body).await;
     }
     let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
     let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");

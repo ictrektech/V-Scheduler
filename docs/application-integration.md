@@ -823,6 +823,8 @@ Rust 网关统一处理原生模式的身份、路由、资源许可、队列与
 
 Groq 和 Cerebras 原生模式接受现有 API Key，也分别接受 `provider_credentials.env.GROQ_API_KEY` 和 `provider_credentials.env.CEREBRAS_API_KEY`。Rust 传输沿用模型目录和 Chat Completions 请求格式，包括 SSE、函数工具和模型支持的推理档位。
 
+OpenAI 原生模式使用商用 API Key 或 `provider_credentials.env.OPENAI_API_KEY` 时，Rust 会把支持的对话请求转换为 OpenAI Responses，返回原有的对话响应。支持文本、内嵌图片、函数工具及模型支持的推理档位。使用 ChatGPT 订阅 OAuth 的连接保留原有鉴权流程。
+
 ### 能力与验证边界
 
 上游明确返回的元数据及 `metadata_override=true` 优先。没有声明时，所选 Models.dev 供应商可补充已知聊天模型的有限能力；原生 SDK 中的模型也可从目录补充能力，但调用仍由原 SDK 负责。兼容服务仅在 `/models` 明确不支持（404/405/501）时使用目录回退，401/403 和网络失败不会被目录隐藏。目录就绪不等于账号已授权；可选的 `test_model` 才发送轻量实际请求。

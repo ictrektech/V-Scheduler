@@ -1,0 +1,419 @@
+use super::*;
+use crate::provider_adapter::{context, options};
+use serde::Deserialize;
+
+const PROVIDER: &str = "openai";
+const BASE: &str = "https://api.openai.com/v1";
+const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+#[derive(Deserialize)]
+struct Model {
+    id: String,
+    context: u64,
+    max: u64,
+    vision: bool,
+    thinking: bool,
+    levels: Value,
+}
+
+fn catalog() -> &'static [Model] {
+    static CATALOG: OnceLock<Vec<Model>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        serde_json::from_str(include_str!("openai-responses-catalog.json")).unwrap()
+    })
+}
+
+fn model(body: &Value) -> Option<&'static Model> {
+    catalog().iter().find(|model| body["model"] == model.id)
+}
+
+fn api_key(upstream: &Upstream) -> Api<&str> {
+    provider_key(upstream).or_else(|error| {
+        upstream.provider_credentials["env"]["OPENAI_API_KEY"]
+            .as_str()
+            .filter(|key| !key.is_empty())
+            .ok_or(error)
+    })
+}
+
+pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
+    if upstream.provider != PROVIDER
+        || upstream.provider_credentials["type"] == "oauth"
+        || upstream.provider_credentials["env"]
+            .as_object()
+            .is_some_and(|env| env.keys().any(|key| key != "OPENAI_API_KEY"))
+        || ((upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == BASE)
+            && api_key(upstream).is_ok_and(|key| !key.starts_with("sk-")))
+    {
+        return false;
+    }
+    if operation == "models" {
+        return true;
+    }
+    let Some(model) = model(body) else {
+        return false;
+    };
+    let mut history_started = false;
+    body["messages"].as_array().is_some_and(|messages| {
+        messages.iter().all(|message| {
+            let role = message["role"].as_str().unwrap_or_default();
+            let system = matches!(role, "system" | "developer");
+            if system && history_started {
+                return false;
+            }
+            history_started |= !system;
+            let image = message["content"]
+                .as_array()
+                .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
+            (!image || model.vision && role == "user") && message["reasoning_content"].is_null()
+        })
+    })
+}
+
+fn models() -> Value {
+    let models: Vec<_> = catalog().iter().map(|model| {
+        let mut capabilities = vec!["chat","completion","tools"];
+        if model.vision { capabilities.push("vision"); }
+        if model.thinking { capabilities.push("thinking"); }
+        json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
+    }).collect();
+    json!({"models":models,"catalog":true})
+}
+
+fn normalized_id(id: &str) -> String {
+    id.chars()
+        .take(64)
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_end_matches('_')
+        .to_owned()
+}
+
+fn call_id(id: &Value) -> (String, Option<String>) {
+    let id = id.as_str().unwrap_or_default();
+    if let Some((call, item)) = id.split_once('|') {
+        let item = normalized_id(item);
+        let item = if item.starts_with("fc_") {
+            item
+        } else {
+            normalized_id(&format!("fc_{item}"))
+        };
+        (normalized_id(call), Some(item))
+    } else {
+        (normalized_id(id), None)
+    }
+}
+
+fn input(context: &Value, developer: bool) -> Vec<Value> {
+    let mut messages = Vec::new();
+    let mut instructions = Vec::new();
+    for (index, message) in context["messages"].as_array().unwrap().iter().enumerate() {
+        let role = message["role"].as_str().unwrap_or_default();
+        if role == "system" {
+            let text = message["content"].as_str().unwrap_or_default();
+            if !text.is_empty() {
+                instructions.push(text);
+            }
+            continue;
+        }
+        let blocks = message["content"].as_array().unwrap();
+        match role {
+            "user" => {
+                let content: Vec<_> = blocks.iter().map(|block| {
+                    if block["type"] == "image" {
+                        json!({"type":"input_image","detail":"auto","image_url":format!("data:{};base64,{}",
+                            block["mimeType"].as_str().unwrap(),block["data"].as_str().unwrap())})
+                    } else {
+                        json!({"type":"input_text","text":block["text"]})
+                    }
+                }).collect();
+                if !content.is_empty() {
+                    messages.push(json!({"role":"user","content":content}));
+                }
+            }
+            "assistant" => {
+                let mut text_index = 0;
+                for block in blocks {
+                    match block["type"].as_str() {
+                        Some("text") => {
+                            let id = if text_index == 0 {
+                                format!("msg_pi_{index}")
+                            } else {
+                                format!("msg_pi_{index}_{text_index}")
+                            };
+                            text_index += 1;
+                            messages.push(json!({"type":"message","role":"assistant","id":id,"status":"completed",
+                                "content":[{"type":"output_text","text":block["text"],"annotations":[]}]}));
+                        }
+                        Some("toolCall") => {
+                            let (id, item) = call_id(&block["id"]);
+                            let mut call = json!({"type":"function_call","call_id":id,"name":block["name"],
+                                "arguments":block["arguments"].to_string()});
+                            if let Some(item) = item {
+                                call["id"] = json!(item);
+                            }
+                            messages.push(call);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "toolResult" => {
+                let output = blocks
+                    .iter()
+                    .filter_map(|block| block["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                messages.push(json!({"type":"function_call_output","call_id":call_id(&message["toolCallId"]).0,
+                    "output":if output.is_empty() { "(no tool output)" } else { &output }}));
+            }
+            _ => {}
+        }
+    }
+    if !instructions.is_empty() {
+        messages.insert(
+            0,
+            json!({"role":if developer { "developer" } else { "system" },
+            "content":instructions.join("\n\n")}),
+        );
+    }
+    messages
+}
+
+fn reasoning(model: &Model, requested: Option<&str>) -> Option<(String, bool)> {
+    if !model.thinking {
+        return None;
+    }
+    if let Some(index) = requested.and_then(|level| LEVELS.iter().position(|item| *item == level)) {
+        if let Some(mapped) = LEVELS[index..]
+            .iter()
+            .chain(LEVELS[1..index].iter().rev())
+            .find_map(|level| model.levels[*level].as_str())
+        {
+            return Some((mapped.to_owned(), true));
+        }
+    }
+    model
+        .levels
+        .get("off")
+        .map_or(Some(("none".to_owned(), false)), |off| {
+            off.as_str().map(|off| (off.to_owned(), false))
+        })
+}
+
+fn request(body: &Value, model: &Model) -> Api<Value> {
+    let metadata = json!({"api":"openai-responses","provider":PROVIDER,"id":model.id});
+    let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
+    let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
+    let available = model
+        .context
+        .saturating_sub(estimated_tokens(&context) + 4096)
+        .max(1);
+    let tokens = options["maxTokens"]
+        .as_u64()
+        .unwrap_or(model.max)
+        .clamp(1, available)
+        .max(16);
+    let mut wire = json!({"model":model.id,"input":input(&context,model.thinking),
+        "stream":true,"store":false,"max_output_tokens":tokens});
+    if let Some((effort, summary)) = reasoning(model, options["reasoning"].as_str()) {
+        wire["reasoning"] = json!({"effort":effort});
+        if summary {
+            wire["reasoning"]["summary"] = json!("auto");
+            wire["include"] = json!(["reasoning.encrypted_content"]);
+        }
+    }
+    if let Some(temperature) = options.get("temperature") {
+        wire["temperature"] = temperature.clone();
+    }
+    if let Some(tools) = context["tools"].as_array() {
+        wire["tools"] = json!(
+            tools
+                .iter()
+                .map(|tool| json!({"type":"function","name":tool["name"],
+            "description":tool["description"],"parameters":tool["parameters"],"strict":false}))
+                .collect::<Vec<_>>()
+        );
+    }
+    if let Some(sampling) = options["samplingParams"].as_object() {
+        wire.as_object_mut().unwrap().extend(sampling.clone());
+    }
+    Ok(wire)
+}
+
+fn decode(value: Value) -> Result<Value, ()> {
+    let index = &value["output_index"];
+    let delta = &value["delta"];
+    let item = &value["item"];
+    let output = match value["type"].as_str() {
+        Some("response.output_text.delta" | "response.refusal.delta") => {
+            json!({"choices":[{"delta":{"content":delta}}]})
+        }
+        Some("response.reasoning_text.delta" | "response.reasoning_summary_text.delta") => {
+            json!({"choices":[{"delta":{"reasoning_content":delta}}]})
+        }
+        Some("response.reasoning_summary_part.done") => {
+            json!({"choices":[{"delta":{"reasoning_content":"\n\n"}}]})
+        }
+        Some("response.output_item.added") if item["type"] == "function_call" => {
+            let call = item["call_id"].as_str().ok_or(())?;
+            let item_id = item["id"].as_str();
+            let id = item_id.map_or_else(|| call.to_owned(), |item| format!("{call}|{item}"));
+            json!({"choices":[{"delta":{"tool_calls":[{"index":index,"id":id,"function":{"name":item["name"]}}]}}]})
+        }
+        Some("response.function_call_arguments.delta") => {
+            json!({"choices":[{"delta":{"tool_calls":[{"index":index,"function":{"arguments":delta}}]}}]})
+        }
+        Some("response.function_call_arguments.done") => {
+            json!({"choices":[{"delta":{"tool_calls":[{"index":index,"function":{"final_arguments":value["arguments"]}}]}}]})
+        }
+        Some("response.output_item.done") if item["type"] == "function_call" => {
+            json!({"choices":[{"delta":{"tool_calls":[{"index":index,"confirmed":true,"function":{"final_arguments":item["arguments"]}}]}}]})
+        }
+        Some("response.completed" | "response.incomplete") => {
+            let response = &value["response"];
+            let has_calls = response["output"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["type"] == "function_call"));
+            let reason = match response["status"].as_str() {
+                Some("incomplete")
+                    if response["incomplete_details"]["reason"] == "max_output_tokens" =>
+                {
+                    "length"
+                }
+                None | Some("completed") if has_calls => "tool_calls",
+                None | Some("completed") => "stop",
+                _ => return Err(()),
+            };
+            let usage = &response["usage"];
+            json!({"choices":[{"finish_reason":reason}],"usage":{"prompt_tokens":usage["input_tokens"],
+                "completion_tokens":usage["output_tokens"],"prompt_tokens_details":{"cached_tokens":usage["input_tokens_details"]["cached_tokens"]}},
+                "done":true,"confirm_tools":true})
+        }
+        Some("error" | "response.failed") => return Err(()),
+        _ => json!({}),
+    };
+    Ok(output)
+}
+
+pub(super) async fn call(
+    gateway: &Gateway,
+    upstream: &Upstream,
+    operation: &str,
+    body: Value,
+) -> Api<reqwest::Response> {
+    let key = api_key(upstream)?;
+    if operation == "models" {
+        return Ok(native_stream::response(
+            200,
+            "application/json",
+            models().to_string(),
+        ));
+    }
+    let model = model(&body)
+        .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
+    let base = if upstream.base_url.is_empty() {
+        BASE
+    } else {
+        &upstream.base_url
+    };
+    let response = gateway
+        .client
+        .post(format!("{}/responses", base.trim_end_matches('/')))
+        .bearer_auth(key)
+        .timeout(Duration::from_secs(120))
+        .json(&request(&body, model)?)
+        .send()
+        .await
+        .map_err(|error| {
+            Failure::new(
+                if error.is_timeout() { 504 } else { 502 },
+                "native provider request failed",
+            )
+        })?;
+    native_stream::translate(response, body, decode).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn runs_responses_with_image_reasoning_and_function_calls() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/responses", axum::routing::post(
+            |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(headers["authorization"], "Bearer sk-fixture");
+                assert_eq!(body["input"][0]["role"], "developer");
+                assert_eq!(body["input"][1]["content"][1]["image_url"], "data:image/png;base64,AA==");
+                assert_eq!(body["input"][2]["id"], "fc_old");
+                assert_eq!(body["input"][3]["call_id"], "call_old");
+                assert_eq!(body["tools"][0]["name"], "weather");
+                assert_eq!(body["max_output_tokens"], 16);
+                assert_eq!(body["reasoning"], json!({"effort":"low","summary":"auto"}));
+                let frames = [
+                    json!({"type":"response.reasoning_summary_text.delta","delta":"plan"}),
+                    json!({"type":"response.output_text.delta","delta":"Checking"}),
+                    json!({"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"call_new","id":"fc_new","name":"weather"}}),
+                    json!({"type":"response.function_call_arguments.delta","output_index":2,"delta":"{\"city\":"}),
+                    json!({"type":"response.function_call_arguments.done","output_index":2,"arguments":"{\"city\":\"Oslo\"}"}),
+                    json!({"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call_new","arguments":"{\"city\":\"Oslo\"}"}}),
+                    json!({"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call"}],
+                        "usage":{"input_tokens":9,"output_tokens":3,"input_tokens_details":{"cached_tokens":2}}}}),
+                ];
+                let output: String = frames.iter().map(|frame| format!("data: {frame}\n\n")).collect();
+                ([( "content-type", "text/event-stream")], output)
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {
+            provider: PROVIDER.into(),
+            base_url: base,
+            api_key: "sk-fixture".into(),
+            ..Default::default()
+        };
+        let mut body = json!({"model":"gpt-5.4","max_tokens":8,"reasoning_effort":"minimal",
+        "stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"weather"}}],
+        "messages":[{"role":"system","content":"System"},{"role":"user","content":[{"type":"text","text":"Describe"},
+            {"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]},
+            {"role":"assistant","tool_calls":[{"type":"function","id":"call_old|fc_old","function":{"name":"weather","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"call_old|fc_old","content":"Sunny"}
+        ]});
+        for stream in [false, true] {
+            body["stream"] = json!(stream);
+            let result = super::super::response(&gateway, &upstream, "chat", body.clone())
+                .await
+                .unwrap();
+            assert_eq!(result.status(), 200);
+            let result = result.text().await.unwrap();
+            assert!(
+                result.contains("plan")
+                    && result.contains("Checking")
+                    && result.contains("Oslo")
+                    && result.contains("\"total_tokens\":12")
+            );
+            assert!(!result.contains("sk-fixture"));
+            if stream {
+                assert!(result.ends_with("data: [DONE]\n\n"));
+            } else {
+                let result: Value = serde_json::from_str(&result).unwrap();
+                assert_eq!(result["choices"][0]["finish_reason"], "tool_calls");
+                assert_eq!(
+                    result["choices"][0]["message"]["tool_calls"][0]["id"],
+                    "call_new|fc_new"
+                );
+            }
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -98,6 +98,7 @@ struct Tool {
     id: String,
     name: String,
     arguments: String,
+    confirmed: bool,
 }
 
 struct Events {
@@ -178,11 +179,17 @@ impl Events {
                     let id = entry["id"].as_str().unwrap_or_default().to_owned();
                     let name = entry["function"]["name"].as_str().unwrap_or_default().to_owned();
                     start = Some(json!({"type":"toolcall_start","contentIndex":index,"call":{"id":id,"name":name}}));
-                    Tool { id, name, arguments:String::new() }
+                    Tool { id, name, ..Default::default() }
                 });
-                let arguments = entry["function"]["arguments"].as_str().unwrap_or_default();
+                let arguments =
+                    if let Some(final_arguments) = entry["function"]["final_arguments"].as_str() {
+                        final_arguments.strip_prefix(&tool.arguments).ok_or(())?
+                    } else {
+                        entry["function"]["arguments"].as_str().unwrap_or_default()
+                    };
                 self.output_size += arguments.len();
                 tool.arguments.push_str(arguments);
+                tool.confirmed |= entry["confirmed"] == true;
                 if let Some(start) = start {
                     self.emit(start, output);
                 }
@@ -277,6 +284,13 @@ impl Events {
                 let value = (self.decode)(serde_json::from_str(&frame).map_err(|_| ())?)?;
                 self.read(&value, &mut output)?;
                 if value["done"] == true {
+                    if value["confirm_tools"] == true
+                        && self.tools.values().any(|call| {
+                            !call.confirmed || call.id.is_empty() || call.name.is_empty()
+                        })
+                    {
+                        return Err(());
+                    }
                     self.finish(&mut output)?;
                     return Ok(output);
                 }
