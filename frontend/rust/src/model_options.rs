@@ -153,7 +153,7 @@ fn metadata(model: &Value, protocol: &str) -> Value {
     json!({"kind":kind,"capabilities":capabilities,"endpoints":endpoints})
 }
 
-fn address(value: &str) -> Value {
+pub(crate) fn address(value: &str) -> Value {
     if value.trim().is_empty() {
         return json!({"error":"请填写模型服务或兼容网关地址"});
     }

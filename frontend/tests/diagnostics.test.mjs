@@ -1,6 +1,4 @@
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {test,assert,readFile} from './browser-test-support.mjs';
 import {recordDiagnostic,diagnosticSnapshot,clearDiagnostics,userErrorMessage} from '../src/diagnostics.js';
 import {browserOperation} from '../src/gateway/playground-stream.js';
 test('diagnostics are bounded, coalesced and contain only whitelisted structured fields',()=>{

@@ -2,7 +2,7 @@
 
 > 接入操作统一参见 [V-Scheduler 统一接入指南](application-integration.md)。本页保留协议或部署参考。
 
-One VOS application, `com.ictrek.v-scheduler`, contains the original V-Router gateway and V-Scheduler controller. The gateway and PGV-backed scheduler run in the controller with its local collector. The primary package runs three containers: the controller, a separate node backend for Model Hub, and one Ollama container with three role-specific processes. A remote deployment starts the node backend and the Ollama container. The Vue application and all new frontend development live in this repository. The unified service uses the existing `v-scheduler` Feishu image column; Ollama still uses its original `ollama_server` column and profile-specific images.
+One VOS application, `com.ictrek.v-scheduler`, contains the original V-Router gateway and V-Scheduler controller. The gateway and PGV-backed scheduler run in the controller with its local collector. The primary package runs three containers: the controller, a separate node backend for Model Hub, and one Ollama container with three role-specific processes. A remote deployment starts the node backend and the Ollama container. The administration UI is compiled from Rust to WebAssembly and served by the controller with its static browser bindings. The unified service uses the existing `v-scheduler` Feishu image column; Ollama still uses its original `ollama_server` column and profile-specific images.
 
 ## API and feature compatibility
 
@@ -54,6 +54,6 @@ Run `cargo test --locked --manifest-path backend/Cargo.toml --test application_b
 
 ## Source ownership
 
-Rust gateway: `backend/src/router/`; scheduler: `backend/src/controller.rs` and related modules; model workspace: `backend/src/modelhub/`; Vue UI: `frontend/`. The original Go implementation is retained in Git history; `gateway/docs/` contains protocol and historical verification references.
+Rust gateway: `backend/src/router/`; scheduler: `backend/src/controller.rs` and related modules; model workspace: `backend/src/modelhub/`; Rust UI: `frontend/`. The original Go implementation is retained in Git history; `gateway/docs/` contains protocol and historical verification references.
 
 Publish with `docker/build_image.sh --sheet AMD_with_cuda` on the AMD build host and `--sheet ARM_with_cuda` on the ARM build host. The old `build_gateway_image.sh` command delegates to that unified builder. No separate Router or model-workspace image/container is installed. The controller keeps `v-router`, `v-router-backend`, `v-scheduler-gateway`, `v-scheduler-model-hub` and `v-scheduler-model-hub-backend` aliases and all previous port mappings. `/data` mounts the same installation-selected shared model directory; `/gateway-data` mounts the retained gateway state. Every profile selects its original Ollama image.

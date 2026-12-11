@@ -15,9 +15,23 @@ mod application_integrations;
 #[cfg(any(target_arch = "wasm32", test))]
 mod auto_routing;
 #[cfg(any(target_arch = "wasm32", test))]
+mod browser_locale;
+#[cfg(any(target_arch = "wasm32", test))]
 mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
+#[cfg(target_arch = "wasm32")]
+mod gateway_overview;
+#[cfg(target_arch = "wasm32")]
+mod gateway_catalog_view;
+#[cfg(any(target_arch = "wasm32", test))]
+mod gateway_forms;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod gateway_examples;
+#[cfg(target_arch = "wasm32")]
+mod gateway_docs;
+#[cfg(target_arch = "wasm32")]
+mod gateway_speed;
 #[cfg(any(target_arch = "wasm32", test))]
 mod icons;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -182,6 +196,19 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn browser_locale() -> u64 {
+        run(super::browser_locale::execute)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn pkce_challenge() -> u64 {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+
+        run(|verifier| serde_json::json!(URL_SAFE_NO_PAD.encode(Sha256::digest(verifier))))
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn prepare(len: u32) -> *mut u8 {
         BUFFER.with_borrow_mut(|buffer| {
             buffer.resize(len as usize, 0);
@@ -227,6 +254,47 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_catalog_view() -> u64 {
+        run(super::gateway_catalog_view::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_layout() -> u64 {
+        run(|_| serde_json::json!({
+            "markup":include_str!("../../src/gateway/markup.html"),
+            "css":include_str!("../../src/gateway/style.css"),
+        }))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_forms() -> u64 {
+        run(super::gateway_forms::execute)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_speed() -> u64 {
+        run(super::gateway_speed::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_docs() -> u64 {
+        run(super::gateway_docs::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_examples() -> u64 {
+        run(|input| {
+            let value = serde_json::from_slice(input).unwrap_or_default();
+            super::gateway_examples::render(&value)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_overview() -> u64 {
+        run(super::gateway_overview::render)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn inference_cards() -> u64 {
         run(super::inference_cards::update)
     }
@@ -254,6 +322,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn image_hub() -> u64 {
         run(super::image_hub::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn shell_layout() -> u64 {
+        run(super::shell_chrome::layout)
     }
 
     #[unsafe(no_mangle)]

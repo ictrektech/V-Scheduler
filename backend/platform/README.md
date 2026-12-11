@@ -1,10 +1,8 @@
 # Inference management sources
 
-This directory contains the ModelInfer, Image Hub and VOS Cluster Manager Rust services and their Vue
-management pages. ModelInfer was synchronized from ictrek-monorepo commit `8b9429b93`.
+This directory contains the Rust services from ModelInfer, Image Hub, and VOS Cluster Manager that V-Scheduler embeds. ModelInfer was synchronized from ictrek-monorepo commit `8b9429b93`.
 The original platform import is from `c87e7605a3034384c58213f40b9041551f8b791d`. It also includes the shared error
-crate, the patched SeaSchema dependency used by ModelInfer, and the original
-container build definitions. The SeaSchema copy excludes its upstream CI, docs,
+crate and the patched SeaSchema dependency used by ModelInfer. The SeaSchema copy excludes its upstream CI, docs,
 test fixtures, and unused synchronous crate.
 
 VOS Cluster Manager uses ictrek-monorepo commit `3ad999b4c`, the source revision
@@ -28,19 +26,21 @@ binary. The scheduler controller exposes its SSH inventory, hardware scan, and
 container checks under `/api/v1/managed-nodes`.
 
 The VOS package also bundles the ModelInfer deployment worker, VOS Cluster
-Manager, and Image Hub. The original services remain separately buildable with
-the Dockerfiles in `backend/platform/apps`, using `backend/platform` as the
-build context.
+Manager, and Image Hub. Use the platform monorepo for standalone builds of
+those applications. V-Scheduler uses its own Dockerfile and Rust management
+views in `frontend/rust`.
 
-The Scheduler serves the Image Hub UI at `/image-hub/`. The administrator-only
+Open the Image Registry in V-Scheduler. The `/image-hub/` entry redirects
+existing bookmarks to the integrated registry. The administrator-only
 `/api/v1/image-hub/runtime/` proxy streams requests to the loopback management
 listener, including large multipart imports. Registry state and blobs use
 separate application storage mounts. Deploy images from this registry through
 the existing Application Backends workflow by registering and using its
 published address.
 
-The scheduler image builds the ModelInfer binary and stores its UI at
-`/opt/v-scheduler/inference-ui`. The ModelInfer binary accepts
+The scheduler image builds the ModelInfer binary and serves the Inference
+Deployments views from the V-Scheduler UI. The old embedded entry path
+redirects to those views. The ModelInfer binary accepts
 `--bind-address 127.0.0.1` for an internal listener. With
 `MODELINFER_PLATFORM_APP_ID=com.ictrek.v-scheduler`, it uses V-Scheduler's
 `MODEL_HUB_SHARED_MODELS_PATH` as the platform model-store setting.

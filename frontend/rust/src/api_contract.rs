@@ -151,7 +151,7 @@ fn example(output: &mut String, value: &Value) {
     .unwrap();
 }
 
-fn operation(spec: &Value, operation: &Value, zh: bool) -> String {
+pub(crate) fn operation(spec: &Value, operation: &Value, zh: bool) -> String {
     if operation.is_null() {
         return String::new();
     }

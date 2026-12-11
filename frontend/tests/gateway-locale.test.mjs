@@ -1,6 +1,4 @@
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {test,assert,readFile} from './browser-test-support.mjs';
 import {createGatewayI18n} from '../src/gateway/locale.js';
 import {modelCatalog} from '../src/gateway/model-catalog.js';
 const catalogWasm=await readFile(new URL('../src/gateway/playground-stream.wasm',import.meta.url));
@@ -24,15 +22,18 @@ test('built-in video source names translate completely and remain searchable',()
 });
 
 test('static application labels have English and Traditional Chinese entries',async()=>{
- const {messages}=await import('../src/messages.ts');const fs=await import('node:fs/promises');
+ const {messages}=await import('../src/messages.js');
  const root=new URL('../src/',import.meta.url);const missing=[];
- for(const name of (await fs.readdir(root)).filter(n=>n.endsWith('.vue')&&n!=='ModelHub.vue')){
-  // ModelHub owns a separate translated dictionary and fallback chain.
-  const source=await fs.readFile(new URL(name,root),'utf8');
-  for(const match of source.matchAll(/\bt\((["'])(.*?)\1\)/g)){
-   if(/\p{Script=Han}/u.test(match[2])&&!messages[match[2]]?.every(v=>typeof v==='string'&&v.length))missing.push(name+': '+match[2]);
+ let checked = 0;
+ for(const name of ['browser-shell.js', 'browser-widgets.js']){
+  const source=await readFile(new URL(name,root),'utf8');
+  for(const match of source.matchAll(/\btranslate\((["'])(.*?)\1\)/g)){
+   if (!/\p{Script=Han}/u.test(match[2])) continue;
+   checked += 1;
+   if(!messages[match[2]]?.every(v=>typeof v==='string'&&v.length))missing.push(name+': '+match[2]);
   }
  }
+ assert.ok(checked > 0);
  assert.deepEqual(missing,[]);
 });
 

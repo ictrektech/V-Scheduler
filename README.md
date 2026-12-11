@@ -170,7 +170,7 @@ Image Studio 的 ARM CPU 主节点会在 SD Turbo 权重就绪后自动注册已
 
 V-Scheduler 统一安装包包含 V-Router 网关与调度控制器，提供一个界面和文档入口。模型目录、上游、自动发现、试聊、协议适配、用量和原有模型 API 由 Rust 网关统一提供；任务、许可、节点和资源统计由控制器管理。顶部登录身份使用随主题变化的文字颜色。安装后自动发现支持的应用与模型；界面“应用接入”说明本地、云端及 V-Voice 主动接入方式。API 与端口兼容说明见[统一应用说明](docs/unified-application.md)。 网关接口若返回 HTML 等无效 JSON，界面会提示检查服务与访问路径，不会将错误响应写入模型列表，切换语言仍可使用。
 
-模型管理已使用 Rust/Axum 与 Vue/TypeScript 合并，入口为「权重管理」：本地模型、HF/ModelScope/Ollama 下载、选定权重文件与追加下载、更新、压缩包导入、下载任务、三类 Ollama 与外部推理服务卡片、别名和容器引用均在同一应用内。安装时选择原 Model Hub 共享目录即可接管，保留原模型文件、注册表和任务；三个预热开关默认关闭。Ollama 仍由 `modules/ollama` 构建，打包继续读取原飞书 `ollama_server` 列。
+模型管理已使用 Rust/Axum 与 Rust WebAssembly 界面 合并，入口为「权重管理」：本地模型、HF/ModelScope/Ollama 下载、选定权重文件与追加下载、更新、压缩包导入、下载任务、三类 Ollama 与外部推理服务卡片、别名和容器引用均在同一应用内。安装时选择原 Model Hub 共享目录即可接管，保留原模型文件、注册表和任务；三个预热开关默认关闭。Ollama 仍由 `modules/ollama` 构建，打包继续读取原飞书 `ollama_server` 列。
 
 在「权重管理 → 推理服务」中，管理员可为内置对话、向量和重排实例分别设置「自动预热」。开关默认沿用安装设置，修改后会保留。开启时按调度预算预热配置的模型标签，缺少权重时先下载。关闭后不再开始新的预热，当前请求自然结束。预热完成后仍按模型空闲保留策略卸载。需要排查时看卡片的预热状态。 API 支持 GET /api/v1/ollama-preload · PUT /api/v1/ollama-preload。
 
@@ -274,7 +274,7 @@ V-Voice 0.0.26 及以前的原生音乐单独匹配已实测的 `execution_setti
 
 面向 VOS 应用、其他服务、脚本和第三方 worker 的独立资源调度应用。统一管理耗时任务的排队、资源预约、执行许可、取消与故障恢复。
 
-**当前状态：Rust controller、节点后台服务、Vue 管理界面及 Image Studio / V-Router 适配已完成最小版本。tc192、tc229 的实际 VOS 登录与节点资源页面，以及 tc229 的真实业务任务已验证。正式安装包见 [GitHub Releases](https://github.com/ictrektech/V-Scheduler/releases)。完整设计的后续能力不代表当前已支持。**
+**运行组件包括 Rust controller、节点后台服务、Rust WebAssembly 管理界面和 V-Router 兼容接口。正式安装包见 [GitHub Releases](https://github.com/ictrektech/V-Scheduler/releases)。完整设计的后续能力不代表当前已支持。**
 
 - 应用名称：V-Scheduler；中文显示名：资源调度。
 - VOS app ID：`com.ictrek.v-scheduler`。
@@ -327,20 +327,32 @@ For a UI-only change, pull the matching architecture’s published image on the 
 
 ## 运行实现（应用开发与维护）
 
-核心服务为 Rust Axum/Tokio + SQLx PostgreSQL，界面为 Vue 3 / TypeScript。数据库推荐复用独立 PGV 服务，为 V-Scheduler 创建专用 `v_scheduler` 数据库与普通 owner 角色；不连接 VOS 平台内部数据库，不使用 PGV 超级用户或其他应用角色。只需 controller 连接数据库，Agent 无需本地 PGV。测试使用隔离 PostgreSQL 容器。
+核心服务为 Rust Axum/Tokio + SQLx PostgreSQL，管理界面由 Rust 编译为 WebAssembly，由浏览器加载静态资源。数据库推荐复用独立 PGV 服务，为 V-Scheduler 创建专用 `v_scheduler` 数据库与普通 owner 角色；不连接 VOS 平台内部数据库，不使用 PGV 超级用户或其他应用角色。只需 controller 连接数据库，Agent 无需本地 PGV。测试使用隔离 PostgreSQL 容器。
 
 ```sh
 export CARGO_TARGET_DIR="$HOME/dev/build/V-Scheduler/target"
 cd backend
 cargo build --locked
-cd ../frontend
-npm ci
-npm run build -- --outDir "$HOME/dev/build/V-Scheduler/ui"
 cd ..
+cargo build --manifest-path frontend/rust/Cargo.toml --locked --release \
+  --target wasm32-unknown-unknown --lib
+cargo run --manifest-path frontend/rust/Cargo.toml --locked --release --bin scheduler-site -- \
+  "$PWD" "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/scheduler_ui.wasm" \
+  "$HOME/dev/build/V-Scheduler/ui"
 # 先将 config/*.example.json 复制到受保护文件，替换身份令牌/地址/预算。
 # SCHEDULER_DATABASE_URL 通过受保护环境文件注入，不写入仓库。
 "$CARGO_TARGET_DIR/debug/v-scheduler" controller --config /secure/controller.json --ui-dir "$HOME/dev/build/V-Scheduler/ui"
 "$CARGO_TARGET_DIR/debug/v-scheduler" agent --config /secure/agent.json
+```
+
+在已同步的 Linux 构建机上，以相同的 WebAssembly 产物运行浏览器接口回归。默认使用 `google-chrome`，也可通过 `SCHEDULER_TEST_CHROMIUM` 指定 Chromium 可执行文件。测试覆盖 VOS 会话恢复、API 契约和网关协议。
+
+Run the browser contract tests on the synchronized Linux build host with the same WebAssembly artifact. The runner uses `google-chrome` by default and accepts a Chromium executable via `SCHEDULER_TEST_CHROMIUM`. Tests cover VOS session renewal, API contracts, and gateway protocols.
+
+```sh
+cargo run --manifest-path frontend/rust/Cargo.toml --locked --bin scheduler-browser-test -- \
+  "$PWD" "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/scheduler_ui.wasm" \
+  "$HOME/dev/build/V-Scheduler/browser-test"
 ```
 
 服务默认监听 `127.0.0.1:38120`；公开 API 位于 `/api/v1`，公开发现 `/api/v1/discovery`，机器规范 `/api/v1/openapi.json`。VOS 内界面复用当前平台登录，由后端通过 `/v1000/user/check` 校验启用的 `system_admin` 身份；不要求用户填写 Scheduler 令牌。独立部署仍支持服务令牌。节点任务排布显示执行、等待顺序、近期结束任务，并提供取消、受控重试和删除；资源面板显示 CPU、内存与 GPU 占用环图、可展开的逐逻辑处理器占用及一分钟采样曲线。Jetson 统一内存只按系统内存计一次；Orin 的 GPU 使用率在 `nvidia-smi` 不提供数值时读取可用的内核负载计数。连接前可打开清楚标注的演示模式，演示操作只修改页面样例。默认跟随 VOS 语言，支持简中/英文/繁中，手动选择保存于应用自己的存储。

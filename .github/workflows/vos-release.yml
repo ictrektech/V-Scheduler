@@ -37,19 +37,16 @@ jobs:
       - name: Fetch all release tags
         run: git fetch --force --tags origin
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Validate API and frontend
+      - name: Build and verify Rust browser assets
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-browser
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo test --locked --manifest-path frontend/rust/Cargo.toml --target-dir "$RUNNER_TEMP/v-scheduler-browser"
-          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml --target-dir "$RUNNER_TEMP/v-scheduler-browser"
-          cp "$RUNNER_TEMP/v-scheduler-browser/wasm32-unknown-unknown/release/scheduler_ui.wasm" frontend/src/gateway/playground-stream.wasm
-          cd frontend
-          npm ci
-          npm run build -- --outDir "$RUNNER_TEMP/v-scheduler-ui"
-          npm test
+          cargo test --locked --manifest-path frontend/rust/Cargo.toml
+          cargo build --locked --release --lib --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml
+          wasm="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/scheduler_ui.wasm"
+          cargo run --locked --release --manifest-path frontend/rust/Cargo.toml --bin scheduler-site -- "$PWD" "$wasm" "$RUNNER_TEMP/v-scheduler-ui"
+          cargo run --locked --manifest-path frontend/rust/Cargo.toml --bin scheduler-browser-test -- "$PWD" "$wasm" "$RUNNER_TEMP/v-scheduler-browser-test"
       - name: Verify controller protocol helpers
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-target

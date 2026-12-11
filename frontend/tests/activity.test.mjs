@@ -1,7 +1,5 @@
-import {test} from 'node:test'
-import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
-import {activityRenderer} from '../src/activity.ts'
+import {test,assert,readFile} from './browser-test-support.mjs';
+import {activityRenderer} from './activity-adapter.mjs'
 const wasm = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url))
 const {instance} = await WebAssembly.instantiate(wasm)
 const {occupancyMs,duration,permitBudget,rows} = activityRenderer(instance)

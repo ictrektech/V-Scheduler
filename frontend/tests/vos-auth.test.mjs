@@ -1,16 +1,19 @@
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import ts from 'typescript';
-import {createHash,webcrypto} from 'node:crypto';
+import {test,assert,readFile,nextTick,base64,base64url} from './browser-test-support.mjs';
 
-const source = await readFile(new URL('../src/vos-auth.ts', import.meta.url), 'utf8');
-const remoteSource = await readFile(new URL('../src/remote-vos-oauth.ts', import.meta.url), 'utf8');
-const remoteModule = 'data:text/javascript;base64,' + Buffer.from(ts.transpileModule(remoteSource, {
-  compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022},
-}).outputText).toString('base64');
+const webcrypto = globalThis.crypto;
+const sha256 = async value => base64url(await webcrypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+const source = await readFile(new URL('../src/vos-auth.js', import.meta.url), 'utf8');
+const asModule=source=>'data:text/javascript;base64,'+base64(source);
+const runtimeSource=await readFile(new URL('../src/gateway/playground-stream.js',import.meta.url),'utf8');
+const wasm=await readFile(new URL('../src/gateway/playground-stream.wasm',import.meta.url));
+const browserRuntime=asModule(runtimeSource.replace("new URL('./playground-stream.wasm', import.meta.url)",
+  JSON.stringify('data:application/wasm;base64,'+base64(wasm))));
+const pkceSource=await readFile(new URL('../src/pkce.js',import.meta.url),'utf8');
+const pkceModule=asModule(pkceSource.replace("'./gateway/playground-stream.js'",JSON.stringify(browserRuntime)));
+const remoteSource = await readFile(new URL('../src/remote-vos-oauth.js', import.meta.url), 'utf8');
+const remoteModule=asModule(remoteSource.replace(/(['"])\.\/pkce\.js\1/g,JSON.stringify(pkceModule)));
 let sequence=0;
-const jwt=exp=>`header.${Buffer.from(JSON.stringify({exp})).toString('base64url')}.signature`;
+const jwt=exp=>`header.${base64url(JSON.stringify({exp}))}.signature`;
 async function fixture() {
   const handlers=new Map();
   const values=new Map();
@@ -22,9 +25,11 @@ async function fixture() {
     async token(){return {access_token:'renewed-oauth-token',expires_in:3600}},
   }}}}};
   window.parent=window;
-  const output=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText.replace(/(['"])@noble\/hashes\/sha2\.js\1/g, JSON.stringify(import.meta.resolve('@noble/hashes/sha2.js'))).replace(/(['"])\.\/(diagnostics|vos-path)\.js\1/g,(_match,_quote,module)=>JSON.stringify(new URL('../src/'+module+'.js',import.meta.url).href));
-  const resolved = output.replace(/['"]\.\/remote-vos-oauth['"]/, JSON.stringify(remoteModule));
-  const auth=await import(`data:text/javascript;base64,${Buffer.from(resolved).toString('base64')}#${sequence++}`);
+  const output=source
+    .replace(/(['"])\.\/pkce\.js\1/g,JSON.stringify(pkceModule))
+    .replace(/(['"])\.\/(diagnostics|vos-path)\.js\1/g,(_match,_quote,module)=>JSON.stringify(new URL('../src/'+module+'.js',import.meta.url).href));
+  const resolved = output.replace(/['"]\.\/remote-vos-oauth\.js['"]/, JSON.stringify(remoteModule));
+  const auth=await import(`data:text/javascript;base64,${base64(resolved)}#${sequence++}`);
   return {auth,values,authorizations:()=>authorizations,storage:event=>handlers.get("storage")?.(event)};
 }
 test('polling follows platform token rotation without reloading the iframe',async()=>{
@@ -68,7 +73,7 @@ test('PKCE remains S256 when the VOS HTTP origin has no Web Crypto subtle API', 
  Object.defineProperty(globalThis,'crypto',{configurable:true,value:{getRandomValues:webcrypto.getRandomValues.bind(webcrypto)}});
  try {
   const {auth,authorizations}=await fixture();
-  assert.equal(await auth.sha256Base64url('RFC7636-verifier'),createHash('sha256').update('RFC7636-verifier').digest('base64url'));
+  assert.equal(await auth.sha256Base64url('RFC7636-verifier'),await sha256('RFC7636-verifier'));
   assert.equal(await auth.getVOSBearerToken(),'renewed-oauth-token');
   assert.equal(authorizations(),1);
  } finally { if(saved)Object.defineProperty(globalThis,'crypto',saved);else delete globalThis.crypto; }
@@ -78,7 +83,7 @@ test('application refresh token renews an idle session without calling authorize
  const {auth,values,authorizations}=await fixture();window.parent={};const grants=[];
  values.set('core-access',JSON.stringify({accessToken:jwt(Math.floor(Date.now()/1000)+3600)}));
  window.vos_platform.api.v1000.oauth2.token=async input=>{grants.push(input.grant_type);return {access_token:'app-'+grants.length,refresh_token:'private-refresh',expires_in:60}};
- await auth.getVOSBearerToken();await new Promise(setImmediate);
+ await auth.getVOSBearerToken();await new Promise(nextTick);
  const now=Date.now;Date.now=()=>now()+2*3600_000;
  try {
   assert.deepEqual(await Promise.all([auth.getVOSBearerToken(),auth.getVOSBearerToken()]),['app-2','app-2']);
@@ -96,8 +101,8 @@ test('platform logout fences a pending application grant and prevents stale-toke
  const pending=new Promise(resolve=>finish=resolve);
  values.set('core-access',JSON.stringify({accessToken:'platform-before-logout'}));
  window.vos_platform.api.v1000.oauth2.token=async()=>{await pending;return {access_token:'late-user-token',refresh_token:'private-refresh'}};
- await auth.getVOSBearerToken();await new Promise(setImmediate);
- values.delete('core-access');storage({key:'core-access',newValue:null});finish();await new Promise(setImmediate);
+ await auth.getVOSBearerToken();await new Promise(nextTick);
+ values.delete('core-access');storage({key:'core-access',newValue:null});finish();await new Promise(nextTick);
  assert.equal(auth.getCachedVOSBearerToken(),null);assert.equal(await auth.getVOSBearerToken(),null);
 });
 
@@ -105,11 +110,11 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
  const {remoteVosOAuth} = await import(remoteModule);
  const origin = 'https://vos.example.test', prefix = '/devices/example';
  const clientId = 'com.ictrek.v-scheduler';
- const token = 'header.' + Buffer.from(JSON.stringify({sub: 'test-user'})).toString('base64url') + '.signature';
+ const token = 'header.' + base64url(JSON.stringify({sub: 'test-user'})) + '.signature';
  let user = {sub: 'test-user'};
  let parameters, mismatch = true;
  const originalFetch = globalThis.fetch;
- const originalLocation = globalThis.location;
+ const originalLocation = Object.getOwnPropertyDescriptor(globalThis,'location');
  const popup = {
   closed: false,
   location: {href: 'about:blank', replace(value) {
@@ -125,7 +130,7 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
   history: {replaceState() {}},
   close() { this.closed = true; },
  };
- globalThis.location = {origin};
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{origin}});
  const storage = new Map();
  globalThis.sessionStorage = {getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)};
  globalThis.window = {open() { popup.closed = false; return popup; }};
@@ -139,7 +144,7 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
   if (body.subject !== 'test-user') return new Response(null,{status:401});
   if (body.code) {
    assert.equal(body.code, 'callback-code');
-   assert.equal(createHash('sha256').update(body.code_verifier).digest('base64url'), parameters.get('code_challenge'));
+   assert.equal(await sha256(body.code_verifier), parameters.get('code_challenge'));
   }
   return Response.json({access_token: token, expires_in: 120});
  };
@@ -161,7 +166,7 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
   assert.equal(storage.size, 0);
  } finally {
   globalThis.fetch = originalFetch;
-  if (originalLocation) globalThis.location = originalLocation;
+  if (originalLocation) Object.defineProperty(globalThis,'location',originalLocation);
   else delete globalThis.location;
  }
 });

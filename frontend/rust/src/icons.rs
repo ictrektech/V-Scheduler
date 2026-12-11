@@ -1,5 +1,7 @@
 pub(super) fn icon(name: &str) -> String {
     let path = match name {
+        "layers" => "m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
+        "activity" => "M3 12h4l3-8 4 16 3-8h4",
         "queue" => "M4 6h16M4 12h12M4 18h8",
         "book" => "M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14",
         "server" => "M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01",

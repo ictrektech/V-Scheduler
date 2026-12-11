@@ -73,6 +73,23 @@ fn title(page: &str) -> &str {
 fn l(labels: &Value, key: &str) -> String {
     escape_markup(labels[key].as_str().unwrap_or(key))
 }
+pub(super) fn layout(_: &[u8]) -> Value {
+    json!(
+        r#"<div class="shell"><aside data-region="sidebar"></aside><main>
+        <header><div data-region="title"></div><div class="header-actions">
+          <div data-region="language"></div><div data-region="keys"></div><div data-region="about"></div>
+        </div></header>
+        <div data-region="notices"></div><div data-region="auto"></div><div data-region="logs"></div>
+        <div data-region="model"></div><div data-region="model-docs"></div><div data-region="registry-docs"></div>
+        <div data-region="node-tabs"></div><div data-region="ollama"></div><div data-region="backends"></div>
+        <div data-region="managed"></div><div data-region="nodes"></div>
+        <div data-region="runtime"></div><div data-region="images"></div><div data-region="login"></div>
+        <div data-region="guide"></div><div data-region="gateway" class="gateway-workspace"></div>
+        <div data-region="resources"></div><div data-region="docs"></div>
+        </main><div data-region="task"></div></div>"#
+    )
+}
+
 pub(crate) fn update(bytes: &[u8]) -> Value {
     let Ok(input) = serde_json::from_slice::<Value>(bytes) else {
         return Value::Null;

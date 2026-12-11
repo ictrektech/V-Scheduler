@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>V-Scheduler browser tests</title>
+<script type="module">
+function run(module) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('/frontend/tests/browser-test.mjs?file=' + encodeURIComponent(module), {type:'module'});
+    worker.onmessage = ({data}) => {
+      worker.terminate();
+      if (data.failure) reject(new Error(data.failure));
+      else resolve(data.passed);
+    };
+    worker.onerror = error => { worker.terminate(); reject(new Error(error.message)); };
+  });
+}
+let result;
+try {
+  let passed = 0;
+  const response = await fetch('/test-list.json');
+  for (const module of await response.json()) passed += await run(module);
+  result = {passed};
+} catch (error) {
+  result = {failure:error.message};
+}
+await fetch('/result', {method:'POST', body:JSON.stringify(result)});
+</script>

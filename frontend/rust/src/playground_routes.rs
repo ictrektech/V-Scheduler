@@ -2,7 +2,7 @@ use crate::field;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
-const ENDPOINTS: &[(&str, &str, &str, bool)] = &[
+pub(crate) const ENDPOINTS: &[(&str, &str, &str, bool)] = &[
     ("chat", "/chat/completions", "Chat Completions", true),
     ("responses", "/responses", "Responses", true),
     ("messages", "/messages", "Anthropic Messages", true),
@@ -44,7 +44,7 @@ fn items(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-fn normalize(endpoint: &str) -> String {
+pub(crate) fn normalize(endpoint: &str) -> String {
     let endpoint = endpoint.trim().to_lowercase();
     let endpoint = endpoint.strip_prefix("/v1/").unwrap_or(&endpoint);
     let endpoint = endpoint
@@ -61,7 +61,7 @@ fn normalize(endpoint: &str) -> String {
     }
 }
 
-fn supports(upstream: &Value, model: &Value, path: &str) -> bool {
+pub(crate) fn supports(upstream: &Value, model: &Value, path: &str) -> bool {
     let protocol = field(&upstream["protocol"]);
     if path == "/decisions" || protocol == "openai_decisions" {
         return protocol == "openai_decisions" && matches!(path, "/decisions" | "/systemone");

@@ -14,12 +14,14 @@ const BUILDER: &str = "swr.cn-southwest-2.myhuaweicloud.com/ictrek/v-scheduler-r
 const MAX_LAYERS: u32 = 120;
 const CLIENT_PLATFORMS: [&str; 4] = ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"];
 const IMAGE_HUB_PUBLIC: &str = "docker/image-hub-public";
-const FILES: [&str; 5] = [
+const FILES: [&str; 7] = [
     "/opt/v-scheduler/ui/index.html",
     "/opt/v-scheduler/ui/oauth-callback.html",
     "/opt/v-scheduler/feishu-inference-images.json",
     "/opt/v-scheduler/image-hub-ui/index.html",
     "/opt/v-scheduler/inference-ui/index.html",
+    "/opt/v-scheduler/ui/frontend/src/gateway/playground-stream.wasm",
+    "/opt/v-scheduler/image-hub-ui/image-hub.sh",
 ];
 
 struct Options {
@@ -204,8 +206,12 @@ fn stage_image_hub_clients(artifacts: &Path, public: &Path, bootstrap: &Path) ->
             .with_context(|| format!("missing {checksum_name} from the Image Hub client build"))?;
         let expected = declared.split_whitespace().collect::<Vec<_>>();
         ensure!(
-            expected.len() == 2 && expected[1] == name && expected[0].len() == 64
-                && expected[0].bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
+            expected.len() == 2
+                && expected[1] == name
+                && expected[0].len() == 64
+                && expected[0]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
             "malformed checksum for {name}"
         );
         let digest = capture(
@@ -234,7 +240,7 @@ fn layers(image: &str) -> Result<u32> {
     Ok(inspect(image, "{{len .RootFS.Layers}}")?.parse()?)
 }
 
-fn verify_runtime(image: &str, build: &Path) -> Result<()> {
+fn verify_runtime(image: &str, build: &Path, native_only: bool) -> Result<()> {
     run(
         docker()
             .args(["run", "--rm", "--network", "none", image, "--help"])
@@ -270,6 +276,22 @@ fn verify_runtime(image: &str, build: &Path) -> Result<()> {
         if index == 2 {
             ensure!(mode == "400", "unexpected inference catalog permissions");
         }
+    }
+    if native_only {
+        run(
+            docker().args([
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--entrypoint",
+                "/bin/sh",
+                image,
+                "-ec",
+                "! command -v node && test ! -d /opt/v-scheduler/providers/node_modules",
+            ]),
+            "native Scheduler runtime verification",
+        )?;
     }
     for (binary, flag) in [
         ("modelinfer", "--help"),
@@ -436,7 +458,7 @@ pub(super) fn publish(repo: &Path, arguments: &[OsString], gateway: bool) -> Res
         "image has {count} filesystem layers; rebuild without --application-only"
     );
     println!("[INFO] Verified image filesystem layers: {count}");
-    verify_runtime(&image, &build)?;
+    verify_runtime(&image, &build, options.target != "scheduler-frontend")?;
     run(
         docker().args(["push", &image]),
         "Scheduler image publication",
@@ -469,13 +491,31 @@ mod tests {
             let file = artifacts.join(&name);
             fs::write(&file, platform).unwrap();
             let output = Command::new("sha256sum").arg(file).output().unwrap();
-            let digest = std::str::from_utf8(&output.stdout).unwrap().split_whitespace().next().unwrap();
-            fs::write(artifacts.join(format!("{name}.sha256")), format!("{digest}  {name}\n")).unwrap();
+            let digest = std::str::from_utf8(&output.stdout)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap();
+            fs::write(
+                artifacts.join(format!("{name}.sha256")),
+                format!("{digest}  {name}\n"),
+            )
+            .unwrap();
         }
         stage_image_hub_clients(&artifacts, &public, &bootstrap).unwrap();
-        assert_eq!(fs::read_to_string(public.join("image-hub.sh")).unwrap(), "fixture bootstrap");
-        assert_eq!(fs::read_to_string(public.join("clients/image-hub-client-darwin-arm64")).unwrap(), "darwin-arm64");
-        fs::write(artifacts.join("image-hub-client-linux-arm64"), "different bytes").unwrap();
+        assert_eq!(
+            fs::read_to_string(public.join("image-hub.sh")).unwrap(),
+            "fixture bootstrap"
+        );
+        assert_eq!(
+            fs::read_to_string(public.join("clients/image-hub-client-darwin-arm64")).unwrap(),
+            "darwin-arm64"
+        );
+        fs::write(
+            artifacts.join("image-hub-client-linux-arm64"),
+            "different bytes",
+        )
+        .unwrap();
         assert!(stage_image_hub_clients(&artifacts, &public, &bootstrap).is_err());
     }
 

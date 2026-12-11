@@ -1,8 +1,6 @@
-import {readFile} from 'node:fs/promises';
+import {test,assert,readFile} from './browser-test-support.mjs';
 import NATIVE_PROVIDERS from '../../providers/presets.json' with {type:'json'};
 import MODELS_DEV_PROVIDERS from '../src/gateway/models-dev-providers.json' with {type:'json'};
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
 import {CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, modelOptions, replaceProviderCatalog} from '../src/gateway/model-options.js';
 
 const bytes = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url));

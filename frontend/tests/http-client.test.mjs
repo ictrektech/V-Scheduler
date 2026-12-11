@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';
+import {test,assert} from './browser-test-support.mjs';
 import {apiBases,lanBaseURL,apiError,jsonResponse,authenticatedFetch,isTemporaryReadFailure} from '../src/http-client.js';
 test('all service bases use the same VOS namespace',()=>{
  for(const path of ['/app/com.ictrek.v-scheduler/','/api/com.ictrek.v-scheduler/'])assert.deepEqual(apiBases(path),{gateway:'/api/com.ictrek.v-scheduler',scheduler:'/api/com.ictrek.v-scheduler/scheduler/api/v1/',models:'/api/com.ictrek.v-scheduler/model-hub'});

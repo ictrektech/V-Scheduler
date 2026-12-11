@@ -1,24 +1,18 @@
 ARG RUST_BUILD_IMAGE=rust:1.97-bookworm
 ARG SCHEDULER_APPLICATION_BASE=debian:bookworm-slim
-FROM ${RUST_BUILD_IMAGE} AS browser-rust
-WORKDIR /build/frontend-rust
-ENV CARGO_TARGET_DIR=/build/frontend-rust/target
-COPY frontend/rust/ ./
-ARG CARGO_OFFLINE=false
-RUN rustup target add wasm32-unknown-unknown && \
-    if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
-    cargo build --locked --release --target wasm32-unknown-unknown "$@"
-
-FROM node:24-bookworm-slim AS ui
-WORKDIR /build/frontend
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-COPY --from=browser-rust /build/frontend-rust/target/wasm32-unknown-unknown/release/scheduler_ui.wasm ./src/gateway/playground-stream.wasm
+FROM ${RUST_BUILD_IMAGE} AS ui
+WORKDIR /build/frontend/rust
+ENV CARGO_TARGET_DIR=/build/browser-target
+COPY frontend/ /build/frontend/
 COPY assets/ /build/assets/
 COPY docs/model-weight-transfer.md /build/docs/model-weight-transfer.md
 COPY providers/presets.json /build/providers/presets.json
-RUN npm run build
+ARG CARGO_OFFLINE=false
+RUN rustup target add wasm32-unknown-unknown && \
+    if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
+    cargo build --locked --release --lib --target wasm32-unknown-unknown "$@" && \
+    cargo run --locked --release "$@" --bin scheduler-site -- /build \
+      /build/browser-target/wasm32-unknown-unknown/release/scheduler_ui.wasm /build/frontend/dist
 
 FROM golang:1.26-bookworm AS skopeo-builder
 ARG SKOPEO_VERSION=1.24.1

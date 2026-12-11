@@ -1,6 +1,6 @@
 # Model management in V-Scheduler
 
-Model Hub functionality is implemented in V-Scheduler's Rust/Axum backend and Vue/TypeScript frontend. No Model Hub Python server, React bundle or separate Model Hub app installation is required. Ollama remains built by the Ollama submodule. The package reads the original `ollama_server` Feishu column for AMD_with_cuda, ARM_with_cuda, ARM_without_cuda, l4t and thor_spark, without publishing replacement Ollama images.
+Model Hub functionality is implemented in V-Scheduler's Rust/Axum backend and Rust WebAssembly frontend. No Model Hub Python server, React bundle or separate Model Hub app installation is required. Ollama remains built by the Ollama submodule. The package reads the original `ollama_server` Feishu column for AMD_with_cuda, ARM_with_cuda, ARM_without_cuda, l4t and thor_spark, without publishing replacement Ollama images.
 
 Open **Model library / 模型仓库** for local models, downloads, archive imports, download tasks, inference-service cards, aliases and container references. Open **API documentation → Model management API** for the same integration guide and full operation reference. Chat uses the existing V-Scheduler playground. Router directly connects the three built-in Ollamas as `v-scheduler/ollama-qa`, `v-scheduler/ollama-embedding`, `v-scheduler/ollama-rerank`; it does not discover them through Model Hub. Existing local resource admission requirements remain in force.
 

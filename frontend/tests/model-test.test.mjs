@@ -1,5 +1,4 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import {test,assert} from './browser-test-support.mjs';
 import { classifyModelTest, executionLocation, upstreamHost } from '../src/gateway/model-test.js';
 
 test('connection diagnosis uses provider evidence and hides URL credentials', () => {
