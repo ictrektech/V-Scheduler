@@ -12,6 +12,8 @@ mod diagnostics;
 mod image_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_queue;
+#[cfg(any(target_arch = "wasm32", test))]
+mod integration_guide;
 #[cfg(target_arch = "wasm32")]
 mod model_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -163,6 +165,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn image_catalog() -> u64 {
         run(super::image_catalog::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn integration_guide() -> u64 {
+        run(super::integration_guide::update)
     }
 
     #[unsafe(no_mangle)]

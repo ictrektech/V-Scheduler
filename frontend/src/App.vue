@@ -385,7 +385,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    </RuntimeWorkspace>
    <ImageCatalog v-if="connected&&nodeViewerOnly&&page==='images'" :locale="locale" :request="api" :t="t"/>
    <section v-if="(page==='nodes'||page==='inference'||page==='images'||page==='image-hub')&&!connected&&!setupError&&!runtimeStale&&!sessionStale" class="login"><h2>{{t('连接 VOS')}}</h2><button :disabled="busy" @click="connect(true)">{{t('重试连接')}}</button></section>
-   <IntegrationGuide v-if="page==='api'&&docMode==='guide'" :t="t"/>
+   <IntegrationGuide v-if="page==='api'&&docMode==='guide'" :t="t" :locale="locale"/>
    <GatewayWorkspace v-show="gatewayVisible" :tab="gatewayTab" :locale="locale" :visible="gatewayVisible" :t="t" :administrator="connected&&!demo&&nodes.length>0" :nodes="nodes" @select="selectGatewayPage" @service="openInferenceService"/>
    <template v-if="page==='resources'">
     <section v-if="!connected&&!demo&&!setupError" class="login"><div class="login-mark"><Icon name="shield"/></div><h2>{{t('连接 VOS')}}</h2><p>{{t('使用当前 VOS 管理员身份连接，首次使用自动准备 PGV 数据库。')}}</p><button :disabled="busy" @click="connect(true)">{{t('重试连接')}}</button></section>
