@@ -34,6 +34,8 @@ pub struct LocalProxyVo {
     pub port: u16,
     /// 实际监听端口（0 = 未运行）
     pub active_port: u16,
+    /// 宿主机映射端口（0 = 未发布）
+    pub published_port: u16,
     /// 转发目标 `head_host:serve_port`
     pub target: String,
     pub last_error: String,
@@ -128,7 +130,9 @@ pub async fn resolve_access_vo(
         local_proxy: LocalProxyVo {
             enabled: d.local_proxy_enabled,
             port: crate::localproxy::normalize_proxy_port(d.local_proxy_port).max(0) as u16,
-            active_port: d.local_proxy_active_port.max(0) as u16,
+            active_port: state.local_proxy.active_port(&d.id).unwrap_or(0),
+            published_port: state.local_proxy.active_port(&d.id)
+                .and_then(crate::localproxy::published_proxy_port).unwrap_or(0),
             target: proxy_target,
             last_error: d.local_proxy_last_error.clone(),
         },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { getSchedulerRuntime } from '@scheduler-auth';
 import { useI18n } from 'vue-i18n';
 import { message } from 'ant-design-vue';
 import {
@@ -222,7 +223,8 @@ const webUrl = computed(() => {
 });
 /** 反代访问地址（监听时）：`http://<当前主机>:<active_port>`，ComfyUI 不带路径前缀 */
 const proxyAccessUrl = computed(() => {
-  const p = access.value?.local_proxy?.active_port;
+  const proxy = access.value?.local_proxy;
+  const p = proxy?.published_port ?? proxy?.active_port;
   if (!p) return '';
   const host = window.location.hostname;
   const prefix = isComfyui.value ? '' : access.value?.url_prefix || '';
@@ -640,6 +642,7 @@ async function registerVrouter() {
 
 // 本地反代端口设置弹窗（端口不直接展示在页面上）
 const proxyModalOpen = ref(false);
+const schedulerProxyPorts = Boolean(getSchedulerRuntime());
 const proxyPortDraft = ref<number | null>(null);
 
 /** 开关直接生效（沿用当前期望端口） */
@@ -1389,9 +1392,9 @@ onUnmounted(() => {
         <a-form-item :label="t('runDetail.proxyModal.mappedPort')">
           <a-input-number
             v-model:value="proxyPortDraft"
-            :min="1"
-            :max="65535"
-            :placeholder="t('runDetail.proxyModal.portPlaceholder')"
+            :min="schedulerProxyPorts ? 31000 : 1"
+            :max="schedulerProxyPorts ? 31100 : 65535"
+            :placeholder="schedulerProxyPorts ? t('runs.form.localProxyPortPlaceholder') : t('runDetail.proxyModal.portPlaceholder')"
             style="width: 100%"
           />
         </a-form-item>

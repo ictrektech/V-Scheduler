@@ -191,6 +191,7 @@ export interface LocalProxyInfo {
   port: number;
   /** 实际监听端口（0 = 未运行） */
   active_port: number;
+  published_port?: number;
   /** 转发目标 head_host:serve_port */
   target: string;
   last_error: string;

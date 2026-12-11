@@ -1,4 +1,12 @@
 configs:
+  - name: SCHEDULER_LOCAL_PROXY_PORT_RANGE
+    type: string
+    title: {zh-CN: 本地反代宿主机端口范围, en: Local proxy host port range}
+    description:
+      zh-CN: 发布 101 个连续 TCP 端口。默认 31000-31100，如有占用可改成 31200-31300。部署页会显示映射后的访问端口。
+      en: Publish 101 consecutive TCP ports. If the default 31000-31100 range is occupied, use a free range such as 31200-31300. The deployment page displays the mapped port.
+    default: "31000-31100"
+
   - name: SCHEDULER_IMAGE_HUB_BIND
     type: string
     title: {zh-CN: 镜像仓库监听地址, en: Image Registry Listen Address}

@@ -662,3 +662,11 @@ Monitoring dependencies use Node Management’s image transfer module and the sa
 创建节点后自动准备和分发监控镜像，列表优先显示登记名称。Docker Hub 不可达时，可从 VOS 应用设置填写「节点监控 Docker Hub 加速源」。详见[节点管理](docs/node-management.md#节点名称和首装镜像--node-name-and-first-deployment)。
 
 Node creation starts monitoring image preparation and delivery, and node lists prefer the registered name. Set **Node Monitoring Docker Hub Mirror** in VOS app settings if Docker Hub is unreachable. See [Node Management](docs/node-management.md#节点名称和首装镜像--node-name-and-first-deployment).
+
+### 推理部署本地反代 / Inference deployment local proxy
+
+在「推理部署 → 运行详情 → 接入配置」开启本地反代。监听端口可自动分配，也可选择 31000–31100 内的端口。使用页面显示的反代访问地址，COMFYUI 使用根路径，OpenAI 服务使用部署配置的路径前缀。客户端需能访问 VOS 主机对应的 TCP 端口。默认宿主机映射为 31000–31100。若安装时端口冲突，在 VOS 配置中填写 101 个连续空闲端口，例如 31200–31300。详情页会显示映射后的端口，后端服务仍使用自身的原端口。
+
+In **Inference Deployment → Run details → Access configuration**, enable the local proxy and select automatic allocation or a listening port from 31000 through 31100. Use the displayed proxy URL from a client that can reach the mapped TCP port on the VOS host. The host range defaults to 31000–31100. If a host port is occupied at installation, configure 101 consecutive free TCP ports, such as 31200–31300. The display uses the mapped port. ComfyUI uses the root path, and OpenAI services use the deployment’s configured prefix.
+
+Read the proxy state with `GET /inference/runtime/deployments/{id}/access` and configure it with `PUT /inference/runtime/deployments/{id}/local-proxy` and body `{"enabled":true,"port":0}`. These paths are relative to the Scheduler management API root and require the VOS administrator Bearer token. `port` is the desired listener (0 or null uses automatic allocation on creation; an omitted/null port in PUT keeps the current setting). `local_proxy.active_port` is the live listener, and `local_proxy.published_port` is the mapped host port. Both are 0 when inactive. `local_proxy.target` is the upstream and `last_error` explains bind or configuration failures. Ports outside the published listener range are rejected. Requests to the TCP proxy use the model service's own authentication, including its API key when required.

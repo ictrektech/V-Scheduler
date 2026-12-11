@@ -35,9 +35,41 @@ pub fn normalize_proxy_port(port: i32) -> i32 {
     }
 }
 
-/// 端口分配纯函数：在 `[start, end]` 内返回第一个满足 `probe` 的端口
-pub fn pick_free_port<F: FnMut(u16) -> bool>(start: u16, end: u16, mut probe: F) -> Option<u16> {
-    (start..=end).find(|p| probe(*p))
+fn within_published_range(port: i32) -> bool {
+    port == 0 || (i32::from(PORT_RANGE_START)..=i32::from(PORT_RANGE_END)).contains(&port)
+}
+
+fn map_published_port(port: u16, range: &str) -> Option<u16> {
+    let (start, end) = range.split_once('-')?;
+    let start = start.parse::<u16>().ok()?;
+    let end = end.parse::<u16>().ok()?;
+    if end.checked_sub(start)? != PORT_RANGE_END - PORT_RANGE_START
+        || !(PORT_RANGE_START..=PORT_RANGE_END).contains(&port)
+    {
+        return None;
+    }
+    start.checked_add(port - PORT_RANGE_START)
+}
+
+pub fn published_proxy_port(port: u16) -> Option<u16> {
+    match std::env::var("MODELINFER_LOCAL_PROXY_PUBLISHED_RANGE") {
+        Ok(range) => map_published_port(port, &range),
+        Err(_) => Some(port),
+    }
+}
+
+pub fn validate_proxy_port(port: i64) -> Result<i32, ModelinferError> {
+    let normalized = normalize_proxy_port(port.clamp(i32::MIN as i64, i32::MAX as i64) as i32);
+    if std::env::var_os("MODELINFER_LOCAL_PROXY_PUBLISHED_RANGE").is_some()
+        && port != 0
+        && (normalized == 0 || !within_published_range(normalized))
+    {
+        return Err(ModelinferError::new(
+            codes::PARAM_INVALID,
+            format!("本地反代端口须为 {PORT_RANGE_START}–{PORT_RANGE_END}，或选择 0 自动分配"),
+        ));
+    }
+    Ok(normalized)
 }
 
 /// 单个运行配置的反代句柄
@@ -84,14 +116,14 @@ async fn bind_preferred(preferred: i32) -> Result<(TcpListener, u16), String> {
             Err(e) => Err(format!("端口 {port} 绑定失败：{e}")),
         }
     } else {
-        let chosen = pick_free_port(PORT_RANGE_START, PORT_RANGE_END, |p| {
-            std::net::TcpListener::bind(("0.0.0.0", p)).is_ok()
-        })
-        .ok_or_else(|| format!("{PORT_RANGE_START}~{PORT_RANGE_END} 无空闲端口"))?;
-        match TcpListener::bind(("0.0.0.0", chosen)).await {
-            Ok(l) => Ok((l, chosen)),
-            Err(e) => Err(format!("端口 {chosen} 绑定失败：{e}")),
+        for port in PORT_RANGE_START..=PORT_RANGE_END {
+            match TcpListener::bind(("0.0.0.0", port)).await {
+                Ok(listener) => return Ok((listener, port)),
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => continue,
+                Err(error) => return Err(format!("端口 {port} 绑定失败：{error}")),
+            }
         }
+        Err(format!("{PORT_RANGE_START}~{PORT_RANGE_END} 无空闲端口"))
     }
 }
 
@@ -173,6 +205,16 @@ pub async fn ensure(
         return Ok(d);
     }
 
+    if let Err(error) = validate_proxy_port(i64::from(d.local_proxy_port)) {
+        registry.stop(deployment_id);
+        return set_proxy_db(db, d, 0, error.msg).await;
+    }
+
+    if published_proxy_port(PORT_RANGE_START).is_none() {
+        registry.stop(deployment_id);
+        return set_proxy_db(db, d, 0, "本地反代宿主机端口范围必须包含 101 个连续端口".to_string()).await;
+    }
+
     // 已监听且端口符合期望 → 保持；必要时同步 DB
     if let Some(cur) = registry.active_port(deployment_id) {
         let want = normalize_proxy_port(d.local_proxy_port);
@@ -252,6 +294,14 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
+    fn maps_only_ports_in_the_published_range() {
+        assert_eq!(map_published_port(31000, "31200-31300"), Some(31200));
+        assert_eq!(map_published_port(31100, "31200-31300"), Some(31300));
+        assert_eq!(map_published_port(30999, "31200-31300"), None);
+        assert_eq!(map_published_port(31000, "31200-31201"), None);
+    }
+
+    #[test]
     fn normalize_port_rules() {
         assert_eq!(normalize_proxy_port(0), 0);
         assert_eq!(normalize_proxy_port(-1), 0);
@@ -260,18 +310,13 @@ mod tests {
         assert_eq!(normalize_proxy_port(65535), 65535);
     }
 
-    #[test]
-    fn pick_free_port_first_available() {
-        // 31000 / 31001 被占，31002 空闲
-        let taken = [31000u16, 31001];
-        let got = pick_free_port(PORT_RANGE_START, PORT_RANGE_END, |p| !taken.contains(&p));
-        assert_eq!(got, Some(31002));
-    }
-
-    #[test]
-    fn pick_free_port_none_when_full() {
-        let got = pick_free_port(31000, 31002, |_| false);
-        assert_eq!(got, None);
+    #[tokio::test]
+    async fn automatic_binding_skips_a_port_that_is_already_listening() {
+        let (_first, first_port) = bind_preferred(0).await.unwrap();
+        let (second, second_port) = bind_preferred(0).await.unwrap();
+        assert!(first_port < second_port);
+        assert_eq!(second.local_addr().unwrap().port(), second_port);
+        assert!(map_published_port(second_port, "31200-31300").is_some());
     }
 
     #[test]

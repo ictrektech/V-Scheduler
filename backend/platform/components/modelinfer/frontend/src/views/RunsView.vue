@@ -1163,8 +1163,8 @@ onUnmounted(() => {
           <a-form-item :label="t('runs.form.localProxyPort')" style="flex: 1">
             <a-input-number
               v-model:value="form.local_proxy_port"
-              :min="1"
-              :max="65535"
+              :min="workspace ? 31000 : 1"
+              :max="workspace ? 31100 : 65535"
               :placeholder="t('runs.form.localProxyPortPlaceholder')"
               style="width: 100%"
               :disabled="!form.local_proxy_enabled"

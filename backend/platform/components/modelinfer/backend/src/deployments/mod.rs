@@ -874,9 +874,7 @@ pub async fn create_deployment(
     )
     .await?;
     let now = time::now_iso();
-    let local_proxy_port = crate::localproxy::normalize_proxy_port(
-        req.local_proxy_port.unwrap_or(0).clamp(i32::MIN as i64, i32::MAX as i64) as i32,
-    );
+    let local_proxy_port = crate::localproxy::validate_proxy_port(req.local_proxy_port.unwrap_or(0))?;
     // 自动重启配置：以 `auto_restart_policy` 为 SSOT；旧布尔字段只在未提供策略时兼容。
     let auto_restart_policy = match req.auto_restart_policy.as_deref() {
         Some(raw) => validate::normalize_auto_restart_policy(raw)?,
@@ -1076,9 +1074,7 @@ pub async fn update_deployment(
         am.local_proxy_enabled = Set(enabled);
     }
     if let Some(port) = req.local_proxy_port {
-        am.local_proxy_port = Set(crate::localproxy::normalize_proxy_port(
-            port.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
-        ));
+        am.local_proxy_port = Set(crate::localproxy::validate_proxy_port(port)?);
     }
     am.auto_restart_policy = Set(auto_restart_policy);
     am.auto_restart_fail_count = Set(auto_restart_fail_count);
@@ -1129,10 +1125,12 @@ pub async fn update_local_proxy(
     let current = get_deployment(db, id).await?;
     let mut am: deployment::ActiveModel = current.into();
     am.local_proxy_enabled = Set(enabled);
-    if let Some(p) = port {
-        am.local_proxy_port = Set(crate::localproxy::normalize_proxy_port(
-            p.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
-        ));
+    if let Some(port) = port {
+        if enabled {
+            am.local_proxy_port = Set(crate::localproxy::validate_proxy_port(port)?);
+        } else if let Ok(port) = crate::localproxy::validate_proxy_port(port) {
+            am.local_proxy_port = Set(port);
+        }
     }
     am.updated_at = Set(time::now_iso());
     am.update(db).await.map_err(db_err)

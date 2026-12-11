@@ -329,6 +329,7 @@ POST /v1/chat/completions
   <p>{{t('添加节点后自动部署监控。节点列表和部署选择使用登记名称，扫描得到的主机名单独显示。Docker Hub 不可达时，可在 VOS 应用设置中填写「节点监控 Docker Hub 加速源」，内置监控镜像优先使用该源。')}}</p>
   <p>{{t('监控依赖通过节点管理的镜像传输模块，经已登记的 SSH 或本机通道导入 Docker。目标节点只需 Docker，不要求安装 socat、skopeo 或配置不安全镜像仓库。主节点镜像仓库可保持回环监听，无需绑定宿主机 IP；API 路径、字段和权限不变。')}}</p>
   <p>{{t('监控接口与字段保持兼容：管理员使用现有 VOS Bearer 令牌，POST /inference/runtime/nodes/{id}/monitor/deploy 无请求体，GET /inference/runtime/nodes/{id}/monitor 查询组件和步骤。组件状态为 pending、deploying、deployed、failed；steps 的状态为 running、succeeded、failed。ensure-image 步骤现在包含自动下载进度，last_error 保留具体失败原因。')}}</p>
+  <p>{{t('在「推理部署 → 运行详情 → 接入配置」开启本地反代，监听端口选择自动分配或 31000–31100。使用页面显示的宿主机映射端口和模型服务认证。VOS 可设置 101 个连续空闲 TCP 端口来避开占用。GET /inference/runtime/deployments/{id}/access 返回 local_proxy.published_port，PUT /inference/runtime/deployments/{id}/local-proxy 设置 enabled 和 port。')}}</p>
   <p>{{t('内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。')}}</p>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/node-management.md#monitoring-dependencies" target="_blank" rel="noopener">{{t('节点监控接口与故障恢复')}}</a></p>
   <h3>{{t('开发文档')}}</h3>

@@ -172,6 +172,17 @@ class ModelManagementPackagingTests(unittest.TestCase):
         self.assertNotIn('V_ROUTER_BACKEND|',(self.root/'scripts/package.sh').read_text())
 
 
+    def test_local_inference_proxy_ports_are_published_for_every_profile(self):
+        mapping = '${SCHEDULER_LOCAL_PROXY_PORT_RANGE:-31000-31100}'
+        controllers = [
+            service for service in self.compose['services'].values()
+            if service.get('command', [None])[0] == 'controller'
+        ]
+        self.assertEqual(len(controllers), 6)
+        for controller in controllers:
+            self.assertIn(f'{mapping}:31000-31100/tcp', controller['ports'])
+            self.assertEqual(controller['environment']['MODELINFER_LOCAL_PROXY_PUBLISHED_RANGE'], mapping)
+
     def test_original_ollama_rich_cells_and_platform_tag_prefixes(self):
         import json,os
         function=re.search(r"latest_image\(\) \{\n.*?\n\}\n\nload_feishu_auth",(self.root/'scripts/package.sh').read_text(),re.S).group(0).rsplit('\n\nload_feishu_auth',1)[0]
