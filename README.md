@@ -558,7 +558,7 @@ Auto 路由方式可选本地规则（默认）、请求类型、上下文大小
 
 Bedrock 的代理在该连接的 `provider_credentials.env` 中设置。`HTTP_PROXY` 和 `HTTPS_PROXY` 按上游地址的协议选用，`ALL_PROXY` 提供默认代理，`NO_PROXY` 指定直连主机。自定义上游仅支持 HTTP/1.1 时，可设置 `AWS_BEDROCK_FORCE_HTTP1: "1"`。
 
-推理试用的流式解析、节点名称选择、许可统计和 API 契约渲染使用 Rust WebAssembly。镜像和发版工作流会生成前端资源。单独在构建机运行前端测试时，先安装 Rust 的 `wasm32-unknown-unknown` 目标，使用 `cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml` 构建到 `~/dev/build`，再将生成的 `scheduler_ui.wasm` 放到测试副本的 `frontend/src/gateway/playground-stream.wasm`。
+Rust WebAssembly 负责管理界面、网关请求参数、试聊响应和 API 契约渲染。浏览器通过静态模块连接 VOS、执行网络请求并更新界面。镜像与发版工作流用相同的 Rust 入口生成资源。使用上面的 `scheduler-browser-test` 直接验证同一次构建的 Wasm 文件。
 
 开发验证可在同步后的构建机上执行 `cargo test --locked --manifest-path backend/Cargo.toml`，覆盖原生供应商目录、协议、TCP 取消、错误脱敏、订阅凭据及 Bedrock 签名。浏览器构建和回归按上文执行。
 
