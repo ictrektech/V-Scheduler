@@ -101,9 +101,9 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return true;
     }
-    if model_for(&upstream.provider, body).is_none_or(|model| model.sdk_only) {
+    let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {
         return false;
-    }
+    };
     let mut conversation_started = false;
     body["messages"].as_array().is_some_and(|messages| {
         messages.iter().all(|message| {
@@ -115,7 +115,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
             let image = message["content"]
                 .as_array()
                 .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            (anthropic || !image) && message["reasoning_content"].is_null()
+            (!image || !model.text_only) && message["reasoning_content"].is_null()
         })
     })
 }
@@ -425,6 +425,7 @@ mod tests {
                 match headers["x-api-key"].to_str().unwrap() {
                     "kimi-fixture" => {
                         assert_eq!(body["model"], "k3");
+                        assert_eq!(body["messages"][0]["content"][1]["source"]["data"], "AA==");
                         if body["thinking"].is_object() {
                             assert_eq!(body["thinking"]["type"], "adaptive");
                             assert_eq!(body["output_config"]["effort"], "max");
@@ -493,13 +494,19 @@ mod tests {
                 provider_credentials: json!({"type":"api_key","env":{(env_key):key}}),
                 ..Default::default()
             };
+            let mut content = vec![json!({"type":"text","text":"Question"})];
+            if provider == "kimi-coding" {
+                content.push(
+                    json!({"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}),
+                );
+            }
             let response = super::super::response(
                 &gateway,
                 &upstream,
                 "chat",
                 json!({
                     "model":model,"stream":stream,"reasoning_effort":effort,"max_tokens":128,
-                    "temperature":0.3,"messages":[{"role":"user","content":"Question"}],
+                    "temperature":0.3,"messages":[{"role":"user","content":content}],
                 }),
             )
             .await

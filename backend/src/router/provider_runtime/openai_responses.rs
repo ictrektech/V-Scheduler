@@ -77,8 +77,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
             let image = message["content"]
                 .as_array()
                 .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            (!image || model.provider() == PROVIDER && model.vision && role == "user")
-                && message["reasoning_content"].is_null()
+            (!image || model.vision && role == "user") && message["reasoning_content"].is_null()
         })
     })
 }
@@ -369,6 +368,7 @@ mod tests {
         let fixture = Router::new().route("/responses", axum::routing::post(
             |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
                 assert_eq!(body["input"][0]["role"], "developer");
+                assert_eq!(body["input"][1]["content"][1]["image_url"], "data:image/png;base64,AA==");
                 assert_eq!(body["store"], false);
                 if body["model"] == "grok-4.5" {
                     assert_eq!(headers["authorization"], "Bearer xai-fixture");
@@ -417,7 +417,8 @@ mod tests {
             for stream in [false, true] {
                 let response = super::super::response(&gateway,&upstream,"chat",json!({
                     "model":model,"stream":stream,"reasoning_effort":effort,
-                    "messages":[{"role":"system","content":"Instruction"},{"role":"user","content":"Question"}],
+                    "messages":[{"role":"system","content":"Instruction"},{"role":"user","content":[{"type":"text","text":"Question"},
+                        {"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]}],
                 })).await.unwrap();
                 assert_eq!(response.status(), 200);
                 let text = response.text().await.unwrap();

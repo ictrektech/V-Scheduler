@@ -24,8 +24,6 @@ struct Model {
     #[serde(default)]
     vision: bool,
     #[serde(default)]
-    resize_images: bool,
-    #[serde(default)]
     effort: Vec<String>,
     #[serde(default)]
     thinking: bool,
@@ -97,7 +95,7 @@ pub(super) fn provider(
             let image = message["content"]
                 .as_array()
                 .is_some_and(|content| content.iter().any(|part| part["type"] == "image_url"));
-            (!image || model.vision && !model.resize_images && role == "user")
+            (!image || model.vision && role == "user")
                 && message["reasoning_content"].is_null()
                 && !message["tool_call_id"]
                     .as_str()
@@ -632,6 +630,10 @@ mod tests {
                         json!("high")
                     } else if baseten {
                         assert_eq!(body["chat_template_args"], json!({"enable_thinking":true}));
+                        assert_eq!(
+                            body["messages"][1]["content"][1]["image_url"]["url"],
+                            "data:image/png;base64,AA=="
+                        );
                         Value::Null
                     } else if huggingface {
                         json!("xhigh")
@@ -701,9 +703,15 @@ mod tests {
                 provider_credentials: json!({"type":"api_key","env":{(env_key):key}}),
                 ..Default::default()
             };
+            let mut content = vec![json!({"type":"text","text":"query"})];
+            if name == "baseten" {
+                content.push(
+                    json!({"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}),
+                );
+            }
             let body = json!({"model":id,"stream":stream,"stream_options":{"include_usage":true},
                 "reasoning_effort":if stream { "xhigh" } else { "off" },"max_tokens":32,
-                "messages":[{"role":"system","content":"system"},{"role":"user","content":"query"}],
+                "messages":[{"role":"system","content":"system"},{"role":"user","content":content}],
                 "tools":[{"type":"function","function":{"name":"fixture"}}]});
             let result = super::super::response(&gateway, &upstream, "chat", body)
                 .await
