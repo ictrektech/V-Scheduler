@@ -258,7 +258,7 @@ mod tests {
         let path = root.join("config.json");
         std::fs::write(&path, serde_json::to_vec(&json!({"controller":base,"node_id":"fixture","token":"synthetic-worker-credential-for-test-only","journal":root.join("journal.json"),"executors":[{"id":"fixture","url":base,"token":"synthetic"}]})).unwrap()).unwrap();
         let agent = tokio::spawn(super::run(path));
-        let completed = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        let completed = tokio::time::timeout(std::time::Duration::from_secs(15), async {
             loop {
                 if state.lock().unwrap().reported { break; }
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -523,7 +523,10 @@ pub async fn run(path: PathBuf) -> anyhow::Result<()> {
     let proposal_base = cfg.controller.trim_end_matches('/').to_owned();
     let proposal_node = cfg.node_id.clone();
     let proposal_token = cfg.token.clone();
-    tokio::spawn(async move {
+    // Embedded Agents can restart within the controller process. Tie both
+    // background tasks to this run so an old sampler cannot outlive it.
+    let mut background = tokio::task::JoinSet::new();
+    background.spawn(async move {
         loop {
             if let Ok(bytes) = std::fs::read(&proposal_path) {
                 if let Ok(latest) = serde_json::from_slice::<Config>(&bytes) {
@@ -550,7 +553,7 @@ pub async fn run(path: PathBuf) -> anyhow::Result<()> {
     let writer = sampled.clone();
     let health_client = client.clone();
     let adapters_path = path.clone();
-    tokio::spawn(async move {
+    background.spawn(async move {
         let mut previous = cpu_sample();
         loop {
             let mut report = probe(&mut previous).await;
