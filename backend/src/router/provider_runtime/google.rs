@@ -5,6 +5,16 @@ use std::sync::OnceLock;
 
 const PROVIDER: &str = "google";
 const ENV_KEY: &str = "GEMINI_API_KEY";
+const VERTEX: &str = "google-vertex";
+const VERTEX_BASE: &str = "https://aiplatform.googleapis.com";
+const VERTEX_ENV: [&str; 6] = [
+    "GOOGLE_CLOUD_API_KEY",
+    "GOOGLE_VERTEX_BASE_URL",
+    "GOOGLE_CLOUD_PROJECT",
+    "GCLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,10 +36,11 @@ impl GoogleModel {
     }
 }
 
-fn key(provider: &str) -> Option<&'static str> {
+fn keys(provider: &str) -> Option<&'static [&'static str]> {
     match provider {
-        PROVIDER => Some(ENV_KEY),
-        opencode::ZEN => Some(opencode::KEY),
+        PROVIDER => Some(&[ENV_KEY]),
+        VERTEX => Some(&VERTEX_ENV),
+        opencode::ZEN => Some(&[opencode::KEY]),
         _ => None,
     }
 }
@@ -40,23 +51,19 @@ fn catalog() -> &'static [GoogleModel] {
 }
 
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
-    let Some(key) = key(&upstream.provider) else {
+    let Some(keys) = keys(&upstream.provider) else {
         return false;
     };
     if upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, &[key])
+        || !credential_environment_supported(upstream, keys)
     {
         return false;
     }
     if operation == "models" {
-        return upstream.provider == PROVIDER;
+        return matches!(upstream.provider.as_str(), PROVIDER | VERTEX);
     }
     let id = body["model"].as_str().unwrap_or_default();
-    let Some(model) = catalog().iter().find(|model| {
-        model.id == id
-            && model.provider() == upstream.provider
-            && model.api == "google-generative-ai"
-    }) else {
+    let Some(model) = model_for(&upstream.provider, id) else {
         return false;
     };
     let vision = model.input.iter().any(|input| input == "image");
@@ -78,6 +85,43 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
             ) && (content.is_string() || blocks || content.is_null() && role == Some("assistant"))
         })
     })
+}
+
+fn model_for(provider: &str, id: &str) -> Option<&'static GoogleModel> {
+    catalog().iter().find(|model| {
+        model.id == id
+            && model.provider() == provider
+            && matches!(model.api.as_str(), "google-generative-ai" | "google-vertex")
+    })
+}
+
+fn vertex_endpoint(upstream: &Upstream, id: &str) -> Api<String> {
+    let base = upstream.base_url.trim().trim_end_matches('/');
+    let custom = !base.is_empty() && base != VERTEX_BASE && !base.contains("{location}");
+    let base = if custom {
+        base
+    } else {
+        environment_value(upstream, VERTEX_ENV[1]).unwrap_or(VERTEX_BASE)
+    };
+    let address = reqwest::Url::parse(base)
+        .map_err(|_| Failure::new(400, "invalid Google Vertex AI base URL"))?;
+    let version = custom
+        && address.path().split('/').any(|section| {
+            let Some(section) = section.strip_prefix('v') else {
+                return false;
+            };
+            let numeric =
+                |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+            match section.split_once("beta") {
+                Some((major, beta)) => numeric(major) && (beta.is_empty() || numeric(beta)),
+                None => numeric(section),
+            }
+        });
+    Ok(format!(
+        "{}{}/publishers/google/models/{id}:streamGenerateContent",
+        base.trim_end_matches('/'),
+        if version { "" } else { "/v1" }
+    ))
 }
 
 pub(super) fn model_rows(provider: &str) -> Vec<Value> {
@@ -371,9 +415,19 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let env_key =
-        key(&upstream.provider).ok_or_else(|| Failure::new(400, "unknown native provider"))?;
-    let key = provider_key_from_env(upstream, &[env_key])?;
+    let keys =
+        keys(&upstream.provider).ok_or_else(|| Failure::new(400, "unknown native provider"))?;
+    let key = provider_key_from_env(upstream, &keys[..1])?.trim();
+    if upstream.provider == VERTEX
+        && (key.is_empty()
+            || key == "gcp-vertex-credentials"
+            || key.starts_with('<') && key.ends_with('>'))
+    {
+        return Err(upstream_failure(
+            401,
+            "native provider credentials are missing or incomplete",
+        ));
+    }
     if operation == "models" {
         return Ok(native_stream::response(
             200,
@@ -381,10 +435,11 @@ pub(super) async fn call(
             json!({"models":model_rows(&upstream.provider),"catalog":true}).to_string(),
         ));
     }
-    let model = catalog()
-        .iter()
-        .find(|model| body["model"] == model.id && model.provider() == upstream.provider)
-        .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
+    let model = model_for(
+        &upstream.provider,
+        body["model"].as_str().unwrap_or_default(),
+    )
+    .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
     let base = if upstream.base_url.is_empty()
         || upstream.base_url == "https://generativelanguage.googleapis.com"
         || opencode::uses_preset(upstream)
@@ -393,13 +448,18 @@ pub(super) async fn call(
     } else {
         &upstream.base_url
     };
-    let response = gateway
-        .client
-        .post(format!(
+    let endpoint = if upstream.provider == VERTEX {
+        vertex_endpoint(upstream, &model.id)?
+    } else {
+        format!(
             "{}/models/{}:streamGenerateContent",
             base.trim_end_matches('/'),
             model.id
-        ))
+        )
+    };
+    let response = gateway
+        .client
+        .post(endpoint)
         .query(&[("alt", "sse")])
         .header("x-goog-api-key", key)
         .timeout(Duration::from_secs(120))
@@ -419,6 +479,54 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn routes_vertex_express_with_the_publisher_path_and_scoped_key() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route(
+            "/custom/v1beta1/publishers/google/models/gemini-2.5-flash:streamGenerateContent",
+            axum::routing::post(|headers: HeaderMap, uri: axum::http::Uri, axum::Json(wire): axum::Json<Value>| async move {
+                assert_eq!(headers["x-goog-api-key"], "vertex-fixture");
+                assert_eq!(uri.query(), Some("alt=sse"));
+                assert_eq!(wire["contents"][0]["parts"][0]["text"], "Vertex request");
+                let frame = json!({"candidates":[{"content":{"parts":[{"text":"Vertex reply"}]},"finishReason":"STOP"}]});
+                ([( "content-type", "text/event-stream")], format!("data: {frame}\n\n"))
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let mut upstream = Upstream {
+            provider: VERTEX.into(),
+            base_url: VERTEX_BASE.into(),
+            provider_credentials: json!({"env":{"GOOGLE_CLOUD_API_KEY":"vertex-fixture"}}),
+            ..Default::default()
+        };
+        assert_eq!(
+            vertex_endpoint(&upstream, "gemini-2.5-flash").unwrap(),
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:streamGenerateContent"
+        );
+        upstream.base_url = format!("{origin}/custom/v1beta1/");
+        let catalog: Value = super::super::response(&gateway, &upstream, "models", json!({}))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(catalog["models"].as_array().unwrap().len(), 14);
+        for stream in [false, true] {
+            let result = super::super::response(&gateway,&upstream,"chat",json!({
+                "model":"gemini-2.5-flash","messages":[{"role":"user","content":"Vertex request"}],"stream":stream,
+            })).await.unwrap();
+            assert_eq!(result.status(), 200);
+            let output = result.text().await.unwrap();
+            assert!(output.contains("Vertex reply"));
+            assert_eq!(output.contains("data: [DONE]"), stream);
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn maps_inline_image_and_text_parts_without_remote_fetches() {

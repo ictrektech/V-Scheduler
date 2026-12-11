@@ -3,6 +3,7 @@
 mod anthropic;
 mod azure;
 mod cloudflare;
+mod codex;
 mod deepseek;
 mod google;
 mod mistral;

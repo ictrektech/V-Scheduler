@@ -827,6 +827,14 @@ To add OpenCode under **Models and upstreams**, select OpenCode Zen (`provider: 
 
 Under **Models and upstreams**, select Vercel AI Gateway (`provider: "vercel-ai-gateway"`). Enter the connection's `api_key` or set `provider_credentials.env.AI_GATEWAY_API_KEY` in advanced settings. The chat catalog identifies which models support images and reasoning. Send requests to the Scheduler's `POST /v1/chat/completions`. The gateway uses the Vercel Messages protocol upstream.
 
+Google Vertex AI（`provider: "google-vertex"`）的 Express 连接可使用 `api_key` 或 `provider_credentials.env.GOOGLE_CLOUD_API_KEY`。通过 Scheduler 的 `POST /v1/chat/completions` 调用目录中的模型时，网关使用 Vertex publisher 模型路径，并在请求头中发送该连接的 Key。[Google Cloud Express Mode](https://docs.cloud.google.com/gemini/platform/models/start/express-mode/overview?hl=en)
+
+For Google Vertex AI Express (`provider: "google-vertex"`), set `api_key` or `provider_credentials.env.GOOGLE_CLOUD_API_KEY`. Calls to catalog models through Scheduler's `POST /v1/chat/completions` use the Vertex publisher model path and send the connection's key in the upstream request header. [Google Cloud Express Mode](https://docs.cloud.google.com/gemini/platform/models/start/express-mode/overview?hl=en)
+
+OpenAI Codex（`provider: "openai-codex"`）使用已授权的订阅凭据。`provider_credentials` 包含 `type: "oauth"`、`access`、`refresh` 和 Unix 毫秒单位的 `expires`。Scheduler 在过期后更新该连接的凭据，并通过 Codex Responses 上游处理 `POST /v1/chat/completions` 的流式和非流式请求。
+
+OpenAI Codex (`provider: "openai-codex"`) uses previously authorized subscription credentials. Set `provider_credentials` to `type: "oauth"`, `access`, `refresh`, and `expires` in Unix milliseconds. Scheduler renews the connection's expired credentials and routes streaming and nonstreaming `POST /v1/chat/completions` calls through Codex Responses.
+
 Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek、Gemini 和指定 Claude 模型使用 API Key 时由 Rust 直接发送请求。也支持从连接配置的 `provider_credentials.env` 读取 `DEEPSEEK_API_KEY`、`GEMINI_API_KEY` 或 `ANTHROPIC_API_KEY`，以及 Anthropic 的 Bearer 配置 `ANTHROPIC_AUTH_TOKEN`。Gemini 和 Claude 的文本、内嵌图片、函数工具调用和受支持模型的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。Claude 的 OAuth、工作负载身份和需要管理多轮思考状态的路径由镜像内固定版本的 SDK 处理。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
 
 Groq、Cerebras、NVIDIA 和 Together 原生模式接受现有 API Key，也支持从连接配置的 `provider_credentials.env` 读取对应的 `GROQ_API_KEY`、`CEREBRAS_API_KEY`、`NVIDIA_API_KEY` 或 `TOGETHER_API_KEY`。Rust 传输沿用模型目录和 Chat Completions 请求格式，包括 SSE、函数工具和模型支持的推理档位。

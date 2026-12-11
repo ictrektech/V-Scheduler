@@ -16,6 +16,7 @@ fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
         opencode::ZEN => Some(("https://opencode.ai/zen/v1", opencode::KEY)),
         opencode::GO => Some(("https://opencode.ai/zen/go/v1", opencode::KEY)),
+        codex::ID => Some((codex::BASE, "")),
         _ => None,
     }
 }
@@ -63,8 +64,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
-    if upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, env)
+    let compatible_auth = if upstream.provider == codex::ID {
+        codex::supports(upstream)
+    } else {
+        upstream.provider_credentials["type"] != "oauth"
+            && credential_environment_supported(upstream, env)
+    };
+    if !compatible_auth
         || (upstream.provider == PROVIDER
             && (upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == base)
             && provider_key_from_env(upstream, &[env_key]).is_ok_and(|key| !key.starts_with("sk-")))
@@ -141,7 +147,7 @@ fn call_id(id: &Value) -> (String, Option<String>) {
     }
 }
 
-fn input(context: &Value, developer: bool) -> Vec<Value> {
+fn input(context: &Value, developer: bool, include_system: bool) -> Vec<Value> {
     let mut messages = Vec::new();
     let mut instructions = Vec::new();
     for (index, message) in context["messages"].as_array().unwrap().iter().enumerate() {
@@ -207,7 +213,7 @@ fn input(context: &Value, developer: bool) -> Vec<Value> {
             _ => {}
         }
     }
-    if !instructions.is_empty() {
+    if include_system && !instructions.is_empty() {
         messages.insert(
             0,
             json!({"role":if developer { "developer" } else { "system" },
@@ -239,7 +245,9 @@ fn reasoning(model: &Model, requested: Option<&str>) -> Option<(String, bool)> {
 }
 
 fn request(body: &Value, model: &Model) -> Api<Value> {
-    let metadata = json!({"api":"openai-responses","provider":model.provider(),"id":model.id});
+    let codex = model.provider() == codex::ID;
+    let metadata = json!({"api":if codex {"openai-codex-responses"} else {"openai-responses"},
+        "provider":model.provider(),"id":model.id});
     let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let available = model
@@ -251,7 +259,7 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         .unwrap_or(model.max)
         .clamp(1, available)
         .max(16);
-    let mut wire = json!({"model":model.id,"input":input(&context,model.thinking),
+    let mut wire = json!({"model":model.id,"input":input(&context,model.thinking,!codex),
         "stream":true,"store":false,"max_output_tokens":tokens});
     if let Some((effort, summary)) = reasoning(model, options["reasoning"].as_str()) {
         wire["reasoning"] = json!({"effort":effort});
@@ -271,12 +279,32 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
             tools
                 .iter()
                 .map(|tool| json!({"type":"function","name":tool["name"],
-            "description":tool["description"],"parameters":tool["parameters"],"strict":false}))
+            "description":tool["description"],"parameters":tool["parameters"],"strict":if codex {Value::Null} else {json!(false)}}))
                 .collect::<Vec<_>>()
         );
     }
     if let Some(sampling) = options["samplingParams"].as_object() {
         wire.as_object_mut().unwrap().extend(sampling.clone());
+    }
+    if codex {
+        let system = context["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .take_while(|message| message["role"] == "system")
+            .filter_map(|message| message["content"].as_str().filter(|text| !text.is_empty()))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        wire.as_object_mut().unwrap().remove("max_output_tokens");
+        wire["instructions"] = json!(if system.is_empty() {
+            "You are a helpful assistant."
+        } else {
+            &system
+        });
+        wire["text"] = json!({"verbosity":"low"});
+        wire["include"] = json!(["reasoning.encrypted_content"]);
+        wire["tool_choice"] = json!("auto");
+        wire["parallel_tool_calls"] = json!(true);
     }
     Ok(wire)
 }
@@ -310,7 +338,7 @@ fn decode(value: Value) -> Result<Value, ()> {
         Some("response.output_item.done") if item["type"] == "function_call" => {
             json!({"choices":[{"delta":{"tool_calls":[{"index":index,"confirmed":true,"function":{"final_arguments":item["arguments"]}}]}}]})
         }
-        Some("response.completed" | "response.incomplete") => {
+        Some("response.completed" | "response.incomplete" | "response.done") => {
             let response = &value["response"];
             let has_calls = response["output"]
                 .as_array()
@@ -344,7 +372,16 @@ pub(super) async fn call(
 ) -> Api<reqwest::Response> {
     let (default_base, env_key) =
         settings(&upstream.provider).ok_or_else(|| Failure::new(400, "unknown native provider"))?;
-    let key = provider_key_from_env(upstream, &[env_key])?;
+    let codex = if upstream.provider == codex::ID {
+        Some(codex::access(gateway, upstream).await?)
+    } else {
+        None
+    };
+    let key = if codex.is_none() {
+        provider_key_from_env(upstream, &[env_key])?
+    } else {
+        ""
+    };
     if operation == "models" {
         return Ok(native_stream::response(
             200,
@@ -360,7 +397,9 @@ pub(super) async fn call(
         &upstream.base_url
     };
     let mut wire = request(&body, model)?;
-    let request = if upstream.provider == cloudflare::GATEWAY {
+    let request = if let Some(access) = codex {
+        access.request(gateway, upstream)
+    } else if upstream.provider == cloudflare::GATEWAY {
         let access = cloudflare::credentials(upstream)?;
         access.authenticate(
             gateway
@@ -396,6 +435,68 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn preserves_codex_subscription_headers_and_instruction_fields() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let token = codex::fixture_token("fixture-account");
+        let fixture = Router::new().route("/codex/responses", axum::routing::post({
+            let expected = format!("Bearer {token}");
+            move |headers: HeaderMap, axum::Json(wire): axum::Json<Value>| {
+                let expected=expected.clone();
+                async move {
+                    assert!(headers["authorization"] == expected);
+                    assert_eq!(headers["chatgpt-account-id"], "fixture-account");
+                    assert_eq!(headers["openai-beta"], "responses=experimental");
+                    assert_eq!(wire["model"],"gpt-6-sol");
+                    assert_eq!(wire["instructions"],"fixture instructions");
+                    assert_eq!(wire["input"][0]["role"],"user");
+                    assert_eq!(wire["input"][0]["content"][1]["image_url"],"data:image/png;base64,AA==");
+                    assert!(wire.get("max_output_tokens").is_none());
+                    assert_eq!(wire["reasoning"]["effort"],"low");
+                    assert_eq!(wire["text"]["verbosity"],"low");
+                    let frames = [
+                        json!({"type":"response.output_text.delta","delta":"Codex reply"}),
+                        json!({"type":"response.done","response":{"status":"completed","output":[]}}),
+                    ];
+                    ([( "content-type", "text/event-stream")], frames.iter().map(|frame| format!("data: {frame}\n\n")).collect::<String>())
+                }
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {
+            provider: codex::ID.into(),
+            base_url: format!("{base}/codex/"),
+            provider_credentials: json!({"type":"oauth","access":token,"refresh":"fixture-refresh",
+                "expires":chrono::Utc::now().timestamp_millis()+3600_000}),
+            ..Default::default()
+        };
+        let catalog: Value = super::super::response(&gateway, &upstream, "models", json!({}))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(catalog["models"].as_array().unwrap().len(), 9);
+        for stream in [false, true] {
+            let body = json!({"model":"gpt-6-sol","max_tokens":24,"stream":stream,"reasoning_effort":"minimal",
+                "messages":[{"role":"system","content":"fixture instructions"},
+                {"role":"user","content":[{"type":"text","text":"Hi"},{"type":"image_url",
+                    "image_url":{"url":"data:image/png;base64,AA=="}}]}]});
+            let result = super::super::response(&gateway, &upstream, "chat", body)
+                .await
+                .unwrap();
+            assert_eq!(result.status(), 200);
+            let output = result.text().await.unwrap();
+            assert!(output.contains("Codex reply"));
+            assert_eq!(output.contains("data: [DONE]"), stream);
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn routes_xai_and_meta_responses_with_scoped_credentials() {
