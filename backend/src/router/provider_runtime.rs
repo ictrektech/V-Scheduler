@@ -1,6 +1,8 @@
 //! Opt-in pi-ai boundary. One isolated child per operation keeps provider
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
 mod deepseek;
+mod google;
+mod native_stream;
 
 use super::*;
 use sha2::{Digest, Sha256};
@@ -39,9 +41,20 @@ fn auth_lock(key:String)->Arc<tokio::sync::Mutex<()>> {
     if let Some(lock)=locks.get(&key).and_then(Weak::upgrade){return lock;}
     let lock=Arc::new(tokio::sync::Mutex::new(()));locks.insert(key,Arc::downgrade(&lock));lock
 }
+fn provider_key(upstream: &Upstream) -> Api<&str> {
+    upstream.provider_credentials["key"]
+        .as_str()
+        .or(Some(&upstream.api_key))
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| {
+            upstream_failure(401, "native provider credentials are missing or incomplete")
+        })
+}
+
 pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->Api<reqwest::Response> {
     validate(&u.provider,&u.provider_credentials)?;
     if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
+    if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
     let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
     let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");
     let adapter = match std::env::var_os("V_SCHEDULER_ADAPTER_BINARY") {
