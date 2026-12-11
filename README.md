@@ -339,6 +339,8 @@ controller 中每个 executor 的 `resources` 是单次执行的承诺成本；�
 
 `scripts/e2e.mjs` 是获授权 tc232 测试环境的故障注入工具，使用独立端口/容器/数据目录；需要已安装 Image Studio 镜像和只读模型挂载。构建及测试遵循 VAI 指定的远程构建规则。
 
+节点 SSH 权限矩阵在已同步源码的 Linux 构建机上运行 `cargo test --manifest-path backend/platform/components/modelinfer/backend/Cargo.toml --locked --test ssh_sudo -- root_and_sudo_ssh_matrix --exact --ignored`。测试启动只绑定本机随机端口的 SSH 容器，使用临时密钥和测试账户。可用 `MODELINFER_TEST_SSH_IMAGE` 指定已从测试 Dockerfile 构建的本地镜像。
+
 镜像构建、版本脚本和 VOS 包流程见 [打包与发布](ictrek.app/README.md)。
 
 已完成的检查及部署边界见 [MVP 验证记录](docs/validation.md)。

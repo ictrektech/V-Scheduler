@@ -1,5 +1,6 @@
 FROM ubuntu:22.04
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server sudo \
+RUN apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 install -y --no-install-recommends openssh-server sudo \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd \
     && useradd -m -s /bin/sh admin \
