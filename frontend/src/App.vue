@@ -365,7 +365,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    <div v-if="page==='logs'" ref="diagnosticHost"></div>
    <ModelHub v-if="page==='model-hub'" :locale="locale" :t="t" :target-service="targetService" @service-focused="targetService=''" @weight-docs="page='api';docMode='weight-transfer'"/>
    <ModelHub v-if="page==='api'&&docMode==='model-hub'" :locale="locale" :t="t" docs-only/>
-   <ImageRegistryApiDocs v-if="page==='api'&&docMode==='image-hub'" :t="t"/>
+   <ImageRegistryApiDocs v-if="page==='api'&&docMode==='image-hub'" :t="t" :locale="locale"/>
    <nav v-if="page==='nodes'&&connected&&!nodeViewerOnly&&!demo" class="documentation-tabs" :aria-label="t('节点管理')">
     <button :class="{current:nodeTab==='nodes'}" @click="nodeTab='nodes'">{{t('节点与权限')}}</button>
     <button :class="{current:nodeTab==='backends'}" @click="nodeTab='backends'">{{t('应用后端')}}</button>

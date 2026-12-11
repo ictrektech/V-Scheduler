@@ -1,4 +1,4 @@
-use crate::{escape_markup, field};
+use crate::{encode_path_segment, escape_markup, field};
 use serde_json::{Value, json};
 use std::fmt::Write;
 
@@ -30,18 +30,6 @@ fn cell(value: &Value) -> String {
     } else {
         escape_markup(field(value))
     }
-}
-
-fn encode_segment(value: &str) -> String {
-    let mut encoded = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            encoded.push(byte as char);
-        } else {
-            write!(encoded, "%{byte:02X}").unwrap();
-        }
-    }
-    encoded
 }
 
 fn refresh(state: &mut Value, effects: &mut Vec<Value>, enabled: bool) {
@@ -92,7 +80,7 @@ pub(crate) fn update(input: &[u8]) -> Value {
                 }
                 state["cancelling"].as_array_mut().unwrap().push(json!(id));
                 effects.push(json!({"kind":"request","method":"DELETE",
-                    "path":format!("{PATH}/{}",encode_segment(id)),
+                    "path":format!("{PATH}/{}",encode_path_segment(id)),
                     "event":{"type":"cancelled","request":id}}));
             }
         }

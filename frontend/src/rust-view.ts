@@ -1,20 +1,22 @@
 import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
 
-type ViewEvent = {type:string, value?:unknown, image?:string, action?:string}
+type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok?:boolean}
 type Effect = {event:ViewEvent} & (
  {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string}
+ | {kind:'requests',requests:{path:string,optional?:boolean}[]}
 ) | (
  {kind:'notify',name:string,value?:unknown}
 )
 type ViewReply = {html:string, state:unknown, effects:Effect[]}
 
 export function mountRustView(host: HTMLElement, name: string, options: {
- request: (path:string,body?:unknown,method?:string)=>Promise<unknown>
+ request?: (path:string,body?:unknown,method?:string)=>Promise<unknown>
  translate: (label:string)=>string
- context?: ()=>unknown
+ context?: (event:ViewEvent)=>unknown
  receive?: (state:unknown)=>void
  notify?: (name:string,value:unknown)=>void
  detailErrors?: boolean
+ errorMessage?: (error:unknown)=>string
  pollMs?: number
  failed: ()=>void
 }) {
@@ -28,7 +30,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   if (disposed || !update) return
   try {
    const labels=Object.fromEntries(keys.map(key=>[key,options.translate(key)]))
-   const reply=update(JSON.stringify({state,event,labels,context:options.context?.()})) as ViewReply
+   const reply=update(JSON.stringify({state,event,labels,context:options.context?.(event)})) as ViewReply
    state=reply.state
    if (reply.html!==markup) {
     const previous = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
@@ -69,7 +71,16 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   try {
    let value: unknown
    let ok=true
-   if (effect.kind==='request') value=await options.request(effect.path,effect.body,effect.method)
+   if (effect.kind==='request'&&options.request) value=await options.request(effect.path,effect.body,effect.method)
+   else if (effect.kind==='request') throw new Error('Missing request transport')
+   else if (effect.kind==='requests') {
+    const request=options.request
+    if (!request) throw new Error('Missing request transport')
+    value=await Promise.all(effect.requests.map(async ({path,optional})=>{
+     try{return await request(path)}
+     catch(error){if(!optional)throw error;return null}
+    }))
+   }
    else if (effect.kind==='copy') await navigator.clipboard.writeText(effect.text)
    else if (effect.kind==='confirm') ok=window.confirm(effect.text)
    else if (effect.kind==='focus') {
@@ -81,14 +92,15 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   } catch (error) {
    const failure=error as {code?:string,status?:number,session?:boolean,message?:string}
    const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session,
-    message:options.detailErrors?failure?.message:undefined}
+    message:options.errorMessage?.(error)??(options.detailErrors?failure?.message:undefined)}
    dispatch({...effect.event,...result})
   }
  }
 
  function click(event: MouseEvent) {
-  const target=event.target instanceof Element?event.target.closest<HTMLButtonElement>('button[data-action]'):null
-  if (!target || !host.contains(target) || target.disabled) return
+  const target=event.target instanceof Element?event.target.closest<HTMLElement>('button[data-action],[data-self][data-action]'):null
+  if (!target || !host.contains(target) || (target instanceof HTMLButtonElement && target.disabled)
+    || (target.hasAttribute('data-self') && event.target!==target)) return
   dispatch({type:target.dataset.action??'',value:target.dataset.value,image:target.dataset.image,action:target.dataset.operation})
  }
 
@@ -104,9 +116,17 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   dispatch({type:target.dataset.action,value,image:target.dataset.image,action:target.dataset.operation})
  }
 
+ function submit(event: SubmitEvent) {
+  const form=event.target
+  if (!(form instanceof HTMLFormElement)||!form.dataset.submit)return
+  event.preventDefault()
+  dispatch({type:form.dataset.submit})
+ }
+
  host.addEventListener('click',click)
  host.addEventListener('change',change)
  host.addEventListener('input',change)
+ host.addEventListener('submit',submit)
  const timer=options.pollMs ? window.setInterval(()=>dispatch({type:'poll'}),options.pollMs) : undefined
  void loadBrowserRust().then(instance=>{
   if (disposed) return
@@ -123,6 +143,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    host.removeEventListener('click',click)
    host.removeEventListener('change',change)
    host.removeEventListener('input',change)
+   host.removeEventListener('submit',submit)
    window.clearInterval(timer)
   },
  }

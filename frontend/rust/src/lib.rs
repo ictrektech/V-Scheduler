@@ -5,6 +5,8 @@ mod activity;
 #[cfg(target_arch = "wasm32")]
 mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
+mod application_integrations;
+#[cfg(any(target_arch = "wasm32", test))]
 mod auto_routing;
 #[cfg(any(target_arch = "wasm32", test))]
 mod deployment_examples;
@@ -19,11 +21,15 @@ mod integration_guide;
 #[cfg(target_arch = "wasm32")]
 mod model_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
+mod model_lifecycle;
+#[cfg(any(target_arch = "wasm32", test))]
 mod model_options;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_identity;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_telemetry;
+#[cfg(any(target_arch = "wasm32", test))]
+mod registry_api_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod runtime_workspace;
 #[cfg(target_arch = "wasm32")]
@@ -47,6 +53,20 @@ fn escape_markup(text: &str) -> String {
         }
     }
     escaped
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn encode_path_segment(value: &str) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            write!(encoded, "%{byte:02X}").unwrap();
+        }
+    }
+    encoded
 }
 
 fn field(value: &Value) -> &str {
@@ -189,6 +209,21 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn auto_routing() -> u64 {
         run(super::auto_routing::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn application_integrations() -> u64 {
+        run(super::application_integrations::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn registry_api_docs() -> u64 {
+        run(super::registry_api_docs::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_lifecycle() -> u64 {
+        run(super::model_lifecycle::update)
     }
 
     #[unsafe(no_mangle)]

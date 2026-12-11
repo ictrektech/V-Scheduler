@@ -76,7 +76,7 @@ onMounted(()=>{void refresh();timer=setInterval(refresh,5000)})
 onUnmounted(()=>{clearInterval(timer);secret.value=null})
 </script>
 <template>
- <ApplicationIntegrations :request="request" :t="t"/>
+ <ApplicationIntegrations :request="request" :t="t" :locale="locale"/>
  <section class="node-management">
   <div class="management-intro panel">
    <div><h2>{{t('节点管理')}}</h2><p>{{t('管理 SSH 算力节点、VOS 集群成员和推理部署。')}}</p></div>
