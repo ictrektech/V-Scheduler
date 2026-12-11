@@ -13,6 +13,7 @@ fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
         "xai" => Some(("https://api.x.ai/v1", "XAI_API_KEY")),
         "meta" => Some(("https://api.meta.ai/v1", "META_API_KEY")),
         azure::ID => Some(("", azure::KEY)),
+        cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
         _ => None,
     }
 }
@@ -53,15 +54,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         return false;
     };
     let keys = [env_key];
+    let env = if upstream.provider == azure::ID {
+        azure::ENV
+    } else {
+        cloudflare::env(&upstream.provider).unwrap_or(&keys)
+    };
     if upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(
-            upstream,
-            if upstream.provider == azure::ID {
-                azure::ENV
-            } else {
-                &keys
-            },
-        )
+        || !credential_environment_supported(upstream, env)
         || (upstream.provider == PROVIDER
             && (upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == base)
             && provider_key_from_env(upstream, &[env_key]).is_ok_and(|key| !key.starts_with("sk-")))
@@ -86,18 +85,22 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
             let image = message["content"]
                 .as_array()
                 .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            (!image || model.vision && role == "user") && message["reasoning_content"].is_null()
+            !image || model.vision && role == "user"
         })
     })
 }
 
-fn models(provider: &str) -> Value {
-    let mut models: Vec<_> = catalog().iter().filter(|model| model.provider() == provider).map(|model| {
+pub(super) fn model_rows(provider: &str) -> Vec<Value> {
+    catalog().iter().filter(|model| model.provider() == provider).map(|model| {
         let mut capabilities = vec!["chat","completion","tools"];
         if model.vision { capabilities.push("vision"); }
         if model.thinking { capabilities.push("thinking"); }
         json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
-    }).collect();
+    }).collect()
+}
+
+fn models(provider: &str) -> Value {
+    let mut models = model_rows(provider);
     if provider == azure::ID {
         models.extend(openai_compatible::azure_chat_models());
     }
@@ -353,7 +356,14 @@ pub(super) async fn call(
         &upstream.base_url
     };
     let mut wire = request(&body, model)?;
-    let request = if upstream.provider == azure::ID {
+    let request = if upstream.provider == cloudflare::GATEWAY {
+        let access = cloudflare::credentials(upstream)?;
+        access.authenticate(
+            gateway
+                .client
+                .post(format!("{}/responses", access.base(upstream, "openai"))),
+        )
+    } else if upstream.provider == azure::ID {
         wire["model"] = json!(azure::deployment(upstream, &model.id));
         gateway
             .client
@@ -495,7 +505,7 @@ mod tests {
         "stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"weather"}}],
         "messages":[{"role":"system","content":"System"},{"role":"user","content":[{"type":"text","text":"Describe"},
             {"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]},
-            {"role":"assistant","tool_calls":[{"type":"function","id":"call_old|fc_old","function":{"name":"weather","arguments":"{}"}}]},
+            {"role":"assistant","reasoning_content":"unsigned summary","tool_calls":[{"type":"function","id":"call_old|fc_old","function":{"name":"weather","arguments":"{}"}}]},
             {"role":"tool","tool_call_id":"call_old|fc_old","content":"Sunny"}
         ]});
         for stream in [false, true] {

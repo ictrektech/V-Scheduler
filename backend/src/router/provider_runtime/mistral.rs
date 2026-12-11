@@ -57,20 +57,6 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     })
 }
 
-fn radix36(mut number: u32) -> String {
-    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    let mut digits = Vec::new();
-    loop {
-        digits.push(DIGITS[(number % 36) as usize]);
-        number /= 36;
-        if number == 0 {
-            break;
-        }
-    }
-    digits.reverse();
-    String::from_utf8(digits).unwrap()
-}
-
 fn short_id(id: &str, attempt: usize) -> String {
     let normalized: String = id.chars().filter(char::is_ascii_alphanumeric).collect();
     if attempt == 0 && normalized.len() == 9 {
@@ -86,17 +72,7 @@ fn short_id(id: &str, attempt: usize) -> String {
     } else {
         format!("{raw}:{attempt}")
     };
-    let mut left = 0xdeadbeef_u32;
-    let mut right = 0x41c6ce57_u32;
-    for unit in seed.encode_utf16() {
-        left = (left ^ u32::from(unit)).wrapping_mul(2654435761);
-        right = (right ^ u32::from(unit)).wrapping_mul(1597334677);
-    }
-    left = (left ^ (left >> 16)).wrapping_mul(2246822507)
-        ^ (right ^ (right >> 13)).wrapping_mul(3266489909);
-    right = (right ^ (right >> 16)).wrapping_mul(2246822507)
-        ^ (left ^ (left >> 13)).wrapping_mul(3266489909);
-    (radix36(right) + &radix36(left)).chars().take(9).collect()
+    tool_id::short_hash(&seed).chars().take(9).collect()
 }
 
 fn messages(context: &Value) -> Vec<Value> {

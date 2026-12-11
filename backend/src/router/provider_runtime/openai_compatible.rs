@@ -77,8 +77,13 @@ pub(super) fn provider(
         .find(|provider| provider.id == upstream.provider)?;
     let keys = [provider.env_key.as_str()];
     let azure = upstream.provider == azure::ID;
+    let env = if azure {
+        azure::ENV
+    } else {
+        cloudflare::env(&upstream.provider).unwrap_or(&keys)
+    };
     if upstream.provider_credentials["type"] == "oauth" && provider.id != "openrouter"
-        || !credential_environment_supported(upstream, if azure { azure::ENV } else { &keys })
+        || !credential_environment_supported(upstream, env)
     {
         return None;
     }
@@ -103,16 +108,7 @@ pub(super) fn provider(
             let image = message["content"]
                 .as_array()
                 .is_some_and(|content| content.iter().any(|part| part["type"] == "image_url"));
-            (!image || model.vision && role == "user")
-                && message["reasoning_content"].is_null()
-                && !message["tool_call_id"]
-                    .as_str()
-                    .is_some_and(|id| id.contains('|'))
-                && !message["tool_calls"].as_array().is_some_and(|calls| {
-                    calls
-                        .iter()
-                        .any(|call| call["id"].as_str().is_some_and(|id| id.contains('|')))
-                })
+            !image || model.vision && role == "user"
         })
         .then_some(provider)
 }
@@ -204,7 +200,7 @@ fn messages(context: &Value, developer: bool, needs_reasoning: bool) -> Vec<Valu
                     .iter()
                     .filter(|part| part["type"] == "toolCall")
                     .map(|part| {
-                        json!({"type":"function","id":part["id"],
+                        json!({"type":"function","id":tool_id::chat(&part["id"]),
                         "function":{"name":part["name"],"arguments":part["arguments"].to_string()}})
                     })
                     .collect();
@@ -222,8 +218,10 @@ fn messages(context: &Value, developer: bool, needs_reasoning: bool) -> Vec<Valu
             }
             "toolResult" => {
                 let text = text_parts(content).collect::<Vec<_>>().join("\n");
-                messages.push(json!({"role":"tool","tool_call_id":message["toolCallId"],
-                    "content":if text.is_empty() { "(no tool output)" } else { &text }}));
+                messages.push(
+                    json!({"role":"tool","tool_call_id":tool_id::chat(&message["toolCallId"]),
+                    "content":if text.is_empty() { "(no tool output)" } else { &text }}),
+                );
             }
             _ => {}
         }
@@ -397,7 +395,12 @@ impl Provider {
         operation: &str,
         body: Value,
     ) -> Api<reqwest::Response> {
-        let key = if self.id == "openrouter" && upstream.provider_credentials["type"] == "oauth" {
+        let cloud = cloudflare::env(&self.id)
+            .map(|_| cloudflare::credentials(upstream))
+            .transpose()?;
+        let key = if let Some(cloud) = &cloud {
+            cloud.key
+        } else if self.id == "openrouter" && upstream.provider_credentials["type"] == "oauth" {
             upstream.provider_credentials["access"]
                 .as_str()
                 .filter(|access| !access.is_empty())
@@ -408,10 +411,15 @@ impl Provider {
             provider_key_from_env(upstream, &[&self.env_key])?
         };
         if operation == "models" {
+            let mut models = self.model_rows();
+            if self.id == cloudflare::GATEWAY {
+                models.extend(openai_responses::model_rows(&self.id));
+                models.extend(anthropic::model_rows(&self.id));
+            }
             return Ok(native_stream::response(
                 200,
                 "application/json",
-                json!({"models": self.model_rows(), "catalog":true}).to_string(),
+                json!({"models": models, "catalog":true}).to_string(),
             ));
         }
         let model = self
@@ -425,7 +433,12 @@ impl Provider {
             &upstream.base_url
         };
         let mut wire = self.request(&body, model)?;
-        let mut request = if self.id == azure::ID {
+        let request = if let Some(cloud) = &cloud {
+            gateway.client.post(format!(
+                "{}/chat/completions",
+                cloud.base(upstream, "compat")
+            ))
+        } else if self.id == azure::ID {
             wire["model"] = json!(azure::deployment(upstream, &model.id));
             gateway.client.post(azure::url(upstream, false)?)
         } else {
@@ -433,8 +446,12 @@ impl Provider {
                 .client
                 .post(format!("{}/chat/completions", base.trim_end_matches('/')))
         }
-        .bearer_auth(key)
         .timeout(Duration::from_secs(120));
+        let mut request = if let Some(cloud) = cloud {
+            cloud.authenticate(request)
+        } else {
+            request.bearer_auth(key)
+        };
         for (name, value) in &self.headers {
             request = request.header(name.as_str(), value.as_str());
         }
@@ -756,6 +773,9 @@ mod tests {
                             body["messages"][1]["content"][1]["image_url"]["url"],
                             "data:image/png;base64,AA=="
                         );
+                        assert_eq!(body["messages"][2]["tool_calls"][0]["id"], "prior_fc_prior");
+                        assert_eq!(body["messages"][3]["tool_call_id"], "prior_fc_prior");
+                        assert!(body["messages"][2].get("reasoning_content").is_none());
                         Value::Null
                     } else if huggingface {
                         json!("xhigh")
@@ -831,10 +851,17 @@ mod tests {
                     json!({"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}),
                 );
             }
-            let body = json!({"model":id,"stream":stream,"stream_options":{"include_usage":true},
+            let mut body = json!({"model":id,"stream":stream,"stream_options":{"include_usage":true},
                 "reasoning_effort":if stream { "xhigh" } else { "off" },"max_tokens":32,
                 "messages":[{"role":"system","content":"system"},{"role":"user","content":content}],
                 "tools":[{"type":"function","function":{"name":"fixture"}}]});
+            if name == "baseten" {
+                body["messages"].as_array_mut().unwrap().extend([
+                    json!({"role":"assistant","content":"Previous answer","reasoning_content":"unsigned summary",
+                        "tool_calls":[{"type":"function","id":"prior|fc_prior","function":{"name":"fixture","arguments":"{}"}}]}),
+                    json!({"role":"tool","tool_call_id":"prior|fc_prior","content":"result"}),
+                ]);
+            }
             let result = super::super::response(&gateway, &upstream, "chat", body)
                 .await
                 .unwrap();

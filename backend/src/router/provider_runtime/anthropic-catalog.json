@@ -25,5 +25,18 @@
   {"id":"k3","provider":"kimi-coding","context":1048576,"maxTokens":131072,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
   {"id":"k3-256k","provider":"kimi-coding","context":262144,"maxTokens":131072,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
   {"id":"kimi-for-coding","provider":"kimi-coding","context":1048576,"maxTokens":32768,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}},
-  {"id":"kimi-for-coding-highspeed","provider":"kimi-coding","context":262144,"maxTokens":32768,"adaptive":true}
+  {"id":"kimi-for-coding-highspeed","provider":"kimi-coding","context":262144,"maxTokens":32768,"adaptive":true},
+  {"id":"claude-fable-5","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-fable-5-1","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-haiku-4-5","provider":"cloudflare-ai-gateway","context":200000,"maxTokens":64000},
+  {"id":"claude-opus-4-5","provider":"cloudflare-ai-gateway","context":200000,"maxTokens":64000},
+  {"id":"claude-opus-4-6","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"effort":{"max":"max"}},
+  {"id":"claude-opus-4-7","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-opus-4-8","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-opus-5","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-opus-5-5","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-sonnet-4-5","provider":"cloudflare-ai-gateway","context":200000,"maxTokens":64000},
+  {"id":"claude-sonnet-4-6","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"effort":{"max":"max"}},
+  {"id":"claude-sonnet-5","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-sonnet-5-5","provider":"cloudflare-ai-gateway","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}}
 ]

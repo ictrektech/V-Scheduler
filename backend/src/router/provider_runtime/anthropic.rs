@@ -10,6 +10,7 @@ const ENV_KEYS: [&str; 2] = ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 enum Auth<'a> {
     Key(&'a str),
     Bearer(&'a str),
+    Cloudflare(cloudflare::Access<'a>),
 }
 
 fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
@@ -18,11 +19,15 @@ fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
         "kimi-coding" => Some(("https://api.kimi.com/coding", "KIMI_API_KEY")),
         "minimax" => Some(("https://api.minimax.io/anthropic", "MINIMAX_API_KEY")),
         "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
+        cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
         _ => None,
     }
 }
 
 fn auth(upstream: &Upstream) -> Api<Auth<'_>> {
+    if upstream.provider == cloudflare::GATEWAY {
+        return cloudflare::credentials(upstream).map(Auth::Cloudflare);
+    }
     if upstream.provider != PROVIDER {
         let (_, key) = endpoint(&upstream.provider)
             .ok_or_else(|| Failure::new(400, "unknown native provider"))?;
@@ -88,7 +93,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let allowed = if anthropic {
         &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1]][..]
     } else {
-        &keys
+        cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
     if upstream.provider_credentials["type"] == "oauth"
         || !credential_environment_supported(upstream, allowed)
@@ -99,7 +104,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         return false;
     }
     if operation == "models" {
-        return true;
+        return upstream.provider != cloudflare::GATEWAY;
     }
     let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {
         return false;
@@ -120,14 +125,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     })
 }
 
-fn models(provider: &str) -> Value {
-    let models: Vec<_> = catalog().iter().filter(|model| model.provider() == provider).map(|model| {
+pub(super) fn model_rows(provider: &str) -> Vec<Value> {
+    catalog().iter().filter(|model| model.provider() == provider).map(|model| {
         let mut capabilities = vec!["chat", "completion", "tools"];
         if !model.text_only { capabilities.push("vision"); }
         capabilities.push("thinking");
         json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
-    }).collect();
-    json!({"models":models,"catalog":true})
+    }).collect()
 }
 
 fn tool_id(value: &Value) -> String {
@@ -376,17 +380,20 @@ pub(super) async fn call(
         return Ok(native_stream::response(
             200,
             "application/json",
-            models(&upstream.provider).to_string(),
+            json!({"models":model_rows(&upstream.provider),"catalog":true}).to_string(),
         ));
     }
     let model = model_for(&upstream.provider, &body)
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
-    let base = if upstream.base_url.is_empty() {
+    let base = if let Auth::Cloudflare(cloud) = &auth {
+        cloud.base(upstream, "anthropic")
+    } else if upstream.base_url.is_empty() {
         endpoint(&upstream.provider)
             .ok_or_else(|| Failure::new(400, "unknown native provider"))?
             .0
+            .to_owned()
     } else {
-        &upstream.base_url
+        upstream.base_url.clone()
     };
     let mut body_wire = request(&body, model)?;
     let mut request = gateway
@@ -397,6 +404,7 @@ pub(super) async fn call(
     request = match auth {
         Auth::Key(key) => request.header("x-api-key", key),
         Auth::Bearer(token) => request.bearer_auth(token),
+        Auth::Cloudflare(access) => access.authenticate(request),
     };
     if let Some(beta) = body_wire["betas"][0].as_str() {
         request = request.header("anthropic-beta", beta);

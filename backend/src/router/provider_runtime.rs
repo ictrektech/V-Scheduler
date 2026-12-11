@@ -2,12 +2,14 @@
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
 mod anthropic;
 mod azure;
+mod cloudflare;
 mod deepseek;
 mod google;
 mod mistral;
 mod native_stream;
 mod openai_compatible;
 mod openai_responses;
+mod tool_id;
 
 use super::*;
 use sha2::{Digest, Sha256};
