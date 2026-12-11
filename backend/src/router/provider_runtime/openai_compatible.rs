@@ -10,6 +10,7 @@ enum ThinkingFormat {
     Openai,
     Deepseek,
     Together,
+    Baseten,
     AntLing,
     Zai,
 }
@@ -21,6 +22,8 @@ struct Model {
     max: u64,
     #[serde(default)]
     vision: bool,
+    #[serde(default)]
+    resize_images: bool,
     #[serde(default)]
     effort: Vec<String>,
     #[serde(default)]
@@ -93,7 +96,7 @@ pub(super) fn provider(
             let image = message["content"]
                 .as_array()
                 .is_some_and(|content| content.iter().any(|part| part["type"] == "image_url"));
-            (!image || model.vision && role == "user")
+            (!image || model.vision && !model.resize_images && role == "user")
                 && message["reasoning_content"].is_null()
                 && !message["tool_call_id"]
                     .as_str()
@@ -269,6 +272,9 @@ impl Provider {
                 ThinkingFormat::Together => {
                     wire["reasoning"] = json!({"enabled":enabled});
                 }
+                ThinkingFormat::Baseten => {
+                    wire["chat_template_args"] = json!({"enable_thinking":enabled});
+                }
                 ThinkingFormat::Openai => {}
                 ThinkingFormat::AntLing => {
                     if let Some(effort) = effort.filter(|_| enabled) {
@@ -283,9 +289,18 @@ impl Provider {
                     };
                 }
             }
+            let effort = if model.effort.is_empty() {
+                requested
+            } else {
+                effort
+            };
             if let Some(effort) = effort.filter(|_| {
                 !model.no_reasoning_effort
-                    && (enabled || model.thinking_format == ThinkingFormat::Openai)
+                    && (enabled
+                        || matches!(
+                            model.thinking_format,
+                            ThinkingFormat::Openai | ThinkingFormat::Baseten
+                        ))
             }) {
                 wire["reasoning_effort"] = json!(effort);
             }
@@ -391,6 +406,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn applies_baseten_templates_and_huggingface_default_effort() {
+        let baseten = catalog().iter().find(|p| p.id == "baseten").unwrap();
+        let kimi = baseten
+            .models
+            .iter()
+            .find(|m| m.id == "moonshotai/Kimi-K2.6")
+            .unwrap();
+        let glm = baseten
+            .models
+            .iter()
+            .find(|m| m.id == "zai-org/GLM-5.2")
+            .unwrap();
+        let mut body = json!({"model":kimi.id,"max_tokens":64,"reasoning_effort":"high",
+            "messages":[{"role":"system","content":"Instruction"},{"role":"user","content":"Question"}]});
+        let wire = baseten.request(&body, kimi).unwrap();
+        assert_eq!(wire["chat_template_args"], json!({"enable_thinking":true}));
+        assert_eq!(wire["max_tokens"], 64);
+        assert!(wire.get("store").is_none());
+        assert!(wire.get("reasoning_effort").is_none());
+        body["reasoning_effort"] = json!("off");
+        let wire = baseten.request(&body, glm).unwrap();
+        assert_eq!(wire["chat_template_args"], json!({"enable_thinking":false}));
+        assert_eq!(wire["reasoning_effort"], "none");
+
+        let huggingface = catalog().iter().find(|p| p.id == "huggingface").unwrap();
+        let model = huggingface
+            .models
+            .iter()
+            .find(|m| m.id == "zai-org/GLM-4.5")
+            .unwrap();
+        body["reasoning_effort"] = json!("medium");
+        let wire = huggingface.request(&body, model).unwrap();
+        assert_eq!(wire["max_completion_tokens"], 64);
+        assert_eq!(wire["store"], false);
+        assert_eq!(wire["messages"][0]["role"], "system");
+        assert_eq!(wire["reasoning_effort"], "medium");
+    }
+
+    #[test]
     fn applies_nvidia_and_together_model_compatibility() {
         let nvidia = catalog()
             .iter()
@@ -477,24 +531,43 @@ mod tests {
             axum::routing::post(
                 |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
                     let groq = body["model"] == "openai/gpt-oss-120b";
-                    assert_eq!(
-                        headers["authorization"],
-                        if groq {
-                            "Bearer groq-fixture"
-                        } else {
-                            "Bearer cerebras-fixture"
-                        }
-                    );
+                    let baseten = body["model"] == "moonshotai/Kimi-K2.6";
+                    let huggingface = body["model"] == "zai-org/GLM-4.5";
+                    let token = match (groq, baseten, huggingface) {
+                        (true, _, _) => "Bearer groq-fixture",
+                        (_, true, _) => "Bearer baseten-fixture",
+                        (_, _, true) => "Bearer hf-fixture",
+                        _ => "Bearer cerebras-fixture",
+                    };
+                    assert_eq!(headers["authorization"], token);
                     assert_eq!(
                         body["messages"][0]["role"],
                         if groq { "developer" } else { "system" }
                     );
-                    assert_eq!(body.get("store"), groq.then_some(&Value::Bool(false)));
-                    assert_eq!(body["reasoning_effort"], if groq { "high" } else { "none" });
-                    assert_eq!(body["max_completion_tokens"], 32);
+                    assert_eq!(
+                        body.get("store"),
+                        (groq || huggingface).then_some(&Value::Bool(false))
+                    );
+                    let tokens = if baseten {
+                        "max_tokens"
+                    } else {
+                        "max_completion_tokens"
+                    };
+                    assert_eq!(body[tokens], 32);
+                    let expected = if groq {
+                        json!("high")
+                    } else if baseten {
+                        assert_eq!(body["chat_template_args"], json!({"enable_thinking":true}));
+                        Value::Null
+                    } else if huggingface {
+                        json!("xhigh")
+                    } else {
+                        json!("none")
+                    };
+                    assert_eq!(body["reasoning_effort"], expected);
                     assert_eq!(
                         body["tools"][0]["function"].get("strict"),
-                        groq.then_some(&Value::Bool(false))
+                        (groq || baseten || huggingface).then_some(&Value::Bool(false))
                     );
                     let mut frames = vec![
                         json!({"choices":[{"delta":{"reasoning":"analysis"}}]}),
@@ -532,6 +605,20 @@ mod tests {
                 false,
                 "CEREBRAS_API_KEY",
                 "cerebras-fixture",
+            ),
+            (
+                "baseten",
+                "moonshotai/Kimi-K2.6",
+                true,
+                "BASETEN_API_KEY",
+                "baseten-fixture",
+            ),
+            (
+                "huggingface",
+                "zai-org/GLM-4.5",
+                true,
+                "HF_TOKEN",
+                "hf-fixture",
             ),
         ] {
             let upstream = Upstream {
