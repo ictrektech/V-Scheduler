@@ -381,7 +381,7 @@ HybRAG 接入改动经当前主分支合并结果的 Go race、完整前端构�
 本次新增调度命名空间 `/integrations` 登记/查询/安全注销、应用周期心跳及同步 permit 停止请求/回执。复用已有节点采集、批准预算、原子验票与异步任务取消；不新增容器或要求用户部署 Agent。已有自动绑定兼容保留。
 
 - AMD Rust 98 项、ARM Rust 99 项通过，各有 1 项既有专用数据库测试忽略；前端 23 项、类型检查及生产构建通过。
-- `scripts/e2e-application-lifecycle.py` 在两个架构各通过 44 项：真实 Rust/隔离 PostgreSQL，验证禁止自批预算、独立节点/应用新鲜度、应用隔离、revision、重启恢复、停止重投、迟到认领拒绝、错误 nonce/执行/令牌拒绝、卸载前不释放、原完成接口不绕过停止、回执幂等与安全注销。原生后端为受控合成服务，不冒充真实多机模型验收。
+- 应用注册与停止流程使用 `cargo test --manifest-path backend/Cargo.toml --test application_lifecycle -- --ignored`，在安装了 Docker 的构建主机上运行。设置 `SCHEDULER_TEST_BINARY` 指向已构建的 Scheduler 二进制，`SCHEDULER_TEST_RUNTIME` 指向预载的运行环境镜像，必要时通过 `SCHEDULER_TEST_PG_IMAGE` 指定预载的 PostgreSQL 镜像。用独立数据库验证预算审批、节点与应用心跳、应用隔离、重启后重投停止指令、拒绝迟到认领和无效停止回执、释放幂等及安全注销。该用例以合成执行回执验证控制器的协议。
 - 既有 `e2e-inference-management.py` 的 45 项排队、默认驻留、并发交接、停止证明及权重更新/删除保护通过；`e2e-api-contract.py` 的统一身份、协议与故障恢复通过；`e2e-model-hub.py` 的 41 项通过。
 - Browser 插件未提供，使用构建主机已有 Playwright/Chromium 验证真实编译界面和合成 API：1440×1080 与 390×844、简中/英文/繁中，节点/应用/预算同屏、点击停止后保持待核验、统一指南和新旧地址可见，无页面运行错误。截图留在本任务构建目录，不加入源码。
 
