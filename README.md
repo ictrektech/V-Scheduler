@@ -381,7 +381,7 @@ Agent 是本应用在节点上运行的资源采集与任务执行后台进程�
 
 数据库仅使用 PostgreSQL 内置表、事务、JSONB、行锁和聚合功能，不依赖 pgvector、pg_search 或 ParadeDB 扩展。
 
-统计回归测试可在已同步源码的 Linux 测试机运行 `node scripts/e2e-statistics.mjs`：需 Docker、Node 22.18+、已构建的 `~/dev/build/V-Scheduler/cargo/debug/v-scheduler` 和 `~/dev/build/V-Scheduler/ui-verify/dist`，以及迁移前版本的已安装镜像（或 `SCHEDULER_LEGACY_IMAGE`）。测试使用独立临时 PostgreSQL 和内部网络，检查完成后自动清理；`KEEP_TEST_SERVICES=1` 可保留至页面检查结束，向记录的测试 PID 发送 SIGTERM 即清理。
+统计回归在已同步源码的 Linux 构建机上运行。设置 `SCHEDULER_TEST_RUNTIME` 为已载入的应用运行镜像，从 `backend/` 执行 `cargo test --locked --test statistics_acceptance statistics_history_acceptance -- --exact --ignored`。测试使用临时 PostgreSQL 和独立网络，默认从仓库的旧数据库迁移建立历史数据。可以用 `SCHEDULER_LEGACY_IMAGE` 指定迁移前的已载入镜像，也可以用 `SCHEDULER_TEST_BINARY` 指定待验收二进制。设置 `SCHEDULER_UI_DIR` 和 `KEEP_TEST_SERVICES=1` 可保留页面验收环境，检查结束后向输出目录 `services.json` 中记录的测试进程发送 SIGTERM 清理。
 
 ### 任务跟踪与排查
 
