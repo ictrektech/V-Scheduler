@@ -791,5 +791,19 @@
       {"id":"workers-ai/@cf/zai-org/glm-5.3","context":1048576,"max":1048576,"vision":false,"thinking":true,"no_reasoning_effort":true},
       {"id":"workers-ai/@cf/zai-org/glm-5.3-flash","context":1048576,"max":1048576,"vision":true,"thinking":true,"no_reasoning_effort":true}
     ]
+  },
+  {
+    "id":"fireworks","base":"https://api.fireworks.ai/inference/v1","env_key":"FIREWORKS_API_KEY",
+    "store":false,"developer":false,"strict_tools":true,
+    "models":[
+      {"id":"accounts/fireworks/models/glm-5p3","context":1048573,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
+      {"id":"accounts/fireworks/models/glm-5p3-flash","context":1048573,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"]},
+      {"id":"accounts/fireworks/models/kimi-k3","context":1048576,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"],"requires_reasoning_content":true},
+      {"id":"accounts/fireworks/routers/glm-5p3-fast","context":1048572,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
+      {"id":"accounts/fireworks/routers/glm-fast-latest","context":1048572,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
+      {"id":"accounts/fireworks/routers/glm-flash-latest","context":1048573,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"]},
+      {"id":"accounts/fireworks/routers/glm-latest","context":1048573,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
+      {"id":"accounts/fireworks/routers/kimi-k3-fast","context":1048576,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"],"requires_reasoning_content":true}
+    ]
   }
 ]

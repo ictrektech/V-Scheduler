@@ -414,6 +414,8 @@ impl Provider {
             let mut models = self.model_rows();
             if self.id == cloudflare::GATEWAY {
                 models.extend(openai_responses::model_rows(&self.id));
+            }
+            if matches!(self.id.as_str(), cloudflare::GATEWAY | "fireworks") {
                 models.extend(anthropic::model_rows(&self.id));
             }
             return Ok(native_stream::response(
@@ -427,7 +429,10 @@ impl Provider {
             .iter()
             .find(|model| body["model"] == model.id)
             .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
-        let base = if upstream.base_url.is_empty() {
+        let base = if upstream.base_url.is_empty()
+            || self.id == "fireworks"
+                && upstream.base_url.trim_end_matches('/') == "https://api.fireworks.ai/inference"
+        {
             &self.base
         } else {
             &upstream.base_url

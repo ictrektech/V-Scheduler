@@ -20,6 +20,7 @@ fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
         "minimax" => Some(("https://api.minimax.io/anthropic", "MINIMAX_API_KEY")),
         "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
+        "fireworks" => Some(("https://api.fireworks.ai/inference", "FIREWORKS_API_KEY")),
         _ => None,
     }
 }
@@ -65,6 +66,10 @@ struct Model {
     omit_disabled: bool,
     #[serde(default)]
     effort: Value,
+    #[serde(default)]
+    no_eager_input: bool,
+    #[serde(default)]
+    no_tool_cache: bool,
 }
 
 impl Model {
@@ -104,7 +109,10 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         return false;
     }
     if operation == "models" {
-        return upstream.provider != cloudflare::GATEWAY;
+        return !matches!(
+            upstream.provider.as_str(),
+            cloudflare::GATEWAY | "fireworks"
+        );
     }
     let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {
         return false;
@@ -281,8 +289,9 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
     if let Some(effort) = thinking.effort {
         request["output_config"] = json!({"effort":effort});
     }
+    let mut betas = Vec::new();
     if thinking.interleaved {
-        request["betas"] = json!(["interleaved-thinking-2025-05-14"]);
+        betas.push("interleaved-thinking-2025-05-14");
     }
     if !system.is_empty() {
         request["system"] =
@@ -297,14 +306,22 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
     if let Some(tools) = context["tools"].as_array() {
         let mut wire: Vec<_> = tools.iter().map(|tool| {
             let schema = &tool["parameters"];
-            json!({"name":tool["name"],"description":tool["description"],"eager_input_streaming":true,
+            let mut wire = json!({"name":tool["name"],"description":tool["description"],
                 "input_schema":{"type":"object","properties":schema.get("properties").cloned().unwrap_or_else(|| json!({})),
-                    "required":schema.get("required").cloned().unwrap_or_else(|| json!([]))}})
+                    "required":schema.get("required").cloned().unwrap_or_else(|| json!([]))}});
+            if !model.no_eager_input { wire["eager_input_streaming"] = json!(true); }
+            wire
         }).collect();
-        if let Some(last) = wire.last_mut() {
+        if let Some(last) = wire.last_mut().filter(|_| !model.no_tool_cache) {
             last["cache_control"] = cache;
         }
+        if model.no_eager_input && !wire.is_empty() {
+            betas.insert(0, "fine-grained-tool-streaming-2025-05-14");
+        }
         request["tools"] = json!(wire);
+    }
+    if !betas.is_empty() {
+        request["betas"] = json!(betas);
     }
     Ok(request)
 }
@@ -406,8 +423,13 @@ pub(super) async fn call(
         Auth::Bearer(token) => request.bearer_auth(token),
         Auth::Cloudflare(access) => access.authenticate(request),
     };
-    if let Some(beta) = body_wire["betas"][0].as_str() {
-        request = request.header("anthropic-beta", beta);
+    if let Some(betas) = body_wire["betas"].as_array() {
+        let betas = betas
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(",");
+        request = request.header("anthropic-beta", betas);
         body_wire.as_object_mut().unwrap().remove("betas");
     }
     let response = request.json(&body_wire).send().await.map_err(|error| {
@@ -422,6 +444,22 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sends_fireworks_tool_streaming_beta_without_unsupported_tool_fields() {
+        let body = json!({"model":"accounts/fireworks/models/deepseek-v4p1-flash","max_tokens":128,
+            "reasoning_effort":"low","messages":[{"role":"user","content":"Question"}],
+            "tools":[{"type":"function","function":{"name":"lookup"}}]});
+        let model = model_for("fireworks", &body).unwrap();
+        let wire = request(&body, model).unwrap();
+        assert_eq!(wire["output_config"]["effort"], "low");
+        assert_eq!(
+            wire["betas"],
+            json!(["fine-grained-tool-streaming-2025-05-14"])
+        );
+        assert!(wire["tools"][0].get("eager_input_streaming").is_none());
+        assert!(wire["tools"][0].get("cache_control").is_none());
+    }
 
     #[tokio::test]
     async fn routes_minimax_and_kimi_anthropic_messages_using_regional_keys() {
