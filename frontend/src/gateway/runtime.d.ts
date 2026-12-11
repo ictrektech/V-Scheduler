@@ -1,5 +1,6 @@
 export function mountGateway(root: ShadowRoot, options: {
   apiBase: string; token: () => Promise<string | null>; clearToken: (rejected?: string) => void;
+  browserRust: WebAssembly.Instance;
   locale: () => string; visible: () => boolean; administrator: () => boolean;
   select: (tab: string) => void;
   manageKey?: (upstreamId: string, model: string) => void;

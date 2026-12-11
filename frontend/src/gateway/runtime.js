@@ -8,8 +8,9 @@ import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.j
 import { createGatewayI18n } from './locale.js';
 import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, resultLabels, reachabilityLabels, upstreamHost } from './model-test.js';
 import { loadBrowserRust, loadPlaygroundStreamParser } from './playground-stream.js';
-import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, effectiveMetadata, systemOneRequest, validateProviderAddress } from './model-options.js';
+import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, modelOptions } from './model-options.js';
 export function mountGateway(root, options) {
+const {effectiveMetadata, systemOneRequest, validateProviderAddress} = modelOptions(options.browserRust);
 const i18n = createGatewayI18n(root, options.locale);
 const VRouterI18n = i18n;
 const VRouterOIDC = { accessToken: options.token, clear: options.clearToken };

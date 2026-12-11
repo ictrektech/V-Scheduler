@@ -1,8 +1,13 @@
+import {readFile} from 'node:fs/promises';
 import NATIVE_PROVIDERS from '../../providers/presets.json' with {type:'json'};
 import MODELS_DEV_PROVIDERS from '../src/gateway/models-dev-providers.json' with {type:'json'};
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, effectiveMetadata, systemOneRequest, validateProviderAddress, replaceProviderCatalog} from '../src/gateway/model-options.js';
+import {CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, modelOptions, replaceProviderCatalog} from '../src/gateway/model-options.js';
+
+const bytes = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url));
+const {instance} = await WebAssembly.instantiate(bytes);
+const {effectiveMetadata, systemOneRequest, validateProviderAddress} = modelOptions(instance);
 
 test('provider presets have unique identities and endpoints, and never invent model IDs', () => {
   assert.equal(new Set(PROVIDER_PRESETS.map(p => p.id)).size, PROVIDER_PRESETS.length);
