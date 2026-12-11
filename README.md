@@ -652,3 +652,9 @@ See [node monitoring API and recovery](docs/node-management.md#monitoring-depend
 内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。
 
 If the upstream fails, bundled public monitoring images retry matching mirrors from the built-in catalog without changing image names. Custom images do not use public mirrors automatically; cancelling a download stops fallback.
+
+### 监控镜像节点传输 / Monitoring image delivery
+
+监控依赖通过节点管理的镜像传输模块，经已登记的 SSH 或本机通道导入 Docker。目标节点只需 Docker，不要求安装 socat、skopeo 或配置不安全镜像仓库。主节点镜像仓库可保持回环监听，无需绑定宿主机 IP；API 路径、字段和权限不变。
+
+Monitoring dependencies use Node Management’s image transfer module and the saved SSH or local channel to load Docker images. Target nodes only need Docker: socat, skopeo and insecure-registry configuration are unnecessary. The controller registry can keep its loopback binding without depending on a host IP. API paths, fields and permissions are unchanged.

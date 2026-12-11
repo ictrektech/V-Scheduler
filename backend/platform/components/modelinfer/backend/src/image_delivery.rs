@@ -10,7 +10,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use modelinfer::{
+use crate::{
     error::{ModelinferError, codes},
     ssh::{RealSshExec, SshExec, SshTarget},
 };
@@ -214,24 +214,47 @@ async fn prepare_image(
         .await;
     }
     copy_relay(image, image, arch, auth_path, &archive, &report).await?;
-    let file = std::fs::File::open(&archive).map_err(|_| failure())?;
+    load_archive(ssh, target, &archive, &inspect, &report).await
+}
+
+async fn load_archive(
+    ssh: &dyn SshExec, target: &SshTarget, archive: &Path, inspect: &str,
+    report: &impl Fn(DeliveryProgress),
+) -> Result<(), ModelinferError> {
+    let file = std::fs::File::open(archive).map_err(|_| failure())?;
     let total = file.metadata().map_err(|_| failure())?.len();
     let bytes = Arc::new(AtomicU64::new(0));
-    report(DeliveryProgress::Sending {
-        bytes: bytes.clone(),
-        total,
-    });
+    report(DeliveryProgress::Sending { bytes: bytes.clone(), total });
     let input = CountingReader { file, bytes };
     let load = format!("docker image load >/dev/null && {inspect}");
-    if ssh
-        .run_with_docker_input(target, &load, input, RELAY_TIMEOUT)
-        .await?
-        .success()
-    {
-        Ok(())
-    } else {
-        Err(failure())
+    let output = ssh.stream_docker_input(target, &load, Box::new(input), RELAY_TIMEOUT).await?;
+    if output.success() { Ok(()) } else { Err(failure()) }
+}
+
+/// Export the required architecture from the controller's cached registry and
+/// stream it over the existing node channel. No inbound registry port, target
+/// skopeo/socat installation, Docker daemon reconfiguration or host IP is needed.
+pub async fn deliver_cached(
+    ssh: &dyn SshExec, target: &SshTarget, image: &str, registry_base: &str,
+) -> Result<(), ModelinferError> {
+    let (repository, tag) = crate::images::normalize_image_ref(image)?;
+    let image = format!("{repository}:{tag}");
+    let result = ssh.run(target, "uname -m").await?;
+    if !result.success() { return Err(failure()); }
+    let arch = target_arch(result.stdout.trim()).ok_or_else(failure)?;
+    let registry = reqwest::Url::parse(registry_base).map_err(|_| failure())?;
+    if !matches!(registry.scheme(), "http" | "https") || registry.host_str().is_none()
+        || !registry.username().is_empty() || registry.password().is_some()
+        || registry.query().is_some() || registry.fragment().is_some() {
+        return Err(failure());
     }
+    let source = format!("{}/{image}", registry_base.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'));
+    let staging = tempfile::Builder::new().prefix("monitor-relay-")
+        .tempdir_in(image_hub_directory()).map_err(|_| failure())?;
+    let archive = staging.path().join("image.tar");
+    copy_relay_transport(&source, &image, arch, None, &archive, &|_| {}, registry.scheme()=="http").await?;
+    let inspect = format!("test \"$(docker image inspect --format '{{{{.Os}}}}/{{{{.Architecture}}}}' '{image}' 2>/dev/null)\" = 'linux/{arch}'");
+    load_archive(ssh, target, &archive, &inspect, &|_| {}).await
 }
 
 async fn copy_relay(
@@ -242,9 +265,17 @@ async fn copy_relay(
     archive: &Path,
     report: &impl Fn(DeliveryProgress),
 ) -> Result<(), ModelinferError> {
+    copy_relay_transport(source, image, arch, authfile, archive, report, false).await
+}
+
+async fn copy_relay_transport(
+    source: &str, image: &str, arch: &str, authfile: Option<&Path>, archive: &Path,
+    report: &impl Fn(DeliveryProgress), insecure: bool,
+) -> Result<(), ModelinferError> {
     report(DeliveryProgress::Staging(archive.to_owned()));
     let mut copy = tokio::process::Command::new("skopeo");
     copy.args(["--override-os", "linux", "--override-arch", arch, "copy"]);
+    if insecure { copy.arg("--src-tls-verify=false"); }
     if let Some(authfile) = authfile {
         copy.arg("--src-authfile").arg(authfile);
     }
@@ -452,5 +483,49 @@ mod tests {
         );
         assert!(configured_registry_auth(&settings, "empty.example/group/voice").is_none());
         assert!(configured_registry_auth(&settings, "registry.example/group/voice").is_none());
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    use crate::ssh::SshOutput;
+    use std::sync::Mutex;
+
+    struct Receiver { received: Mutex<Vec<u8>>, exit_code: i32 }
+    #[async_trait::async_trait]
+    impl SshExec for Receiver {
+        async fn run(&self, _: &SshTarget, _: &str) -> Result<SshOutput, ModelinferError> {
+            unreachable!("archive delivery must use the streaming node channel")
+        }
+        async fn upload(&self, _: &SshTarget, _: &Path, _: &str) -> Result<(), ModelinferError> {
+            unreachable!("archive delivery must not upload an installation script")
+        }
+        async fn stream_docker_input(&self, _: &SshTarget, cmd: &str, mut input: Box<dyn Read + Send>, _: Duration) -> Result<SshOutput, ModelinferError> {
+            assert_eq!(cmd, "docker image load >/dev/null && verify-image");
+            input.read_to_end(&mut self.received.lock().unwrap()).unwrap();
+            Ok(SshOutput { exit_code: self.exit_code, stdout: String::new(), stderr: String::new() })
+        }
+    }
+
+    #[tokio::test]
+    async fn archive_delivery_reuses_node_stream_and_checks_remote_exit() {
+        let archive = tempfile::NamedTempFile::new().unwrap();
+        let bytes = vec![0xa7; 300_000];
+        std::fs::write(archive.path(), &bytes).unwrap();
+        let target = SshTarget::new("127.0.0.1", 22, "fixture", "");
+        for exit_code in [0, 7] {
+            let receiver = Receiver { received: Mutex::new(Vec::new()), exit_code };
+            let result = load_archive(&receiver, &target, archive.path(), "verify-image", &|_| {}).await;
+            assert_eq!(result.is_ok(), exit_code == 0);
+            assert_eq!(*receiver.received.lock().unwrap(), bytes);
+        }
+    }
+
+    #[tokio::test]
+    async fn cached_delivery_rejects_credential_bearing_registry_url() {
+        let ssh = crate::ssh::MockSshExec::new().with_rule("uname -m", 0, "aarch64");
+        let target = SshTarget::new("127.0.0.1", 22, "fixture", "");
+        assert!(deliver_cached(&ssh, &target, "docker.io/prom/node-exporter:v1.12.0", "http://fixture:secret@localhost:36113").await.is_err());
     }
 }

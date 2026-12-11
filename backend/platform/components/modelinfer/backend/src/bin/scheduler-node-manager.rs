@@ -2,8 +2,7 @@
 mod application_backend;
 #[path = "../../../../../shared/application_backend_channel.rs"]
 mod backend_channel;
-#[path = "scheduler-node-manager/image_delivery.rs"]
-mod image_delivery;
+use modelinfer::image_delivery;
 #[path = "scheduler-node-manager/inference_images.rs"]
 mod inference_images;
 #[path = "scheduler-node-manager/ollama_nodes.rs"]

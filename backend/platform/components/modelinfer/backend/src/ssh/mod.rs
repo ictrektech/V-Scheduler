@@ -214,6 +214,17 @@ pub trait SshExec: Send + Sync {
         Err(ModelinferError::new(codes::SSH_COMMAND_FAILED, "SSH stdin is unavailable"))
     }
 
+    /// Stream an image archive through the registered node channel without buffering it in RAM.
+    async fn stream_docker_input(
+        &self,
+        _target: &SshTarget,
+        _cmd: &str,
+        _input: Box<dyn Read + Send>,
+        _timeout: Duration,
+    ) -> Result<SshOutput, ModelinferError> {
+        Err(ModelinferError::new(codes::SSH_COMMAND_FAILED, "Docker archive streaming is unavailable"))
+    }
+
     /// 连通性与 root 执行权限测试；非零退出不可视为成功。
     async fn test(&self, target: &SshTarget) -> Result<(), ModelinferError> {
         let out = self.run(target, ROOT_CHECK).await?;
@@ -384,6 +395,13 @@ impl RealSshExec {
 
 #[async_trait]
 impl SshExec for RealSshExec {
+    async fn stream_docker_input(
+        &self, target: &SshTarget, cmd: &str,
+        input: Box<dyn Read + Send>, timeout: Duration,
+    ) -> Result<SshOutput, ModelinferError> {
+        self.run_with_docker_input(target, cmd, input, timeout).await
+    }
+
     async fn test(&self, target: &SshTarget) -> Result<(), ModelinferError> {
         let elevated = self.elevate(target);
         if self.run(target, if elevated { ROOT_CHECK } else { "true" }).await?.success() {

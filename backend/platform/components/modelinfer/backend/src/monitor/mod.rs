@@ -739,11 +739,11 @@ pub async fn verify_component(
 pub async fn ensure_component_image(
     ssh: &dyn SshExec,
     hub: &dyn crate::images::ImageHubClient,
-    srcip: &dyn crate::images::SourceIpResolver,
+    _srcip: &dyn crate::images::SourceIpResolver,
     cfg: &crate::images::ImageHubConfig,
-    candidates: &[String],
+    _candidates: &[String],
     target: &SshTarget,
-    workdir: &str,
+    _workdir: &str,
     image: &str,
     progress: Option<&dyn crate::images::ImageDownloadProgress>,
 ) -> Result<bool, ModelinferError> {
@@ -764,35 +764,10 @@ pub async fn ensure_component_image(
     if let Some(progress) = progress {
         progress.update(&format!("Distributing monitoring image to node: {full}")).await;
     }
-    // 3. 经 image-hub.sh 拉取
-    let addr = crate::images::checked_pull_addr(ssh, srcip, cfg, candidates, target).await?;
-    let script = format!("{workdir}/.modelinfer/image-hub.sh");
-    crate::images::prepare_workdir(ssh, target, workdir).await?;
-    crate::images::upload_script(ssh, target, &script, crate::images::IMAGE_HUB_SH).await?;
-    let cmd = format!(
-        "bash {} --ih-addr {} pull {}",
-        crate::deploy::script::sh_quote(&script),
-        crate::deploy::script::sh_quote(&addr),
-        crate::deploy::script::sh_quote(&full)
-    );
-    let out = ssh
-        .run_with_timeout(
-            target,
-            &cmd,
-            std::time::Duration::from_secs(crate::images::IMAGE_PULL_TIMEOUT_SECS),
-        )
-        .await?;
-    if !out.success() {
-        return Err(ModelinferError::new(
-            codes::MONITOR_PULL_FAILED,
-            format!(
-                "经 image-hub({addr}) 拉取监控镜像 {full} 失败(exit={}): {}{}",
-                out.exit_code,
-                out.stdout.trim(),
-                out.stderr.trim()
-            ),
-        ));
-    }
+    // Reuse the node manager's Rust archive delivery over the saved node connection.
+    crate::image_delivery::deliver_cached(ssh, target, &full, &cfg.registry_base()).await
+        .map_err(|error| ModelinferError::new(codes::MONITOR_PULL_FAILED,
+            format!("Monitoring image transfer failed: {error}")))?;
     if !crate::images::image_present(ssh, target, &full).await? {
         return Err(ModelinferError::new(
             codes::MONITOR_PULL_FAILED,

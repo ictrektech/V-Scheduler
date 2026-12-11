@@ -94,6 +94,10 @@ In Inference Deployments → Node Monitoring, adding a node or clicking Deploy /
 
 Downloads reuse the image service’s saved registry authentication and proxy configuration. Exact monitoring tags are downloaded for all platforms, supporting different primary/compute architectures. Concurrent nodes share a download; redeployment reuses a still-running transfer. Cached node images are not forcibly pulled again. Node identities, SSH passwords/keys, sudo and local execution permissions remain owned by Node Management.
 
+监控依赖通过节点管理的镜像传输模块，经已登记的 SSH 或本机通道导入 Docker。目标节点只需 Docker，不要求安装 socat、skopeo 或配置不安全镜像仓库。主节点镜像仓库可保持回环监听，无需绑定宿主机 IP；API 路径、字段和权限不变。
+
+Monitoring dependencies use Node Management’s image transfer module and the saved SSH or local channel to load Docker images. Target nodes only need Docker: socat, skopeo and insecure-registry configuration are unnecessary. The controller registry can keep its loopback binding without depending on a host IP. API paths, fields and permissions are unchanged.
+
 ### API
 
 监控接口与字段保持兼容：管理员使用现有 VOS Bearer 令牌，POST /inference/runtime/nodes/{id}/monitor/deploy 无请求体，GET /inference/runtime/nodes/{id}/monitor 查询组件和步骤。组件状态为 pending、deploying、deployed、failed；steps 的状态为 running、succeeded、failed。ensure-image 步骤现在包含自动下载进度，last_error 保留具体失败原因。

@@ -12,6 +12,7 @@ pub mod entities;
 pub mod error;
 pub mod handlers;
 pub mod images;
+pub mod image_delivery;
 pub mod inference;
 pub mod localproxy;
 pub mod logging;
