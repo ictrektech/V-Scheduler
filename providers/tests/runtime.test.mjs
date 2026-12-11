@@ -6,14 +6,13 @@ import {once} from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {contextFromChat,streamOptions,completion} from '../bridge.mjs';
 import presets from '../presets.json' with {type:'json'};
 import ids from '../catalog.json' with {type:'json'};
 import {builtinProviders} from '@earendil-works/pi-ai/providers/all';
 const worker=new URL('../worker.mjs',import.meta.url);
 function run(input,preload=false) {
  const args=preload?["--import",new URL("./oauth-fixture.mjs",import.meta.url).href,worker.pathname]:[worker.pathname];
- const child=spawn(process.execPath,args,{env:{PATH:process.env.PATH,HOME:'/nonexistent'},stdio:['pipe','pipe','pipe']});
+ const child=spawn(process.execPath,args,{env:{PATH:process.env.PATH,HOME:'/nonexistent',V_SCHEDULER_ADAPTER_BINARY:process.env.V_SCHEDULER_ADAPTER_BINARY || '/usr/local/bin/v-scheduler'},stdio:['pipe','pipe','pipe']});
  let out='',err='';child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>err+=b);
  child.stdin.end(JSON.stringify(input));
  return {child,result:once(child,'exit').then(()=>{assert.equal(err,'');const frames=out.split('\n');if(frames[0]==='{"ready":true}')frames.shift();return {head:JSON.parse(frames.shift()),body:frames.join('\n'),raw:out};})};
@@ -33,14 +32,6 @@ function sse(res,delta={content:'hello'}) {
 test('deduped dsh catalog identities are all supplied by pinned runtime',()=>{
  assert.equal(ids.length,42);const builtin=new Set(builtinProviders().map(p=>p.id));assert.equal(new Set(ids).size,ids.length);for(const id of ids)assert.ok(builtin.has(id),id);
  assert.equal(new Set(presets.map(p=>p.id)).size,presets.length);
-});
-test('context retains images, tool history and structured arguments; rejects unsupported inputs',()=>{
- const model={api:'openai-completions',provider:'openai',id:'fixture'};
- const ctx=contextFromChat({messages:[{role:'system',content:'be helpful'},{role:'user',content:[{type:'text',text:'look'},{type:'image_url',image_url:{url:'data:image/png;base64,YQ=='}}]},{role:'assistant',content:null,tool_calls:[{id:'call1',type:'function',function:{name:'weather',arguments:'{"city":"x"}'}}]},{role:'tool',tool_call_id:'call1',content:'sunny'}]},model);
- assert.equal(ctx.messages[1].content[1].data,'YQ==');assert.equal(ctx.messages[3].toolName,'weather');
- assert.throws(()=>contextFromChat({messages:[{role:'user',content:[{type:'image_url',image_url:{url:'http://private/image'}}]}]},model),/base64/);
- assert.throws(()=>streamOptions({response_format:{type:'json_object'}},{api:'anthropic-messages'}),/requires/);
- assert.equal(streamOptions({max_tokens:23,reasoning_effort:'high'},model).maxTokens,23);
 });
 test('native OpenAI-compatible provider uses actual SDK, preserves tools, usage and private key without leaking it',async()=>{
  const f=await fixture((req,res)=>sse(res,{tool_calls:[{index:0,id:'call1',type:'function',function:{name:'weather',arguments:'{"city":"x"}'}}]}));

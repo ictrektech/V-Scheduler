@@ -41,9 +41,15 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     validate(&u.provider,&u.provider_credentials)?;
     let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
     let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");
+    let adapter = match std::env::var_os("V_SCHEDULER_ADAPTER_BINARY") {
+        Some(path) => PathBuf::from(path),
+        None => std::env::current_exe()
+            .map_err(|_| Failure::new(503, "Rust provider adapter executable unavailable"))?,
+    };
     let mut child=tokio::process::Command::new(env("V_SCHEDULER_PROVIDER_NODE","node"))
         .arg(worker).env_clear().env("PATH","/usr/local/bin:/usr/bin:/bin")
         .env("HOME","/nonexistent").env("NODE_ENV","production")
+        .env("V_SCHEDULER_ADAPTER_BINARY", adapter)
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null()).kill_on_drop(true).spawn()
         .map_err(|_|Failure::new(503,"native provider runtime unavailable"))?;

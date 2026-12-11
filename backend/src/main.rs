@@ -8,6 +8,7 @@ mod identity;
 mod inference_runtime;
 mod image_hub_runtime;
 mod pgv_handoff;
+mod provider_adapter;
 mod local;
 mod managed_nodes;
 mod model;
@@ -28,6 +29,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Mode {
     PreparePgv,
+    #[command(hide = true)]
+    ProviderAdapter,
     SyncProviderCatalog {
         snapshot: PathBuf,
         #[arg(long, default_value = ".")]
@@ -64,6 +67,7 @@ async fn shutdown_signal() -> std::io::Result<()> {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
+        Mode::ProviderAdapter => provider_adapter::run(),
         Mode::PreparePgv => pgv_handoff::run(),
         Mode::SyncProviderCatalog { snapshot, root } => router::sync_snapshot(&root, &snapshot),
         Mode::Controller {

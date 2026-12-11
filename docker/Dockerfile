@@ -88,7 +88,7 @@ FROM node:24-bookworm-slim AS providers
 WORKDIR /build/providers
 COPY providers/package*.json ./
 RUN npm ci --omit=dev --ignore-scripts
-COPY providers/worker.mjs providers/bridge.mjs providers/catalog.json providers/presets.json ./
+COPY providers/worker.mjs providers/catalog.json providers/presets.json ./
 COPY providers/LICENSE.pi-reference ./LICENSE.pi-reference
 
 FROM ${RUST_BUILD_IMAGE} AS scheduler-core
@@ -139,13 +139,14 @@ RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-schedul
     --mount=type=bind,from=scheduler-image-catalog,source=/out/feishu-inference-images.json,target=/tmp/new-catalog \
     --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
     --mount=type=bind,source=config/app-calibrations.json,target=/tmp/new-calibrations \
-    --mount=type=bind,source=providers/bridge.mjs,target=/tmp/new-bridge \
+    --mount=type=bind,source=providers/worker.mjs,target=/tmp/new-worker \
     install -m 0755 /tmp/new-scheduler /usr/local/bin/v-scheduler && \
     install -m 0400 /tmp/new-catalog /opt/v-scheduler/feishu-inference-images.json && \
     rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui /usr/local/bin/image-hub-entrypoint.sh && \
     cp -a /tmp/new-ui /opt/v-scheduler/ui && \
     install -m 0644 /tmp/new-calibrations /opt/v-scheduler/app-calibrations.json && \
-    install -m 0644 /tmp/new-bridge /opt/v-scheduler/providers/bridge.mjs
+    rm -f /opt/v-scheduler/providers/bridge.mjs && \
+    install -m 0644 /tmp/new-worker /opt/v-scheduler/providers/worker.mjs
 
 FROM scheduler-core AS scheduler-node-manager-build
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
