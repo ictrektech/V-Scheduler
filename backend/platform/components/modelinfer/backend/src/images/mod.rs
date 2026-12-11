@@ -1159,6 +1159,29 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires a disposable registry and Docker SSH target"]
+    async fn cached_deployment_image_is_loaded_through_real_ssh() {
+        let fixture = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("missing {name}"));
+        let image = fixture("V_SCHEDULER_TEST_RELAY_IMAGE");
+        let cfg = ImageHubConfig::new("127.0.0.1", fixture("V_SCHEDULER_TEST_RELAY_REGISTRY_PORT").parse().unwrap());
+        let mut target = node("relay-fixture", "127.0.0.1");
+        target.port = fixture("V_SCHEDULER_TEST_RELAY_SSH_PORT").parse().unwrap();
+        target.user = fixture("V_SCHEDULER_TEST_RELAY_SSH_USER");
+        target.auth_method = "key".into();
+        target.password.clear();
+        target.ssh_key = std::fs::read_to_string(fixture("V_SCHEDULER_TEST_RELAY_SSH_KEY_FILE")).unwrap();
+
+        let ssh = crate::ssh::RealSshExec::node_manager();
+        let hub = RealImageHubClient::from_config(&cfg);
+        let runtime = runtime(vec![target], vec![json!(&image)]);
+        let report = ensure_images(&ssh, &hub, &runtime, &cfg).await.unwrap();
+        assert_eq!(report.nodes_missing, 1, "provide an absent image tag");
+        assert_eq!(report.pulls.len(), 1);
+        assert_eq!(report.pulls[0].image, image);
+        assert!(report.pulls[0].ok);
+    }
+
+    #[tokio::test]
     async fn ensure_images_aborts_when_hub_missing() {
         let rt = runtime(vec![node("n1", "10.10.11.154")], vec![json!("reg.example/x:1")]);
         // 节点缺失（无预置镜像）
