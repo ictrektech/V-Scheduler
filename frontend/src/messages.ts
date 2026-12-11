@@ -479,6 +479,7 @@ export const messages:Record<string,[string,string]>={
 "实际模型":["Resolved model", "實際模型"],
 "选型结果":["Routing decision", "選型結果"],
 "无合格候选":["No eligible candidate", "無合格候選"],
+"请输入有效的 Chat Completions JSON。":["Enter valid Chat Completions JSON.", "請輸入有效的 Chat Completions JSON。"],
 "已回退规则":["Fell back to rules", "已退回規則"],
 "是否合格":["Eligible", "是否合格"],
 

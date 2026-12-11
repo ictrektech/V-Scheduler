@@ -31,11 +31,27 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    const reply=update(JSON.stringify({state,event,labels,context:options.context?.()})) as ViewReply
    state=reply.state
    if (reply.html!==markup) {
-    const focus = host.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focus : undefined
+    const previous = host.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined
+    const focus = previous?.dataset.focus
+    const range = previous instanceof HTMLInputElement || previous instanceof HTMLTextAreaElement
+     ? [previous.selectionStart,previous.selectionEnd,previous.selectionDirection] as const
+     : null
+    const scrollTop=previous?.scrollTop
+    const scroll=new Map(Array.from(host.querySelectorAll<HTMLElement>('[data-scroll]'))
+     .map(element=>[element.dataset.scroll,[element.scrollTop,element.scrollLeft] as const]))
     host.innerHTML=markup=reply.html
+    host.querySelectorAll<HTMLElement>('[data-scroll]').forEach(element=>{
+     const position=scroll.get(element.dataset.scroll)
+     if(position)element.scrollTo(position[1],position[0])
+    })
     if (focus) {
-     Array.from(host.querySelectorAll<HTMLElement>('[data-focus]'))
-      .find(element=>element.dataset.focus===focus)?.focus({preventScroll:true})
+     const next=Array.from(host.querySelectorAll<HTMLElement>('[data-focus]'))
+      .find(element=>element.dataset.focus===focus)
+     next?.focus({preventScroll:true})
+     if(range&&range[0]!==null&&range[1]!==null&&(next instanceof HTMLInputElement||next instanceof HTMLTextAreaElement)){
+      next.setSelectionRange(range[0],range[1],range[2]??undefined)
+     }
+     if(next&&scrollTop!==undefined)next.scrollTop=scrollTop
     }
    }
    options.receive?.(state)
@@ -78,13 +94,19 @@ export function mountRustView(host: HTMLElement, name: string, options: {
 
  function change(event: Event) {
   const target=event.target
-  if (target instanceof HTMLSelectElement && target.dataset.action) {
-   dispatch({type:target.dataset.action,value:target.value})
-  }
+  if (!(target instanceof HTMLSelectElement||target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement))return
+  if (!target.dataset.action || (target.dataset.event||'change')!==event.type)return
+  const checkbox=target instanceof HTMLInputElement&&target.type==='checkbox'
+  const number=target instanceof HTMLInputElement&&target.type==='number'
+  const value=checkbox&&target.dataset.value===undefined?target.checked
+   :number?(target.value===''?null:target.valueAsNumber)
+   :target.dataset.value??target.value
+  dispatch({type:target.dataset.action,value,image:target.dataset.image,action:target.dataset.operation})
  }
 
  host.addEventListener('click',click)
  host.addEventListener('change',change)
+ host.addEventListener('input',change)
  const timer=options.pollMs ? window.setInterval(()=>dispatch({type:'poll'}),options.pollMs) : undefined
  void loadBrowserRust().then(instance=>{
   if (disposed) return
@@ -100,6 +122,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    disposed=true
    host.removeEventListener('click',click)
    host.removeEventListener('change',change)
+   host.removeEventListener('input',change)
    window.clearInterval(timer)
   },
  }

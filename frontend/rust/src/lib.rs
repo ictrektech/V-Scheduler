@@ -5,6 +5,8 @@ mod activity;
 #[cfg(target_arch = "wasm32")]
 mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
+mod auto_routing;
+#[cfg(any(target_arch = "wasm32", test))]
 mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
@@ -182,6 +184,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn runtime_workspace() -> u64 {
         run(super::runtime_workspace::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn auto_routing() -> u64 {
+        run(super::auto_routing::update)
     }
 
     #[unsafe(no_mangle)]
