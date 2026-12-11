@@ -14,6 +14,8 @@ mod inference_queue;
 mod model_options;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_identity;
+#[cfg(any(target_arch = "wasm32", test))]
+mod node_telemetry;
 #[cfg(target_arch = "wasm32")]
 mod speed;
 
@@ -160,6 +162,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn model_options() -> u64 {
         run(super::model_options::execute)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn node_telemetry() -> u64 {
+        run(super::node_telemetry::render)
     }
 }
 
