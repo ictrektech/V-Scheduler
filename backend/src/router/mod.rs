@@ -20,6 +20,7 @@ mod ocr;
 mod openai_decisions;
 mod proxy;
 mod provider_runtime;
+pub(crate) use provider_runtime::run_bedrock_provider;
 mod models_dev;
 pub(crate) use models_dev::sync_snapshot;
 mod queue;

@@ -39,6 +39,8 @@ enum Mode {
     #[command(hide = true)]
     ProviderAdapter,
     #[command(hide = true)]
+    BedrockProvider,
+    #[command(hide = true)]
     PrepareImageCatalogConfig { input: PathBuf, output: PathBuf },
     SyncProviderCatalog {
         snapshot: PathBuf,
@@ -90,6 +92,7 @@ async fn run(command: Mode) -> anyhow::Result<()> {
     match command {
         Mode::Keepalived | Mode::KeepalivedCheck { .. } | Mode::KeepalivedNotify { .. } => unreachable!(),
         Mode::ProviderAdapter => provider_adapter::run(),
+        Mode::BedrockProvider => router::run_bedrock_provider().await,
         Mode::PrepareImageCatalogConfig { input, output } => controller::prepare_image_catalog_config(&input, &output),
         Mode::PreparePgv => pgv_handoff::run(),
         Mode::SyncProviderCatalog { snapshot, root } => router::sync_snapshot(&root, &snapshot),

@@ -12,12 +12,13 @@ enum Auth<'a> {
     Bearer(&'a str),
     Cloudflare(cloudflare::Access<'a>),
     Copilot(copilot::Access),
+    Kimi(String),
 }
 
 fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
     match provider {
         PROVIDER => Some((DEFAULT_BASE, ENV_KEYS[1])),
-        "kimi-coding" => Some(("https://api.kimi.com/coding", "KIMI_API_KEY")),
+        kimi::ID => Some(("https://api.kimi.com/coding", kimi::ENV[0])),
         "minimax" => Some(("https://api.minimax.io/anthropic", "MINIMAX_API_KEY")),
         "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
@@ -105,11 +106,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
-    let credentials = if upstream.provider == copilot::ID {
-        copilot::supports(upstream)
-    } else {
-        upstream.provider_credentials["type"] != "oauth"
-            && credential_environment_supported(upstream, allowed)
+    let credentials = match upstream.provider.as_str() {
+        copilot::ID => copilot::supports(upstream),
+        kimi::ID => credential_environment_supported(upstream, kimi::ENV),
+        _ => {
+            upstream.provider_credentials["type"] != "oauth"
+                && credential_environment_supported(upstream, allowed)
+        }
     };
     if !credentials
         || anthropic
@@ -409,10 +412,12 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let auth = if upstream.provider == copilot::ID {
-        Auth::Copilot(copilot::access(gateway, upstream).await?)
-    } else {
-        auth(upstream)?
+    let auth = match upstream.provider.as_str() {
+        copilot::ID => Auth::Copilot(copilot::access(gateway, upstream).await?),
+        kimi::ID if upstream.provider_credentials["type"] == "oauth" => {
+            Auth::Kimi(kimi::access(gateway, upstream).await?)
+        }
+        _ => auth(upstream)?,
     };
     if operation == "models" {
         return Ok(native_stream::response(
@@ -452,6 +457,7 @@ pub(super) async fn call(
         Auth::Bearer(token) => request.bearer_auth(token),
         Auth::Cloudflare(access) => access.authenticate(request),
         Auth::Copilot(access) => access.authenticate(request, &body),
+        Auth::Kimi(token) => request.header("x-api-key", token),
     };
     if let Some(betas) = body_wire["betas"].as_array() {
         let betas = betas

@@ -839,6 +839,14 @@ GitHub Copilot（`provider: "github-copilot"`）可用连接的 `api_key`、`pro
 
 GitHub Copilot (`provider: "github-copilot"`) accepts the connection's `api_key`, `provider_credentials.env.COPILOT_GITHUB_TOKEN`, or previously authorized OAuth credentials. OAuth discovery filters the catalog to models available to that account. Enterprise connections use the credential's `enterpriseUrl`. Requests to Scheduler's `POST /v1/chat/completions` use the Copilot protocol selected for the model.
 
+Amazon Bedrock（`provider: "amazon-bedrock"`）可用连接的 `api_key` 或 `provider_credentials.env.AWS_BEARER_TOKEN_BEDROCK`，也可填写该连接专用的 AWS 区域与凭据配置。通过 Scheduler 的 `POST /v1/chat/completions` 调用时，网关使用 Bedrock ConverseStream 并提供流式或汇总响应。可用模型取决于连接所在区域和账号权限。[AWS Bedrock Runtime Rust SDK](https://docs.rs/crate/aws-sdk-bedrockruntime/1.151.0)
+
+Amazon Bedrock (`provider: "amazon-bedrock"`) accepts the connection's `api_key` or `provider_credentials.env.AWS_BEARER_TOKEN_BEDROCK`. You can also configure the AWS Region and credentials for that connection. Scheduler's `POST /v1/chat/completions` uses Bedrock ConverseStream and can return streaming or aggregated responses. Model availability depends on the connection's Region and account permissions. [AWS Bedrock Runtime Rust SDK](https://docs.rs/crate/aws-sdk-bedrockruntime/1.151.0)
+
+Kimi Code（`provider: "kimi-coding"`）继续支持 API Key 和已授权的 OAuth 凭据。OAuth 连接使用 `provider_credentials` 的 `type`、`access`、`refresh` 和 `expires` 字段。过期后先更新该连接的凭据，再使用与现有聊天 API 相同的模型 ID 调用。
+
+Kimi Code (`provider: "kimi-coding"`) accepts an API key or previously authorized OAuth credentials. Enter the OAuth `type`, `access`, `refresh`, and `expires` fields under `provider_credentials`. Scheduler renews expired credentials for the connection and retains the same model ID when calling the chat API.
+
 Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek、Gemini 和指定 Claude 模型使用 API Key 时由 Rust 直接发送请求。也支持从连接配置的 `provider_credentials.env` 读取 `DEEPSEEK_API_KEY`、`GEMINI_API_KEY` 或 `ANTHROPIC_API_KEY`，以及 Anthropic 的 Bearer 配置 `ANTHROPIC_AUTH_TOKEN`。Gemini 和 Claude 的文本、内嵌图片、函数工具调用和受支持模型的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。Claude 的 OAuth、工作负载身份和需要管理多轮思考状态的路径由镜像内固定版本的 SDK 处理。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
 
 Groq、Cerebras、NVIDIA 和 Together 原生模式接受现有 API Key，也支持从连接配置的 `provider_credentials.env` 读取对应的 `GROQ_API_KEY`、`CEREBRAS_API_KEY`、`NVIDIA_API_KEY` 或 `TOGETHER_API_KEY`。Rust 传输沿用模型目录和 Chat Completions 请求格式，包括 SSE、函数工具和模型支持的推理档位。

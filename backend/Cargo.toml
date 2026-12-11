@@ -5,6 +5,10 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1"
+aws-config = "=1.13.4"
+aws-sdk-bedrockruntime = "=1.151.0"
+aws-smithy-runtime-api = "1.22.1"
+aws-smithy-types = "1.9.5"
 base64 = "0.22"
 axum = { version = "0.8", features = ["multipart", "ws"] }
 chrono = { version = "0.4", features = ["serde"] }

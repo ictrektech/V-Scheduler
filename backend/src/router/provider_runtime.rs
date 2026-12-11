@@ -2,11 +2,13 @@
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
 mod anthropic;
 mod azure;
+mod bedrock;
 mod cloudflare;
 mod codex;
 mod copilot;
 mod deepseek;
 mod google;
+mod kimi;
 mod mistral;
 mod native_stream;
 mod opencode;
@@ -20,6 +22,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use std::collections::HashMap;
 use std::sync::{OnceLock, Weak};
+
+pub(crate) use bedrock::run_child as run_bedrock_provider;
 
 pub(super) fn validate(provider: &str, credential: &Value) -> Api<()> {
     let ids: Vec<String> = serde_json::from_str(include_str!("../../../providers/catalog.json")).unwrap();
@@ -111,6 +115,7 @@ fn estimated_tokens(context: &Value) -> u64 {
 
 pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->Api<reqwest::Response> {
     validate(&u.provider,&u.provider_credentials)?;
+    if bedrock::supports(u) { return bedrock::call(u,operation,body).await; }
     if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
     if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
     if anthropic::supports(u,operation,&body) { return anthropic::call(g,u,operation,body).await; }
