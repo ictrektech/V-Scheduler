@@ -1,6 +1,8 @@
 # Provider catalog and runtime
 
-Models.dev supplies the catalog in `models-dev/`. Rust handles DeepSeek API-key chat and Google API-key text and inline-image chat, including provider model discovery. The Google model capabilities and default reasoning settings come from the pinned provider catalog. The pinned pi-ai SDK handles the other provider transports and OAuth in `worker.mjs`.
+Models.dev supplies the catalog in `models-dev/`. Rust handles the migrated API-key inference and discovery paths for DeepSeek, Gemini, Mistral, Anthropic-compatible Messages, OpenAI-compatible Chat Completions, and Responses. Catalogs under `backend/src/router/provider_runtime/` preserve the model capabilities and provider-specific options from the pinned SDK. The gateway uses the pinned pi-ai worker for OAuth and protocol paths that still require it.
+
+Azure uses the configured upstream address unless the upstream credential environment supplies `AZURE_OPENAI_BASE_URL` or `AZURE_OPENAI_RESOURCE_NAME`. Supply the API key in the existing upstream credential field or `AZURE_OPENAI_API_KEY`. Set `AZURE_OPENAI_DEPLOYMENT_NAME_MAP` to comma-separated `model-id=deployment-name` pairs when Azure deployment names differ from catalog IDs. The Responses adapter sends `api-key` and uses `AZURE_OPENAI_API_VERSION` with a default of `v1`. The Azure Chat Completions adapter uses the existing Bearer protocol. The gateway-facing request continues to use the catalog model ID.
 The private Rust provider adapter validates requests, converts messages and options,
 and emits OpenAI JSON or SSE from SDK events. Rust also reads and atomically
 persists OAuth refresh results in files with mode `0600`. Rust also validates

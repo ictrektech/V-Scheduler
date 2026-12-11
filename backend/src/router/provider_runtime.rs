@@ -1,6 +1,7 @@
 //! Opt-in pi-ai boundary. One isolated child per operation keeps provider
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
 mod anthropic;
+mod azure;
 mod deepseek;
 mod google;
 mod mistral;

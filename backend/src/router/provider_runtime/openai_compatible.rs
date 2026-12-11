@@ -69,13 +69,15 @@ pub(super) fn provider(
     let provider = catalog()
         .iter()
         .find(|provider| provider.id == upstream.provider)?;
+    let keys = [provider.env_key.as_str()];
+    let azure = upstream.provider == azure::ID;
     if upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, &[&provider.env_key])
+        || !credential_environment_supported(upstream, if azure { azure::ENV } else { &keys })
     {
         return None;
     }
     if operation == "models" {
-        return Some(provider);
+        return (!azure).then_some(provider);
     }
     let model = provider
         .models
@@ -217,14 +219,13 @@ impl Model {
 }
 
 impl Provider {
-    fn models(&self) -> Value {
-        let models: Vec<_> = self.models.iter().map(|model| {
+    fn model_rows(&self) -> Vec<Value> {
+        self.models.iter().map(|model| {
             let mut capabilities = vec!["chat","completion","tools"];
             if model.vision { capabilities.push("vision"); }
             if model.supports_thinking() { capabilities.push("thinking"); }
             json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
-        }).collect();
-        json!({"models":models,"catalog":true})
+        }).collect()
     }
 
     fn request(&self, body: &Value, model: &Model) -> Api<Value> {
@@ -340,7 +341,7 @@ impl Provider {
             return Ok(native_stream::response(
                 200,
                 "application/json",
-                self.models().to_string(),
+                json!({"models": self.model_rows(), "catalog":true}).to_string(),
             ));
         }
         let model = self
@@ -353,26 +354,36 @@ impl Provider {
         } else {
             &upstream.base_url
         };
-        let mut request = gateway
-            .client
-            .post(format!("{}/chat/completions", base.trim_end_matches('/')))
-            .bearer_auth(key)
-            .timeout(Duration::from_secs(120));
+        let mut wire = self.request(&body, model)?;
+        let mut request = if self.id == azure::ID {
+            wire["model"] = json!(azure::deployment(upstream, &model.id));
+            gateway.client.post(azure::url(upstream, false)?)
+        } else {
+            gateway
+                .client
+                .post(format!("{}/chat/completions", base.trim_end_matches('/')))
+        }
+        .bearer_auth(key)
+        .timeout(Duration::from_secs(120));
         for (name, value) in &self.headers {
             request = request.header(name.as_str(), value.as_str());
         }
-        let response = request
-            .json(&self.request(&body, model)?)
-            .send()
-            .await
-            .map_err(|error| {
-                Failure::new(
-                    if error.is_timeout() { 504 } else { 502 },
-                    "native provider request failed",
-                )
-            })?;
+        let response = request.json(&wire).send().await.map_err(|error| {
+            Failure::new(
+                if error.is_timeout() { 504 } else { 502 },
+                "native provider request failed",
+            )
+        })?;
         native_stream::translate(response, body, decode).await
     }
+}
+
+pub(super) fn azure_chat_models() -> Vec<Value> {
+    catalog()
+        .iter()
+        .find(|provider| provider.id == azure::ID)
+        .map(Provider::model_rows)
+        .unwrap_or_default()
 }
 
 fn decode(mut value: Value) -> Result<Value, ()> {

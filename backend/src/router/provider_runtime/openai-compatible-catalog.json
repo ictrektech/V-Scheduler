@@ -332,5 +332,11 @@
       {"id":"mimo-v2.6-flash","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true},
       {"id":"mimo-v2.6-pro","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"deepseek","requires_reasoning_content":true}
     ]
+  },
+  {
+    "id":"azure","base":"","env_key":"AZURE_OPENAI_API_KEY","store":true,"developer":false,"strict_tools":true,
+    "models":[
+      {"id":"deepseek-v4-pro","context":1000000,"max":384000,"vision":false,"thinking":true,"effort":["low:low","medium:medium","high:high"],"requires_reasoning_content":true}
+    ]
   }
 ]

@@ -12,6 +12,7 @@ fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
         PROVIDER => Some((BASE, ENV_KEY)),
         "xai" => Some(("https://api.x.ai/v1", "XAI_API_KEY")),
         "meta" => Some(("https://api.meta.ai/v1", "META_API_KEY")),
+        azure::ID => Some(("", azure::KEY)),
         _ => None,
     }
 }
@@ -51,8 +52,16 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let Some((base, env_key)) = settings(&upstream.provider) else {
         return false;
     };
+    let keys = [env_key];
     if upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, &[env_key])
+        || !credential_environment_supported(
+            upstream,
+            if upstream.provider == azure::ID {
+                azure::ENV
+            } else {
+                &keys
+            },
+        )
         || (upstream.provider == PROVIDER
             && (upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == base)
             && provider_key_from_env(upstream, &[env_key]).is_ok_and(|key| !key.starts_with("sk-")))
@@ -83,12 +92,15 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
 }
 
 fn models(provider: &str) -> Value {
-    let models: Vec<_> = catalog().iter().filter(|model| model.provider() == provider).map(|model| {
+    let mut models: Vec<_> = catalog().iter().filter(|model| model.provider() == provider).map(|model| {
         let mut capabilities = vec!["chat","completion","tools"];
         if model.vision { capabilities.push("vision"); }
         if model.thinking { capabilities.push("thinking"); }
         json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
     }).collect();
+    if provider == azure::ID {
+        models.extend(openai_compatible::azure_chat_models());
+    }
     json!({"models":models,"catalog":true})
 }
 
@@ -340,12 +352,22 @@ pub(super) async fn call(
     } else {
         &upstream.base_url
     };
-    let response = gateway
-        .client
-        .post(format!("{}/responses", base.trim_end_matches('/')))
-        .bearer_auth(key)
+    let mut wire = request(&body, model)?;
+    let request = if upstream.provider == azure::ID {
+        wire["model"] = json!(azure::deployment(upstream, &model.id));
+        gateway
+            .client
+            .post(azure::url(upstream, true)?)
+            .header("api-key", key)
+    } else {
+        gateway
+            .client
+            .post(format!("{}/responses", base.trim_end_matches('/')))
+            .bearer_auth(key)
+    };
+    let response = request
         .timeout(Duration::from_secs(120))
-        .json(&request(&body, model)?)
+        .json(&wire)
         .send()
         .await
         .map_err(|error| {
