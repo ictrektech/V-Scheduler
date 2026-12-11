@@ -66,7 +66,7 @@ Router、Scheduler 与模型仓库在同一 Rust 进程运行，使用同一份[
 
 - Rust `cargo test --locked` 验证统一错误、旧状态兼容、协议转换、SSE、WebSocket 与许可生命周期。
 - 前端 `npm test` 覆盖三种服务路径、三种旧错误形状、令牌轮换、一次 401 重试及 403 不重放。
-- `scripts/e2e-api-contract.py` 启动实际统一 Rust 服务、独立 PostgreSQL 与合成 VOS/模型端点，验证身份矩阵、代理、畸形 JSON、故障隔离、三种对话协议及 SSE。该脚本不调用真实模型或已安装应用。
+- 在已同步的 Linux 构建机上运行 `cargo test --locked --manifest-path backend/Cargo.toml --test api_contract -- gateway_api_contract_acceptance --exact --ignored`。先将 `SCHEDULER_TEST_RUNTIME` 和 `SCHEDULER_TEST_PG_IMAGE` 指向构建机已拉取的运行时与 PostgreSQL 镜像。测试用合成 VOS 和模型端点验证身份、错误格式、三种对话协议、SSE、应用控制回调与数据库故障恢复，真实模型和已安装应用另行验收。
 - 在构建主机上运行 `cargo test --locked --manifest-path backend/Cargo.toml --test model_hub_acceptance -- model_hub_acceptance --exact --ignored`，验证原模型接管、选定文件下载、追加、续传、归档导入、服务管理及原文件保留。设置 `SCHEDULER_TEST_BINARY` 可指定候选二进制，设置 `SCHEDULER_TEST_MODEL_HUB_IMAGE` 可改用主机上已有的容器镜像。
 
 
