@@ -7,6 +7,8 @@ mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
 mod api_keys;
 #[cfg(any(target_arch = "wasm32", test))]
+mod application_backends;
+#[cfg(any(target_arch = "wasm32", test))]
 mod application_integrations;
 #[cfg(any(target_arch = "wasm32", test))]
 mod auto_routing;
@@ -239,6 +241,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn auto_routing() -> u64 {
         run(super::auto_routing::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn application_backends() -> u64 {
+        run(super::application_backends::update)
     }
 
     #[unsafe(no_mangle)]
