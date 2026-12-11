@@ -14,6 +14,8 @@ fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
         "meta" => Some(("https://api.meta.ai/v1", "META_API_KEY")),
         azure::ID => Some(("", azure::KEY)),
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
+        opencode::ZEN => Some(("https://opencode.ai/zen/v1", opencode::KEY)),
+        opencode::GO => Some(("https://opencode.ai/zen/go/v1", opencode::KEY)),
         _ => None,
     }
 }
@@ -26,6 +28,8 @@ struct Model {
     vision: bool,
     thinking: bool,
     levels: Value,
+    #[serde(default)]
+    no_reasoning_effort: bool,
     #[serde(default)]
     provider: Option<String>,
 }
@@ -214,7 +218,7 @@ fn input(context: &Value, developer: bool) -> Vec<Value> {
 }
 
 fn reasoning(model: &Model, requested: Option<&str>) -> Option<(String, bool)> {
-    if !model.thinking {
+    if !model.thinking || model.no_reasoning_effort {
         return None;
     }
     if let Some(index) = requested.and_then(|level| LEVELS.iter().position(|item| *item == level)) {
@@ -350,7 +354,7 @@ pub(super) async fn call(
     }
     let model = model_for(&upstream.provider, &body)
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
-    let base = if upstream.base_url.is_empty() {
+    let base = if upstream.base_url.is_empty() || opencode::uses_preset(upstream) {
         default_base
     } else {
         &upstream.base_url

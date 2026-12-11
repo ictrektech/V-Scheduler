@@ -21,7 +21,7 @@ fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
         "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
         "fireworks" => Some(("https://api.fireworks.ai/inference", "FIREWORKS_API_KEY")),
-        _ => None,
+        _ => opencode::origin(provider).map(|origin| (origin, opencode::KEY)),
     }
 }
 
@@ -111,7 +111,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return !matches!(
             upstream.provider.as_str(),
-            cloudflare::GATEWAY | "fireworks"
+            cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO
         );
     }
     let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {

@@ -15,8 +15,23 @@ struct GoogleModel {
     input: Vec<String>,
     max_tokens: u64,
     api: String,
+    provider: Option<String>,
     #[serde(default)]
     thinking_level_map: Value,
+}
+
+impl GoogleModel {
+    fn provider(&self) -> &str {
+        self.provider.as_deref().unwrap_or(PROVIDER)
+    }
+}
+
+fn key(provider: &str) -> Option<&'static str> {
+    match provider {
+        PROVIDER => Some(ENV_KEY),
+        opencode::ZEN => Some(opencode::KEY),
+        _ => None,
+    }
 }
 
 fn catalog() -> &'static [GoogleModel] {
@@ -25,20 +40,23 @@ fn catalog() -> &'static [GoogleModel] {
 }
 
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
-    if upstream.provider != PROVIDER
-        || upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, &[ENV_KEY])
+    let Some(key) = key(&upstream.provider) else {
+        return false;
+    };
+    if upstream.provider_credentials["type"] == "oauth"
+        || !credential_environment_supported(upstream, &[key])
     {
         return false;
     }
     if operation == "models" {
-        return true;
+        return upstream.provider == PROVIDER;
     }
     let id = body["model"].as_str().unwrap_or_default();
-    let Some(model) = catalog()
-        .iter()
-        .find(|model| model.id == id && model.api == "google-generative-ai")
-    else {
+    let Some(model) = catalog().iter().find(|model| {
+        model.id == id
+            && model.provider() == upstream.provider
+            && model.api == "google-generative-ai"
+    }) else {
         return false;
     };
     let vision = model.input.iter().any(|input| input == "image");
@@ -62,8 +80,8 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     })
 }
 
-fn models() -> Value {
-    let models: Vec<_> = catalog().iter().map(|model| {
+pub(super) fn model_rows(provider: &str) -> Vec<Value> {
+    catalog().iter().filter(|model|model.provider()==provider).map(|model| {
         let mut capabilities = vec!["chat", "completion", "tools"];
         if model.input.iter().any(|input| input == "image") {
             capabilities.push("vision");
@@ -72,8 +90,7 @@ fn models() -> Value {
             capabilities.push("thinking");
         }
         json!({"id": model.id, "kind":"chat", "capabilities":capabilities, "endpoints":["chat_completions"]})
-    }).collect();
-    json!({"models":models,"catalog":true})
+    }).collect()
 }
 
 fn gemini_major(id: &str) -> Option<u8> {
@@ -164,7 +181,7 @@ fn config_thinking(model: &GoogleModel, requested: &Value) -> Value {
 }
 
 fn request(body: &Value, model: &GoogleModel) -> Api<Value> {
-    let metadata = json!({"api":model.api,"provider":PROVIDER,"id":model.id});
+    let metadata = json!({"api":model.api,"provider":model.provider(),"id":model.id});
     let context = crate::provider_adapter::context(body, &metadata)
         .map_err(|error| Failure::new(400, &error))?;
     let options = crate::provider_adapter::options(body, &metadata)
@@ -354,20 +371,23 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let key = provider_key_from_env(upstream, &[ENV_KEY])?;
+    let env_key =
+        key(&upstream.provider).ok_or_else(|| Failure::new(400, "unknown native provider"))?;
+    let key = provider_key_from_env(upstream, &[env_key])?;
     if operation == "models" {
         return Ok(native_stream::response(
             200,
             "application/json",
-            models().to_string(),
+            json!({"models":model_rows(&upstream.provider),"catalog":true}).to_string(),
         ));
     }
     let model = catalog()
         .iter()
-        .find(|model| body["model"] == model.id)
+        .find(|model| body["model"] == model.id && model.provider() == upstream.provider)
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
     let base = if upstream.base_url.is_empty()
         || upstream.base_url == "https://generativelanguage.googleapis.com"
+        || opencode::uses_preset(upstream)
     {
         &model.base_url
     } else {

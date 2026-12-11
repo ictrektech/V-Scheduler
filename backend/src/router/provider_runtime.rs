@@ -7,6 +7,7 @@ mod deepseek;
 mod google;
 mod mistral;
 mod native_stream;
+mod opencode;
 mod openai_compatible;
 mod openai_responses;
 mod radius;
