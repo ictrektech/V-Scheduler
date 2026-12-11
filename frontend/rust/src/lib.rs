@@ -47,6 +47,8 @@ mod node_telemetry;
 #[cfg(any(target_arch = "wasm32", test))]
 mod registry_api_docs;
 #[cfg(any(target_arch = "wasm32", test))]
+mod remote_ollama;
+#[cfg(any(target_arch = "wasm32", test))]
 mod runtime_workspace;
 #[cfg(any(target_arch = "wasm32", test))]
 mod scheduling_activity;
@@ -277,6 +279,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn node_management() -> u64 {
         run(super::node_management::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn remote_ollama() -> u64 {
+        run(super::remote_ollama::update)
     }
 
     #[unsafe(no_mangle)]
