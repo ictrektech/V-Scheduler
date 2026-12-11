@@ -45,13 +45,13 @@ class PackageManifestValidationTests(unittest.TestCase):
                 result = subprocess.run(['bash', '-c', 'die() { exit 9; }; tag_prefix=arm; tag="$1"; ' + check, 'bash', tag], capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, valid)
 
-    def test_mutable_dated_images_are_refreshed_for_every_profile(self):
+    def test_installed_images_start_offline_for_every_profile(self):
         compose = yaml.safe_load((self.root / 'src/docker-compose.yml').read_text())
         # All architecture/profile variants inherit their own service anchor.
-        # A same-day image publication must replace an older cached image.
+        # Starting an installed app must not require registry connectivity.
         for name, service in compose['services'].items():
             with self.subTest(service=name):
-                self.assertEqual(service.get('pull_policy'), 'always')
+                self.assertEqual(service.get('pull_policy'), 'missing')
 
     def test_only_service_image_variables_must_be_rendered_at_packaging(self):
         script = (self.root / 'scripts/package.sh').read_text()

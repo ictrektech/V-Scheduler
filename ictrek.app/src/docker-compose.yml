@@ -79,7 +79,7 @@ x-router-environment: &router-environment
     V_ROUTER_API_KEY: "${V_ROUTER_API_KEY:-}"
 x-controller: &controller
   restart: unless-stopped
-  pull_policy: always
+  pull_policy: missing
   cpus: '3'
   pid: "${SCHEDULER_MODELINFER_PID_MODE:-}"
   privileged: "${SCHEDULER_MODELINFER_HOST_ACCESS:-false}"
@@ -191,7 +191,7 @@ x-controller: &controller
 
 x-node-backend: &node-backend
   restart: unless-stopped
-  pull_policy: always
+  pull_policy: missing
   command: [node-backend, --listen, '0.0.0.0:6005']
   environment: &node-backend-env
     <<: *model-storage-env
@@ -223,7 +223,7 @@ x-node-backend: &node-backend
 
 x-ollama: &ollama
   restart: unless-stopped
-  pull_policy: always
+  pull_policy: missing
   init: true
   entrypoint: [/bin/bash, -ec]
   command:
