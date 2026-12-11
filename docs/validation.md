@@ -105,7 +105,7 @@
 - 经用户明确授权，通过管理 API 保存并回读节点规划：192 CPU 4000→4500m；229 总 RAM 16384→20480 MiB，保留 6144 MiB 驻留基线。原规划私有备份，GPU 与安全余量配置未改。192 的 Music 仍受真实可用内存保护，不据规划调整宣称已通过。
 - MusicGen-small：229 真实 1/10 秒 WAV、512 字符 prompt/negative 边界、卸载与运行中取消通过；232 真实 10 秒 WAV、512/512 边界及取消通过。清单分别匹配目标应用 `thor` / `amd-cuda` profile、实际 provider/线程和硬件；Image 使用自己的 `thor`，Desensitize 保留 `thor-spark`，不混用 Scheduler profile 名称。
 - 229 新版 Controller/Gateway、独立 PostgreSQL 与最终 Music 镜像构成隔离真实链路，外层持有实际 Scheduler 的 12 GiB 许可：实际 VOS context 身份及目标安装 profile 核验、固定地址自动交接、业务直连与统一网关各生成真实 10 秒 WAV，每条调用恰好一笔停止后已释放的内部许可；duration=11 两条路径均在计算前拒绝。生产实例未替换。证据 `~/dev/build/V-Scheduler/actual-binding/246ce55a6a9b4c5dbb50f77e3def99a8/result.json`。
-- HybRAG 新身份的隔离真实 Controller/PostgreSQL/Gateway 协议测试通过：固定可信回调、推理凭据不能调用管理/图片接口、错误凭据拒绝、重启不重置凭据及修订、卸载停用、重装轮换、旧 Model Hub 模式停用。使用模拟 VOS/HybRAG 端点，不将此结果当作真实 HybRAG 后台索引验收。脚本 `scripts/e2e-gateway-identity.py`。
+- HybRAG 推理身份的隔离验收使用真实 Controller、PostgreSQL 和内置 Rust 网关，以及模拟 VOS/HybRAG。覆盖可信回调、管理及图片接口权限、错误凭据拒绝、重启保留修订、卸载停用、重装轮换和旧 Model Hub 模式停用。在已同步的构建机上，设置 `SCHEDULER_TEST_RUNTIME` 为本地兼容的 Linux 运行镜像，确保默认的 `postgres:17-bookworm` 已拉取，或用 `SCHEDULER_TEST_PG_IMAGE` 指定已缓存的兼容 PostgreSQL 镜像。运行 `cargo test --manifest-path backend/Cargo.toml --locked --test gateway_identity -- gateway_identity_acceptance --exact --ignored`。设置 `CARGO_TARGET_DIR` 将编译产物放到 `~/dev/build/V-Scheduler` 下。
 - AMD Rust 44 项及 Go 全包测试通过，新增 Voice 能力/模型输入限额、管理后预算匹配、目标应用 profile、Image 原生根地址和后台身份权限测试。新的 Voice 客户端边界、Image 原生异步绑定和 HybRAG 客户端仍待最终镜像联调；V-Sub 动态 namespace 协议亦须独立完成，不因此宣称全面迁移或最终发版完成。
 
 ## 0.0.27 统一模型仓库与会话修复（2026-10-16）
