@@ -2,6 +2,7 @@
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
 mod anthropic;
 mod anthropic_federation;
+mod anthropic_oauth;
 mod azure;
 mod bedrock;
 mod cloudflare;

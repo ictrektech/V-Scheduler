@@ -16,6 +16,7 @@ enum Auth<'a> {
     Copilot(copilot::Access),
     Kimi(String),
     Federated(String),
+    OAuth(String),
 }
 
 fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
@@ -134,17 +135,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let credentials = match upstream.provider.as_str() {
         copilot::ID => copilot::supports(upstream),
         kimi::ID => credential_environment_supported(upstream, kimi::ENV),
-        OPENROUTER => credential_environment_supported(upstream, allowed),
+        PROVIDER | OPENROUTER => credential_environment_supported(upstream, allowed),
         _ => {
             upstream.provider_credentials["type"] != "oauth"
                 && credential_environment_supported(upstream, allowed)
         }
     };
-    if !credentials
-        || anthropic
-            && auth(upstream)
-                .is_ok_and(|auth| matches!(auth, Auth::Key(key) if key.contains("sk-ant-oat")))
-    {
+    if !credentials {
         return false;
     }
     if operation == "models" {
@@ -469,6 +466,9 @@ pub(super) async fn call(
         kimi::ID if upstream.provider_credentials["type"] == "oauth" => {
             Auth::Kimi(kimi::access(gateway, upstream).await?)
         }
+        PROVIDER if upstream.provider_credentials["type"] == "oauth" => {
+            Auth::OAuth(anthropic_oauth::access(gateway, upstream).await?)
+        }
         _ => match auth(upstream) {
             Ok(auth) => auth,
             Err(error) if upstream.provider == PROVIDER => {
@@ -514,23 +514,40 @@ pub(super) async fn call(
         base
     };
     let mut body_wire = request(&body, model)?;
-    let federated = matches!(auth, Auth::Federated(_));
+    let oauth = matches!(auth, Auth::Federated(_) | Auth::OAuth(_));
+    let subscription = match &auth {
+        Auth::OAuth(token) => anthropic_oauth::subscription_token(token),
+        Auth::Key(key) if upstream.provider == PROVIDER => anthropic_oauth::subscription_token(key),
+        _ => false,
+    };
+    let mut tool_names = Vec::new();
+    if subscription {
+        anthropic_oauth::wire_body(&mut body_wire);
+        tool_names.extend(body["tools"].as_array().into_iter().flatten()
+            .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_owned)));
+    }
     let mut request = gateway
         .client
         .post(format!("{base}/v1/messages"))
         .header("anthropic-version", "2023-06-01")
         .timeout(Duration::from_secs(120));
     request = match auth {
+        Auth::Key(key) if subscription => request.bearer_auth(key),
         Auth::Key(key) => request.header("x-api-key", key),
         Auth::Bearer(token) => request.bearer_auth(token),
         Auth::Cloudflare(access) => access.authenticate(request),
         Auth::Copilot(access) => access.authenticate(request, &body),
         Auth::Kimi(token) => request.header("x-api-key", token),
-        Auth::Federated(token) => request.bearer_auth(token),
+        Auth::Federated(token) | Auth::OAuth(token) => request.bearer_auth(token),
     };
     let mut betas: Vec<_> = body_wire["betas"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).collect();
-    if federated {
+    if subscription {
+        request = request.header("user-agent", "claude-cli/2.1.280")
+            .header("x-app", "cli")
+            .header("anthropic-dangerous-direct-browser-access", "true");
+        betas.splice(0..0, ["claude-code-20250219", "oauth-2025-04-20"]);
+    } else if oauth {
         betas.push("oauth-2025-04-20");
     }
     if !betas.is_empty() {
@@ -544,12 +561,15 @@ pub(super) async fn call(
         )
     })?;
     let mut received_content = false;
-    native_stream::translate(response, body, move |event| {
+    native_stream::translate(response, body, move |mut event| {
         if event["type"] == "content_block_start" {
             if event["content_block"]["type"] == "fallback" {
                 return if received_content { Err(()) } else { Ok(json!({})) };
             }
             received_content = true;
+            if subscription {
+                anthropic_oauth::restore_tool_name(&mut event, &tool_names);
+            }
         }
         translate(event)
     }).await
@@ -558,6 +578,47 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn uses_saved_subscription_credentials_on_the_messages_transport() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/v1/messages", axum::routing::post(
+            |headers: HeaderMap, axum::Json(wire): axum::Json<Value>| async move {
+                assert_eq!(headers["authorization"], "Bearer sk-ant-oat-fixture");
+                assert!(!headers.contains_key("x-api-key"));
+                assert_eq!(headers["x-app"], "cli");
+                assert!(headers["anthropic-beta"].to_str().unwrap().contains("oauth-2025-04-20"));
+                assert_eq!(wire["system"][1]["text"], "Project instruction");
+                assert_eq!(wire["tools"][0]["name"], "Read");
+                let frames = [
+                    json!({"type":"content_block_start","index":0,
+                        "content_block":{"type":"tool_use","id":"call_fixture","name":"Read","input":{"file":"fixture"}}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"tool_use"}}),
+                    json!({"type":"message_stop"}),
+                ];
+                ([("content-type", "text/event-stream")],frames.iter().map(|frame| format!("data: {frame}\n\n")).collect::<String>())
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {
+            provider: PROVIDER.into(), base_url: base,
+            provider_credentials: json!({"type":"oauth","access":"sk-ant-oat-fixture",
+                "refresh":"fixture-refresh","expires":4_102_444_800_000i64}),
+            ..Default::default()
+        };
+        let body = json!({"model":"claude-haiku-4-5","messages":[
+            {"role":"system","content":"Project instruction"},{"role":"user","content":"Read the fixture"}],
+            "tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}}]});
+        let result = super::super::response(&gateway, &upstream, "chat", body).await.unwrap();
+        assert_eq!(result.status(), 200);
+        let output:Value = result.json().await.unwrap();
+        assert_eq!(output["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "read");
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn direct_claude_models_preserve_tool_adjacency_and_honor_catalog_features() {

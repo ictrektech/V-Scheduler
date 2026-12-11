@@ -855,6 +855,10 @@ Claude 工作负载身份沿用 `protocol: "pi"`、`provider: "anthropic"`。在
 
 Claude Workload Identity Federation uses `protocol: "pi"` and `provider: "anthropic"`. In the advanced **Models and upstreams** settings, set `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, and the mounted `ANTHROPIC_IDENTITY_TOKEN_FILE` path under `provider_credentials.env`. Set `ANTHROPIC_WORKSPACE_ID` when required by the rule and optionally set `ANTHROPIC_SERVICE_ACCOUNT_ID`. Mount the identity provider's projected JWT where Scheduler can read it. An explicit API key or Bearer token takes precedence. Scheduler exchanges short-lived tokens over HTTPS and rereads the file before expiry. Inference still uses `POST /v1/chat/completions`. On a 401, check token rotation, the federation rule and workspace, and the authentication events in the Claude Console. [Claude WIF reference](https://platform.claude.com/docs/en/manage-claude/wif-reference)
 
+已有 Claude OAuth 连接继续沿用 `provider_credentials` 的 `type: "oauth"`、`access`、`refresh` 和 Unix 毫秒单位的 `expires`。Scheduler 更新即将过期的凭据，并按连接保存轮换后的令牌。供应商返回授权失效时，应使用已有授权流程更新该连接的凭据。支持在对话中途更新系统指令的 Claude 和 OpenAI 模型会按模型的原生协议保留指令位置。
+
+Existing Claude OAuth connections retain `type: "oauth"`, `access`, `refresh`, and the Unix-millisecond `expires` field under `provider_credentials`. Scheduler renews expiring credentials and stores the rotated token for that connection. If the provider rejects authorization, renew it through the existing authorization flow and update the connection. For Claude and OpenAI models that support mid-conversation system instructions, Scheduler preserves instruction placement in the native protocol.
+
 Groq、Cerebras、NVIDIA 和 Together 原生模式接受现有 API Key，也支持从连接配置的 `provider_credentials.env` 读取对应的 `GROQ_API_KEY`、`CEREBRAS_API_KEY`、`NVIDIA_API_KEY` 或 `TOGETHER_API_KEY`。Rust 传输沿用模型目录和 Chat Completions 请求格式，包括 SSE、函数工具和模型支持的推理档位。
 
 Ant Ling、Moonshot AI、Moonshot AI CN、Xiaomi、Z.AI 和 Z.AI Coding CN 的原生 API Key 请求采用同一接入格式。各自支持的环境变量名为 `ANT_LING_API_KEY`、`MOONSHOT_API_KEY`、`XIAOMI_API_KEY`、`ZAI_API_KEY` 和 `ZAI_CODING_CN_API_KEY`。Moonshot AI 两个区域使用相同的字段名，各连接按各自保存的凭据调用。

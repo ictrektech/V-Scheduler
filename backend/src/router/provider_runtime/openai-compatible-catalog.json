@@ -83,20 +83,20 @@
     "id":"moonshotai","base":"https://api.moonshot.ai/v1","env_key":"MOONSHOT_API_KEY",
     "store":false,"developer":false,"strict_tools":false,"max_tokens":true,
     "models":[
-      {"id":"kimi-k2.6","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
-      {"id":"kimi-k2.7-code","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
-      {"id":"kimi-k2.7-code-highspeed","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
-      {"id":"kimi-k3","context":1048576,"max":1048576,"vision":true,"thinking":true,"requires_reasoning_content":true,"effort":["low:low","high:high","max:max"]}
+      {"id":"kimi-k2.6","mid_conversation_system":true,"context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code","mid_conversation_system":true,"context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code-highspeed","mid_conversation_system":true,"context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k3","mid_conversation_system":true,"context":1048576,"max":1048576,"vision":true,"thinking":true,"requires_reasoning_content":true,"effort":["low:low","high:high","max:max"]}
     ]
   },
   {
     "id":"moonshotai-cn","base":"https://api.moonshot.cn/v1","env_key":"MOONSHOT_API_KEY",
     "store":false,"developer":false,"strict_tools":false,"max_tokens":true,
     "models":[
-      {"id":"kimi-k2.6","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
-      {"id":"kimi-k2.7-code","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
-      {"id":"kimi-k2.7-code-highspeed","context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
-      {"id":"kimi-k3","context":1048576,"max":1048576,"vision":true,"thinking":true,"requires_reasoning_content":true,"effort":["low:low","high:high","max:max"]}
+      {"id":"kimi-k2.6","mid_conversation_system":true,"context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code","mid_conversation_system":true,"context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k2.7-code-highspeed","mid_conversation_system":true,"context":262144,"max":262144,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"omit_disabled_thinking":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"kimi-k3","mid_conversation_system":true,"context":1048576,"max":1048576,"vision":true,"thinking":true,"requires_reasoning_content":true,"effort":["low:low","high:high","max:max"]}
     ]
   },
   {
@@ -336,7 +336,7 @@
   {
     "id":"azure","base":"","env_key":"AZURE_OPENAI_API_KEY","store":true,"developer":false,"strict_tools":true,
     "models":[
-      {"id":"deepseek-v4-pro","context":1000000,"max":384000,"vision":false,"thinking":true,"effort":["low:low","medium:medium","high:high"],"requires_reasoning_content":true}
+      {"id":"deepseek-v4-pro","mid_conversation_system":true,"context":1000000,"max":384000,"vision":false,"thinking":true,"effort":["low:low","medium:medium","high:high"],"requires_reasoning_content":true}
     ]
   },
   {
@@ -559,43 +559,43 @@
       {"id":"openai/gpt-5.2-pro:batch","context":400000,"max":128000,"vision":true,"effort":["medium:medium","high:high","xhigh:xhigh"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.2:batch","context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.3-codex","context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.4","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.4-mini","context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.4","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.4-mini","mid_conversation_system":true,"context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.4-mini:batch","context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.4-nano","context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.4-nano:batch","context":400000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.4-pro","context":1050000,"max":128000,"vision":true,"effort":["medium:medium","high:high","xhigh:xhigh"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.4-pro","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["medium:medium","high:high","xhigh:xhigh"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.4-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["medium:medium","high:high","xhigh:xhigh"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.4:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.5","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.5","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.5-pro","context":1050000,"max":128000,"vision":true,"effort":["medium:medium","high:high","xhigh:xhigh"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.5-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["medium:medium","high:high","xhigh:xhigh"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.5:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.6-luna","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.6-luna","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-luna-pro","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-luna-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-luna:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.6-sol","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.6-sol","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-sol-pro","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-sol-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-sol:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-5.6-terra","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-5.6-terra","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-terra-pro","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-terra-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-5.6-terra:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-6-astra","context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-6-astra","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-astra-pro","context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-astra-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-astra:batch","context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-6-luna","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-6-luna","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-luna-pro","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-luna-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-luna:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-6-sol","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-6-sol","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-sol-pro","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-sol-pro:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6-sol:batch","context":1050000,"max":128000,"vision":true,"effort":["off:none","low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"thinking_format":"openrouter","developer":true},
-      {"id":"openai/gpt-6.1-sol","context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
+      {"id":"openai/gpt-6.1-sol","mid_conversation_system":true,"context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-6.1-sol-pro","context":1050000,"max":128000,"vision":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"],"omit_disabled_thinking":true,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-audio","context":128000,"max":16384,"thinking_format":"openrouter","developer":true},
       {"id":"openai/gpt-audio-mini","context":128000,"max":16384,"thinking_format":"openrouter","developer":true},
@@ -782,12 +782,12 @@
     "models":[
       {"id":"accounts/fireworks/models/glm-5p3","context":1048573,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
       {"id":"accounts/fireworks/models/glm-5p3-flash","context":1048573,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"]},
-      {"id":"accounts/fireworks/models/kimi-k3","context":1048576,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"],"requires_reasoning_content":true},
+      {"id":"accounts/fireworks/models/kimi-k3","mid_conversation_system":true,"context":1048576,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"],"requires_reasoning_content":true},
       {"id":"accounts/fireworks/routers/glm-5p3-fast","context":1048572,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
       {"id":"accounts/fireworks/routers/glm-fast-latest","context":1048572,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
       {"id":"accounts/fireworks/routers/glm-flash-latest","context":1048573,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"]},
       {"id":"accounts/fireworks/routers/glm-latest","context":1048573,"max":262144,"vision":false,"effort":["low:low","high:high","max:max"]},
-      {"id":"accounts/fireworks/routers/kimi-k3-fast","context":1048576,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"],"requires_reasoning_content":true}
+      {"id":"accounts/fireworks/routers/kimi-k3-fast","mid_conversation_system":true,"context":1048576,"max":131072,"vision":true,"effort":["low:low","high:high","max:max"],"requires_reasoning_content":true}
     ]
   },
   {"id":"opencode","base":"https://opencode.ai/zen/v1","env_key":"OPENCODE_API_KEY","store":false,"developer":false,"strict_tools":true,"max_tokens":true,"models":[

@@ -40,7 +40,7 @@ struct Model {
     #[serde(default)]
     anthropic_cache: bool,
     #[serde(default)]
-    sdk_only: bool,
+    mid_conversation_system: bool,
 }
 
 #[derive(Deserialize)]
@@ -94,18 +94,12 @@ pub(super) fn provider(
     let model = provider
         .models
         .iter()
-        .find(|model| body["model"] == model.id && !model.sdk_only)?;
-    let mut history_started = false;
+        .find(|model| body["model"] == model.id)?;
     body["messages"]
         .as_array()?
         .iter()
         .all(|message| {
             let role = message["role"].as_str().unwrap_or_default();
-            let system = matches!(role, "system" | "developer");
-            if system && history_started {
-                return false;
-            }
-            history_started |= !system;
             let image = message["content"]
                 .as_array()
                 .is_some_and(|content| content.iter().any(|part| part["type"] == "image_url"));
@@ -165,15 +159,20 @@ fn apply_cache(wire: &mut Value) {
     }
 }
 
-fn messages(context: &Value, developer: bool, needs_reasoning: bool) -> Vec<Value> {
+fn messages(context: &Value, developer: bool, needs_reasoning: bool, mid_conversation: bool) -> Vec<Value> {
     let mut instructions = Vec::new();
     let mut messages = Vec::new();
+    let instruction_role = if developer { "developer" } else { "system" };
     for message in context["messages"].as_array().unwrap() {
         let role = message["role"].as_str().unwrap_or_default();
         if role == "system" {
             let text = message["content"].as_str().unwrap_or_default();
             if !text.is_empty() {
-                instructions.push(text);
+                if mid_conversation {
+                    messages.push(json!({"role":instruction_role,"content":text}));
+                } else {
+                    instructions.push(text);
+                }
             }
             continue;
         }
@@ -230,7 +229,7 @@ fn messages(context: &Value, developer: bool, needs_reasoning: bool) -> Vec<Valu
     if !instructions.is_empty() {
         messages.insert(
             0,
-            json!({"role":if developer { "developer" } else { "system" },
+            json!({"role":instruction_role,
             "content":instructions.join("\n\n")}),
         );
     }
@@ -285,6 +284,7 @@ impl Provider {
             &context,
             model.developer.unwrap_or(self.developer) && model.supports_thinking(),
             model.requires_reasoning_content,
+            model.mid_conversation_system,
         );
         let available = model
             .context
@@ -536,6 +536,32 @@ fn decode(mut value: Value) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_transports_use_the_catalog_instruction_placement() {
+        let input = |id| json!({"model":id,"messages":[
+            {"role":"system","content":"Initial"},
+            {"role":"user","content":"Question"},
+            {"role":"developer","content":"Update"}
+        ]});
+        for (name, id, expected) in [
+            ("openrouter","openai/gpt-5.5",true),
+            ("groq","llama-3.1-8b-instant",false),
+        ] {
+            let upstream = Upstream {provider:name.into(),api_key:"fixture".into(),..Default::default()};
+            let body = input(id);
+            let transport = provider(&upstream,"chat",&body).unwrap();
+            let model = transport.models.iter().find(|model| model.id==id).unwrap();
+            let wire = transport.request(&body,model).unwrap();
+            if expected {
+                assert_eq!(wire["messages"][0]["content"],"Initial");
+                assert_eq!(wire["messages"][2]["content"],"Update");
+            } else {
+                assert_eq!(wire["messages"][0]["content"],"Initial\n\nUpdate");
+                assert_eq!(wire["messages"].as_array().unwrap().len(),2);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn uses_openrouter_oauth_api_key_and_nested_cache_and_reasoning_fields() {

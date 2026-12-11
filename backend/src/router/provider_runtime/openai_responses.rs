@@ -25,6 +25,8 @@ fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
 #[derive(Deserialize)]
 struct Model {
     id: String,
+    #[serde(default)]
+    mid_conversation_system: bool,
     context: u64,
     max: u64,
     vision: bool,
@@ -86,15 +88,9 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let Some(model) = model_for(&upstream.provider, body) else {
         return false;
     };
-    let mut history_started = false;
     body["messages"].as_array().is_some_and(|messages| {
         messages.iter().all(|message| {
             let role = message["role"].as_str().unwrap_or_default();
-            let system = matches!(role, "system" | "developer");
-            if system && history_started {
-                return false;
-            }
-            history_started |= !system;
             let image = message["content"]
                 .as_array()
                 .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
@@ -150,18 +146,25 @@ fn call_id(id: &Value) -> (String, Option<String>) {
     }
 }
 
-fn input(context: &Value, developer: bool, include_system: bool) -> Vec<Value> {
+fn input(context: &Value, developer: bool, include_system: bool, mid_conversation: bool) -> Vec<Value> {
     let mut messages = Vec::new();
     let mut instructions = Vec::new();
+    let mut conversation_started = false;
+    let instruction_role = if developer { "developer" } else { "system" };
     for (index, message) in context["messages"].as_array().unwrap().iter().enumerate() {
         let role = message["role"].as_str().unwrap_or_default();
         if role == "system" {
             let text = message["content"].as_str().unwrap_or_default();
             if !text.is_empty() {
-                instructions.push(text);
+                if mid_conversation && (include_system || conversation_started) {
+                    messages.push(json!({"role":instruction_role,"content":text}));
+                } else {
+                    instructions.push(text);
+                }
             }
             continue;
         }
+        conversation_started = true;
         let blocks = message["content"].as_array().unwrap();
         match role {
             "user" => {
@@ -219,7 +222,7 @@ fn input(context: &Value, developer: bool, include_system: bool) -> Vec<Value> {
     if include_system && !instructions.is_empty() {
         messages.insert(
             0,
-            json!({"role":if developer { "developer" } else { "system" },
+            json!({"role":instruction_role,
             "content":instructions.join("\n\n")}),
         );
     }
@@ -262,7 +265,7 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         .unwrap_or(model.max)
         .clamp(1, available)
         .max(16);
-    let mut wire = json!({"model":model.id,"input":input(&context,model.thinking,!codex),
+    let mut wire = json!({"model":model.id,"input":input(&context,model.thinking,!codex,model.mid_conversation_system),
         "stream":true,"store":false,"max_output_tokens":tokens});
     if let Some((effort, summary)) = reasoning(model, options["reasoning"].as_str()) {
         wire["reasoning"] = json!({"effort":effort});
@@ -290,11 +293,14 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         wire.as_object_mut().unwrap().extend(sampling.clone());
     }
     if codex {
-        let system = context["messages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .take_while(|message| message["role"] == "system")
+        let messages = context["messages"].as_array().unwrap();
+        let lead_end = if model.mid_conversation_system {
+            messages.iter().position(|message| message["role"] != "system").unwrap_or(messages.len())
+        } else {
+            messages.len()
+        };
+        let system = messages[..lead_end].iter()
+            .filter(|message| message["role"] == "system")
             .filter_map(|message| message["content"].as_str().filter(|text| !text.is_empty()))
             .collect::<Vec<_>>()
             .join("\n\n");
@@ -454,6 +460,26 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_later_instructions_in_transcript_for_models_that_accept_them() {
+        let mut body = json!({"model":"gpt-5.5","messages":[
+            {"role":"system","content":"Initial"},
+            {"role":"user","content":"Question"},
+            {"role":"developer","content":"Update"},
+            {"role":"user","content":"Followup"}
+        ]});
+        let openai = request(&body,model_for(PROVIDER,&body).unwrap()).unwrap();
+        assert_eq!(openai["input"][0]["content"],"Initial");
+        assert_eq!(openai["input"][2],json!({"role":"developer","content":"Update"}));
+        let codex = request(&body,model_for(codex::ID,&body).unwrap()).unwrap();
+        assert_eq!(codex["instructions"],"Initial");
+        assert_eq!(codex["input"][1],json!({"role":"developer","content":"Update"}));
+        body["model"] = json!("gpt-4.1");
+        let older = request(&body,model_for(PROVIDER,&body).unwrap()).unwrap();
+        assert_eq!(older["input"][0]["content"],"Initial\n\nUpdate");
+        assert_eq!(older["input"].as_array().unwrap().len(),3);
+    }
 
     #[tokio::test]
     async fn preserves_codex_subscription_headers_and_instruction_fields() {
