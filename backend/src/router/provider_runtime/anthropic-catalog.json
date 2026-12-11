@@ -337,5 +337,21 @@
   {"id":"claude-opus-5.5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
   {"id":"claude-sonnet-4.6","provider":"github-copilot","context":1000000,"maxTokens":32000,"adaptive":true,"effort":{"max":"max","minimal":"low"}},
   {"id":"claude-sonnet-5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"effort":{"xhigh":"xhigh","max":"max"}},
-  {"id":"claude-sonnet-5.5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}}
+  {"id":"claude-sonnet-5.5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-fable-5","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"effort":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-fable-5.1","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"managedEffort":true,"effort":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-haiku-4.5","provider":"openrouter","maxTokens":64000,"context":200000},
+  {"id":"anthropic/claude-haiku-5.5","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"managedEffort":true,"temperatureUnsupported":true,"effort":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-opus-4.1","provider":"openrouter","maxTokens":32000,"context":200000},
+  {"id":"anthropic/claude-opus-4.5","provider":"openrouter","maxTokens":64000,"context":200000},
+  {"id":"anthropic/claude-opus-4.6","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"effort":{"off":"none","low":"low","medium":"medium","high":"high","max":"max"}},
+  {"id":"anthropic/claude-opus-4.7","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"temperatureUnsupported":true,"effort":{"off":"none","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-opus-4.8","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"temperatureUnsupported":true,"effort":{"off":"none","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-opus-5","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"temperatureUnsupported":true,"effort":{"off":"none","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-opus-5.5","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"managedEffort":true,"temperatureUnsupported":true,"effort":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-sonnet-4","provider":"openrouter","maxTokens":64000,"context":200000},
+  {"id":"anthropic/claude-sonnet-4.5","provider":"openrouter","maxTokens":64000,"context":1000000},
+  {"id":"anthropic/claude-sonnet-4.6","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"effort":{"off":"none","low":"low","medium":"medium","high":"high","max":"max"}},
+  {"id":"anthropic/claude-sonnet-5","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"effort":{"off":"none","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"anthropic/claude-sonnet-5.5","provider":"openrouter","maxTokens":128000,"context":1000000,"adaptive":true,"managedEffort":true,"temperatureUnsupported":true,"effort":{"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}}
 ]

@@ -408,13 +408,8 @@ impl Provider {
             ""
         } else if let Some(cloud) = &cloud {
             cloud.key
-        } else if self.id == "openrouter" && upstream.provider_credentials["type"] == "oauth" {
-            upstream.provider_credentials["access"]
-                .as_str()
-                .filter(|access| !access.is_empty())
-                .ok_or_else(|| {
-                    upstream_failure(401, "native provider credentials are missing or incomplete")
-                })?
+        } else if self.id == anthropic::OPENROUTER {
+            anthropic::openrouter_key(upstream)?
         } else {
             provider_key_from_env(upstream, &[&self.env_key])?
         };
@@ -426,7 +421,7 @@ impl Provider {
             }
             if matches!(
                 self.id.as_str(),
-                cloudflare::GATEWAY | "fireworks" | copilot::ID
+                cloudflare::GATEWAY | "fireworks" | copilot::ID | anthropic::OPENROUTER
             ) || opencode
             {
                 models.extend(anthropic::model_rows(&self.id));

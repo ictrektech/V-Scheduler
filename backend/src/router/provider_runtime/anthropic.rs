@@ -6,6 +6,8 @@ const PROVIDER: &str = "anthropic";
 const DEFAULT_BASE: &str = "https://api.anthropic.com";
 const AUTH_TOKEN: &str = "ANTHROPIC_AUTH_TOKEN";
 const ENV_KEYS: [&str; 2] = ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+pub(super) const OPENROUTER: &str = "openrouter";
+const OPENROUTER_KEY: &str = "OPENROUTER_API_KEY";
 
 enum Auth<'a> {
     Key(&'a str),
@@ -18,6 +20,7 @@ enum Auth<'a> {
 fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
     match provider {
         PROVIDER => Some((DEFAULT_BASE, ENV_KEYS[1])),
+        OPENROUTER => Some(("https://openrouter.ai/api", OPENROUTER_KEY)),
         kimi::ID => Some(("https://api.kimi.com/coding", kimi::ENV[0])),
         "minimax" => Some(("https://api.minimax.io/anthropic", "MINIMAX_API_KEY")),
         "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
@@ -33,6 +36,9 @@ fn auth(upstream: &Upstream) -> Api<Auth<'_>> {
     if upstream.provider == cloudflare::GATEWAY {
         return cloudflare::credentials(upstream).map(Auth::Cloudflare);
     }
+    if upstream.provider == OPENROUTER {
+        return openrouter_key(upstream).map(Auth::Key);
+    }
     if upstream.provider != PROVIDER {
         let (_, key) = endpoint(&upstream.provider)
             .ok_or_else(|| Failure::new(400, "unknown native provider"))?;
@@ -45,6 +51,18 @@ fn auth(upstream: &Upstream) -> Api<Auth<'_>> {
         return Ok(Auth::Bearer(token));
     }
     provider_key_from_env(upstream, &ENV_KEYS).map(Auth::Key)
+}
+
+pub(super) fn openrouter_key(upstream: &Upstream) -> Api<&str> {
+    if upstream.provider_credentials["type"] == "oauth" {
+        return upstream.provider_credentials["access"]
+            .as_str()
+            .filter(|access| !access.is_empty())
+            .ok_or_else(|| {
+                upstream_failure(401, "native provider credentials are missing or incomplete")
+            });
+    }
+    provider_key_from_env(upstream, &[OPENROUTER_KEY])
 }
 
 #[derive(Deserialize)]
@@ -76,6 +94,8 @@ struct Model {
     no_tool_cache: bool,
     #[serde(default)]
     no_thinking: bool,
+    #[serde(default)]
+    managed_effort: bool,
 }
 
 impl Model {
@@ -109,6 +129,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let credentials = match upstream.provider.as_str() {
         copilot::ID => copilot::supports(upstream),
         kimi::ID => credential_environment_supported(upstream, kimi::ENV),
+        OPENROUTER => credential_environment_supported(upstream, allowed),
         _ => {
             upstream.provider_credentials["type"] != "oauth"
                 && credential_environment_supported(upstream, allowed)
@@ -124,7 +145,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return !matches!(
             upstream.provider.as_str(),
-            cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO | copilot::ID
+            cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO | copilot::ID | OPENROUTER
         );
     }
     let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {
@@ -134,7 +155,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     body["messages"].as_array().is_some_and(|messages| {
         messages.iter().all(|message| {
             let system = matches!(message["role"].as_str(), Some("system" | "developer"));
-            if system && conversation_started {
+            if system && conversation_started && model.provider() != OPENROUTER {
                 return false;
             }
             conversation_started |= !system;
@@ -314,12 +335,25 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
     if thinking.interleaved {
         betas.push("interleaved-thinking-2025-05-14");
     }
+    if model.managed_effort {
+        request["thinking"] = json!({"type":"adaptive","display":"summarized",
+            "block_binding":{"prefix_mismatch_behavior":"drop_block"}});
+        request["output_config"] = json!({"effort":"high"});
+        request["messages"].as_array_mut().unwrap().push(json!({
+            "role":"system","content":[],"output_config":{"effort":thinking.effort.unwrap_or("high")}
+        }));
+        betas.extend([
+            "mid-conversation-output-config-2026-07-01",
+            "thinking-binding-controls-2026-08-01",
+        ]);
+    }
     if !system.is_empty() {
         request["system"] =
             json!([{"type":"text","text":system.join("\n\n"),"cache_control":cache}]);
     }
     if let Some(temperature) = options.get("temperature").filter(|_| {
-        !model.temperature_unsupported && (model.no_thinking || options["reasoning"].is_null())
+        !model.temperature_unsupported && !model.managed_effort
+            && (model.no_thinking || options["reasoning"].is_null())
     }) {
         request["temperature"] = temperature.clone();
     }
@@ -446,10 +480,16 @@ pub(super) async fn call(
     } else {
         upstream.base_url.clone()
     };
+    let base = base.trim_end_matches('/');
+    let base = if upstream.provider == OPENROUTER {
+        base.strip_suffix("/v1").unwrap_or(base)
+    } else {
+        base
+    };
     let mut body_wire = request(&body, model)?;
     let mut request = gateway
         .client
-        .post(format!("{}/v1/messages", base.trim_end_matches('/')))
+        .post(format!("{base}/v1/messages"))
         .header("anthropic-version", "2023-06-01")
         .timeout(Duration::from_secs(120));
     request = match auth {
@@ -480,6 +520,61 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn openrouter_discovers_both_catalogs_and_sends_messages_with_stored_credentials() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/api/v1/", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/api/v1/messages", axum::routing::post(
+            |headers: HeaderMap, axum::Json(wire): axum::Json<Value>| async move {
+                assert_eq!(headers["x-api-key"], "openrouter-fixture");
+                assert_eq!(wire["model"], "anthropic/claude-fable-5.1");
+                assert_eq!(wire["system"][0]["text"], "First\n\nSecond");
+                assert_eq!(wire["thinking"]["block_binding"]["prefix_mismatch_behavior"], "drop_block");
+                assert_eq!(wire["output_config"]["effort"], "high");
+                assert_eq!(wire["messages"][1]["output_config"]["effort"], "low");
+                assert!(wire.get("temperature").is_none());
+                assert!(headers["anthropic-beta"].to_str().unwrap().contains("thinking-binding-controls"));
+                let frames = [
+                    json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"OpenRouter reply"}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                    json!({"type":"message_stop"}),
+                ];
+                ([("content-type", "text/event-stream")], frames.iter().map(|frame| format!("data: {frame}\n\n")).collect::<String>())
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let mut upstream = Upstream {
+            provider: OPENROUTER.into(),
+            base_url: base,
+            provider_credentials: json!({"env":{"OPENROUTER_API_KEY":"openrouter-fixture"}}),
+            ..Default::default()
+        };
+        let catalog: Value = super::super::response(&gateway, &upstream, "models", json!({}))
+            .await.unwrap().json().await.unwrap();
+        let rows = catalog["models"].as_array().unwrap();
+        assert_eq!(rows.len(), 401);
+        assert_eq!(rows.iter().filter(|row| row["id"] == "anthropic/claude-fable-5.1").count(), 1);
+        for stream in [false, true] {
+            if stream {
+                upstream.provider_credentials = json!({"type":"oauth","access":"openrouter-fixture",
+                    "refresh":"fixture-refresh","expires":4_102_444_800_000i64});
+            }
+            let body = json!({"model":"anthropic/claude-fable-5.1","messages":[
+                {"role":"system","content":"First"},{"role":"user","content":"Hi"},
+                {"role":"developer","content":"Second"}],
+                "temperature":0.5,"max_tokens":64,"reasoning_effort":"low","stream":stream});
+            let result = super::super::response(&gateway, &upstream, "chat", body).await.unwrap();
+            assert_eq!(result.status(), 200);
+            let output = result.text().await.unwrap();
+            assert!(output.contains("OpenRouter reply"));
+            assert_eq!(output.contains("data: [DONE]"), stream);
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn discovers_vercel_chat_models_and_preserves_model_specific_sampling() {

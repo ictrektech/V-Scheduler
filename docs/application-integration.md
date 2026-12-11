@@ -790,6 +790,8 @@ Messages 示例去掉 `"stream":true` 即返回 JSON。工具和图像输入取�
 
 Models.dev 提供目录与能力元数据。网关根据供应商和模型选择原生协议，并为兼容协议提供透明代理。具有不同地区、产品和鉴权方式的连接可分别配置。同一模型 ID 在不同上游的连接可以独立管理。
 
+OpenRouter 的 `pi` 连接沿用 `openrouter` 供应商 ID 和原有 API Key 或已授权访问令牌。网关根据模型目录自动选择 Chat Completions 或 Anthropic Messages。客户端继续使用网关的 `POST /v1/chat/completions`，流式和非流式请求字段保持一致。
+
 ### API 配置
 
 上游添加、探测、编辑与应用注册沿用现有契约：
