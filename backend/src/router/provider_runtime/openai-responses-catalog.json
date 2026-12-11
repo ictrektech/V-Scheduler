@@ -42,5 +42,14 @@
   {"id":"o3","context":200000,"max":100000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}},
   {"id":"o3-mini","context":200000,"max":100000,"vision":false,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}},
   {"id":"o3-pro","context":200000,"max":100000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}},
-  {"id":"o4-mini","context":200000,"max":100000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}}
+  {"id":"o4-mini","context":200000,"max":100000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}},
+  {"id":"grok-4.3","provider":"xai","context":1000000,"max":30000,"vision":true,"thinking":true,"levels":{"off":"none","minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}},
+  {"id":"grok-4.5","provider":"xai","context":500000,"max":500000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}},
+  {"id":"grok-4.6","provider":"xai","context":500000,"max":500000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}},
+  {"id":"grok-4.7","provider":"xai","context":500000,"max":500000,"vision":true,"thinking":true,"levels":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}},
+  {"id":"muse-spark-1.1","provider":"meta","context":1048576,"max":131072,"vision":true,"thinking":true,"levels":{"off":null,"minimal":"minimal","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}},
+  {"id":"muse-spark-1.2","provider":"meta","context":1048576,"max":131072,"vision":true,"thinking":true,"levels":{"off":null,"minimal":"minimal","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}},
+  {"id":"muse-spark-1.2-contributor","provider":"meta","context":1048576,"max":131072,"vision":true,"thinking":true,"levels":{"off":null,"minimal":"minimal","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}},
+  {"id":"muse-spark-1.3","provider":"meta","context":1048576,"max":131072,"vision":true,"thinking":true,"levels":{"off":null,"minimal":"minimal","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"muse-spark-1.3-contributor","provider":"meta","context":1048576,"max":131072,"vision":true,"thinking":true,"levels":{"off":null,"minimal":"minimal","low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}}
 ]

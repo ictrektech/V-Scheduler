@@ -7,6 +7,15 @@ const BASE: &str = "https://api.openai.com/v1";
 const ENV_KEY: &str = "OPENAI_API_KEY";
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
+    match provider {
+        PROVIDER => Some((BASE, ENV_KEY)),
+        "xai" => Some(("https://api.x.ai/v1", "XAI_API_KEY")),
+        "meta" => Some(("https://api.meta.ai/v1", "META_API_KEY")),
+        _ => None,
+    }
+}
+
 #[derive(Deserialize)]
 struct Model {
     id: String,
@@ -15,6 +24,14 @@ struct Model {
     vision: bool,
     thinking: bool,
     levels: Value,
+    #[serde(default)]
+    provider: Option<String>,
+}
+
+impl Model {
+    fn provider(&self) -> &str {
+        self.provider.as_deref().unwrap_or(PROVIDER)
+    }
 }
 
 fn catalog() -> &'static [Model] {
@@ -24,23 +41,28 @@ fn catalog() -> &'static [Model] {
     })
 }
 
-fn model(body: &Value) -> Option<&'static Model> {
-    catalog().iter().find(|model| body["model"] == model.id)
+fn model_for(provider: &str, body: &Value) -> Option<&'static Model> {
+    catalog()
+        .iter()
+        .find(|model| model.provider() == provider && body["model"] == model.id)
 }
 
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
-    if upstream.provider != PROVIDER
-        || upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, &[ENV_KEY])
-        || ((upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == BASE)
-            && provider_key_from_env(upstream, &[ENV_KEY]).is_ok_and(|key| !key.starts_with("sk-")))
+    let Some((base, env_key)) = settings(&upstream.provider) else {
+        return false;
+    };
+    if upstream.provider_credentials["type"] == "oauth"
+        || !credential_environment_supported(upstream, &[env_key])
+        || (upstream.provider == PROVIDER
+            && (upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == base)
+            && provider_key_from_env(upstream, &[env_key]).is_ok_and(|key| !key.starts_with("sk-")))
     {
         return false;
     }
     if operation == "models" {
         return true;
     }
-    let Some(model) = model(body) else {
+    let Some(model) = model_for(&upstream.provider, body) else {
         return false;
     };
     let mut history_started = false;
@@ -55,13 +77,14 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
             let image = message["content"]
                 .as_array()
                 .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            (!image || model.vision && role == "user") && message["reasoning_content"].is_null()
+            (!image || model.provider() == PROVIDER && model.vision && role == "user")
+                && message["reasoning_content"].is_null()
         })
     })
 }
 
-fn models() -> Value {
-    let models: Vec<_> = catalog().iter().map(|model| {
+fn models(provider: &str) -> Value {
+    let models: Vec<_> = catalog().iter().filter(|model| model.provider() == provider).map(|model| {
         let mut capabilities = vec!["chat","completion","tools"];
         if model.vision { capabilities.push("vision"); }
         if model.thinking { capabilities.push("thinking"); }
@@ -198,7 +221,7 @@ fn reasoning(model: &Model, requested: Option<&str>) -> Option<(String, bool)> {
 }
 
 fn request(body: &Value, model: &Model) -> Api<Value> {
-    let metadata = json!({"api":"openai-responses","provider":PROVIDER,"id":model.id});
+    let metadata = json!({"api":"openai-responses","provider":model.provider(),"id":model.id});
     let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let available = model
@@ -218,6 +241,9 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
             wire["reasoning"]["summary"] = json!("auto");
             wire["include"] = json!(["reasoning.encrypted_content"]);
         }
+    }
+    if model.thinking && model.provider() == "xai" {
+        wire["include"] = json!(["reasoning.encrypted_content"]);
     }
     if let Some(temperature) = options.get("temperature") {
         wire["temperature"] = temperature.clone();
@@ -298,18 +324,20 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let key = provider_key_from_env(upstream, &[ENV_KEY])?;
+    let (default_base, env_key) =
+        settings(&upstream.provider).ok_or_else(|| Failure::new(400, "unknown native provider"))?;
+    let key = provider_key_from_env(upstream, &[env_key])?;
     if operation == "models" {
         return Ok(native_stream::response(
             200,
             "application/json",
-            models().to_string(),
+            models(&upstream.provider).to_string(),
         ));
     }
-    let model = model(&body)
+    let model = model_for(&upstream.provider, &body)
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
     let base = if upstream.base_url.is_empty() {
-        BASE
+        default_base
     } else {
         &upstream.base_url
     };
@@ -333,6 +361,75 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn routes_xai_and_meta_responses_with_scoped_credentials() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/responses", axum::routing::post(
+            |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(body["input"][0]["role"], "developer");
+                assert_eq!(body["store"], false);
+                if body["model"] == "grok-4.5" {
+                    assert_eq!(headers["authorization"], "Bearer xai-fixture");
+                    assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+                    assert!(body.get("reasoning").is_none());
+                } else {
+                    assert_eq!(body["model"], "muse-spark-1.3");
+                    assert_eq!(headers["authorization"], "Bearer meta-fixture");
+                    assert_eq!(body["reasoning"], json!({"effort":"max","summary":"auto"}));
+                }
+                let frames = [
+                    json!({"type":"response.output_text.delta","delta":"answer"}),
+                    json!({"type":"response.completed","response":{"status":"completed","output":[],
+                        "usage":{"input_tokens":2,"output_tokens":1}}}),
+                ];
+                let output: String = frames.iter().map(|frame| format!("data: {frame}\n\n")).collect();
+                ([("content-type", "text/event-stream")], output)
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        for (provider, model, env_key, token, effort) in [
+            ("xai", "grok-4.5", "XAI_API_KEY", "xai-fixture", "off"),
+            (
+                "meta",
+                "muse-spark-1.3",
+                "META_API_KEY",
+                "meta-fixture",
+                "max",
+            ),
+        ] {
+            let upstream = Upstream {
+                provider: provider.into(),
+                base_url: base.clone(),
+                provider_credentials: json!({"type":"api_key","env":{(env_key):token}}),
+                ..Default::default()
+            };
+            let models = super::super::response(&gateway, &upstream, "models", Value::Null)
+                .await
+                .unwrap();
+            let catalog: Value = models.json().await.unwrap();
+            let models = catalog["models"].as_array().unwrap();
+            assert!(models.iter().any(|item| item["id"] == model));
+            assert!(!models.iter().any(|item| item["id"] == "gpt-5.4"));
+            for stream in [false, true] {
+                let response = super::super::response(&gateway,&upstream,"chat",json!({
+                    "model":model,"stream":stream,"reasoning_effort":effort,
+                    "messages":[{"role":"system","content":"Instruction"},{"role":"user","content":"Question"}],
+                })).await.unwrap();
+                assert_eq!(response.status(), 200);
+                let text = response.text().await.unwrap();
+                assert!(text.contains("answer"));
+                if stream {
+                    assert!(text.ends_with("data: [DONE]\n\n"));
+                }
+            }
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn runs_responses_with_image_reasoning_and_function_calls() {
