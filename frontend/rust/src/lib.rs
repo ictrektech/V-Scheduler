@@ -2,10 +2,10 @@
 mod about;
 #[cfg(any(target_arch = "wasm32", test))]
 mod activity;
-#[cfg(any(target_arch = "wasm32", test))]
-mod api_keys;
 #[cfg(target_arch = "wasm32")]
 mod api_contract;
+#[cfg(any(target_arch = "wasm32", test))]
+mod api_keys;
 #[cfg(any(target_arch = "wasm32", test))]
 mod application_integrations;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -20,6 +20,8 @@ mod image_catalog;
 mod inference_queue;
 #[cfg(any(target_arch = "wasm32", test))]
 mod integration_guide;
+#[cfg(any(target_arch = "wasm32", test))]
+mod managed_nodes;
 #[cfg(target_arch = "wasm32")]
 mod model_catalog;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -259,6 +261,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn model_references() -> u64 {
         run(super::model_references::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn managed_nodes() -> u64 {
+        run(super::managed_nodes::update)
     }
 
     #[unsafe(no_mangle)]

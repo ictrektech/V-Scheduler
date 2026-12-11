@@ -2,6 +2,10 @@ use serde_json::{Value, json};
 
 pub(crate) fn display(bytes: &[u8]) -> Value {
     let node = serde_json::from_slice::<Value>(bytes).unwrap_or(Value::Null);
+    identity(&node)
+}
+
+pub(crate) fn identity(node: &Value) -> Value {
     let source = &node["modelinfer_source"]["node"];
     let vos = &node["vos_node"];
     let metrics = &node["vos_metrics"]["data"];

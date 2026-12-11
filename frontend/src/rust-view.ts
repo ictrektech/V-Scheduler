@@ -5,10 +5,11 @@ type Effect = {event:ViewEvent} & (
  {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
  | {kind:'requests',requests:{path:string,optional?:boolean}[]}
  | {kind:'upload',path:string,slot:string,field:string,fields:Record<string,string>}
+ | {kind:'delay',milliseconds:number,form?:string}
 ) | (
  {kind:'notify',name:string,value?:unknown}|{kind:'clear_file',slot:string}
 )
-type ViewReply = {html:string, state:unknown, effects:Effect[]}
+type ViewReply = {html:string, state:unknown, effects:Effect[], privateFields?:Record<string,string>}
 
 export function mountRustView(host: HTMLElement, name: string, options: {
  request?: (path:string,body?:unknown,method?:string)=>Promise<unknown>
@@ -18,6 +19,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  notify?: (name:string,value:unknown)=>void
  detailErrors?: boolean
  errorMessage?: (error:unknown)=>string
+ errorFlags?: (error:unknown)=>Record<string,boolean>
  pollMs?: number
  failed: ()=>void
 }) {
@@ -27,6 +29,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  let state: unknown
  let markup = ''
  const files = new Map<string,File>()
+ const timeouts = new Set<number>()
 
  function dispatch(event: ViewEvent) {
   if (disposed || !update) return
@@ -46,6 +49,10 @@ export function mountRustView(host: HTMLElement, name: string, options: {
     const disclosures = new Set(Array.from(host.querySelectorAll<HTMLDetailsElement>('details[open][data-disclosure]'))
      .map(element=>element.dataset.disclosure))
     host.innerHTML=markup=reply.html
+    host.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('[data-private-field]').forEach(input=>{
+     input.value=reply.privateFields?.[input.dataset.privateField??'']??''
+    })
+    host.querySelectorAll<HTMLDialogElement>('dialog[data-modal]').forEach(dialog=>dialog.showModal())
     host.querySelectorAll<HTMLInputElement>('input[type=file][data-file]').forEach(input=>{
      const selected=files.get(input.dataset.file??'')
      if(selected){
@@ -79,6 +86,16 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  }
 
  async function perform(effect: Effect) {
+  if (effect.kind==='delay') {
+   const timer=window.setTimeout(()=>{
+    timeouts.delete(timer)
+    const pattern=effect.form ? '#'+CSS.escape(effect.form) : undefined
+    const ok=!pattern||host.querySelector<HTMLFormElement>(pattern)?.checkValidity()===true
+    dispatch({...effect.event,ok})
+   },effect.milliseconds)
+   timeouts.add(timer)
+   return
+  }
   if (effect.kind==='notify') {
    options.notify?.(effect.name,effect.value)
    return
@@ -123,7 +140,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    const failure=error as {code?:string,status?:number,session?:boolean,message?:string}
    const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session,
     message:options.errorMessage?.(error)??(options.detailErrors?failure?.message:undefined)}
-   dispatch({...effect.event,...result})
+   dispatch({...effect.event,...result,...options.errorFlags?.(error)})
   }
  }
 
@@ -164,10 +181,18 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   dispatch({type:form.dataset.submit})
  }
 
+ function cancel(event: Event) {
+  const dialog=event.target
+  if (!(dialog instanceof HTMLDialogElement)||!dialog.dataset.cancel)return
+  event.preventDefault()
+  dispatch({type:dialog.dataset.cancel})
+ }
+
  host.addEventListener('click',click)
  host.addEventListener('change',change)
  host.addEventListener('input',change)
  host.addEventListener('submit',submit)
+ host.addEventListener('cancel',cancel,true)
  const timer=options.pollMs ? window.setInterval(()=>dispatch({type:'poll'}),options.pollMs) : undefined
  void loadBrowserRust().then(instance=>{
   if (disposed) return
@@ -185,6 +210,8 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    host.removeEventListener('change',change)
    host.removeEventListener('input',change)
    host.removeEventListener('submit',submit)
+   host.removeEventListener('cancel',cancel,true)
+   timeouts.forEach(timer=>window.clearTimeout(timer))
    files.clear()
    window.clearInterval(timer)
   },
