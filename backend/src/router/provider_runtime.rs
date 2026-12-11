@@ -9,6 +9,7 @@ mod mistral;
 mod native_stream;
 mod openai_compatible;
 mod openai_responses;
+mod radius;
 mod tool_id;
 
 use super::*;
@@ -111,6 +112,7 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
     if anthropic::supports(u,operation,&body) { return anthropic::call(g,u,operation,body).await; }
     if mistral::supports(u,operation,&body) { return mistral::call(g,u,operation,body).await; }
+    if radius::supports(u) { return radius::call(g,u,operation,body).await; }
     if let Some(provider) = openai_compatible::provider(u, operation, &body) {
         return provider.call(g, u, operation, body).await;
     }

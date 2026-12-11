@@ -336,12 +336,16 @@ impl Adapter {
     }
 }
 
-struct CredentialFile {
+pub(crate) struct CredentialFile {
     path: std::path::PathBuf,
 }
 
 impl CredentialFile {
-    fn read(&self) -> anyhow::Result<Value> {
+    pub(crate) fn new(path: std::path::PathBuf) -> Self {
+        Self { path }
+    }
+
+    pub(crate) fn read(&self) -> anyhow::Result<Value> {
         match std::fs::read(&self.path) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
@@ -349,7 +353,7 @@ impl CredentialFile {
         }
     }
 
-    fn write(&self, value: &Value) -> anyhow::Result<()> {
+    pub(crate) fn write(&self, value: &Value) -> anyhow::Result<()> {
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         let parent = self
             .path
@@ -452,7 +456,7 @@ impl Session {
                     credential = Value::Object(fields);
                 }
                 if let Some(path) = nonempty(&request["path"]) {
-                    let file = CredentialFile { path: path.into() };
+                    let file = CredentialFile::new(path.into());
                     let Ok(stored) = file.read() else {
                         return vault_error();
                     };

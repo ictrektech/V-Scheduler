@@ -3,7 +3,7 @@ use crate::provider_adapter::Adapter;
 use futures_util::StreamExt;
 use std::collections::BTreeMap;
 
-const MAX_OUTPUT: usize = 32 << 20;
+pub(super) const MAX_OUTPUT: usize = 32 << 20;
 
 pub(super) fn response(
     status: u16,
@@ -153,6 +153,14 @@ impl Events {
             self.usage.as_object_mut().unwrap().extend(usage.clone());
         }
         let choice = &value["choices"][0];
+        if !self.streaming {
+            if let Some(text) = value["complete_text"].as_str() {
+                self.text = text.to_owned();
+            }
+            if let Some(reasoning) = value["complete_reasoning"].as_str() {
+                self.reasoning = reasoning.to_owned();
+            }
+        }
         if let Some(finish) = choice["finish_reason"].as_str() {
             self.finish = finish.to_owned();
         }
@@ -181,14 +189,25 @@ impl Events {
                     start = Some(json!({"type":"toolcall_start","contentIndex":index,"call":{"id":id,"name":name}}));
                     Tool { id, name, ..Default::default() }
                 });
-                let arguments =
-                    if let Some(final_arguments) = entry["function"]["final_arguments"].as_str() {
-                        final_arguments.strip_prefix(&tool.arguments).ok_or(())?
-                    } else {
-                        entry["function"]["arguments"].as_str().unwrap_or_default()
-                    };
+                let complete = entry["function"]["complete_arguments"].as_object();
+                let arguments = if complete.is_some() {
+                    ""
+                } else if let Some(final_arguments) = entry["function"]["final_arguments"].as_str()
+                {
+                    final_arguments.strip_prefix(&tool.arguments).ok_or(())?
+                } else {
+                    entry["function"]["arguments"].as_str().unwrap_or_default()
+                };
                 self.output_size += arguments.len();
                 tool.arguments.push_str(arguments);
+                if let Some(complete) = complete {
+                    let arguments = serde_json::to_string(complete).map_err(|_| ())?;
+                    self.output_size = self
+                        .output_size
+                        .saturating_sub(tool.arguments.len())
+                        .saturating_add(arguments.len());
+                    tool.arguments = arguments;
+                }
                 tool.confirmed |= entry["confirmed"] == true;
                 if let Some(start) = start {
                     self.emit(start, output);
