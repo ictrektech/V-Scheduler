@@ -1,4 +1,4 @@
-import { bindSpeedTooltips, speedSeries } from './model-speed.js';
+import { bindSpeedTooltips, speedSeriesParser } from './model-speed.js';
 import {renderOperationContract} from '../api-contract.js';
 import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
 import { catalogNodeName, catalogNodes, groupCatalog, sourceLabel } from './model-catalog.js';
@@ -7,7 +7,7 @@ import {vosAccessPrefix} from '../vos-path.js';
 import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.js';
 import { createGatewayI18n } from './locale.js';
 import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, resultLabels, reachabilityLabels, upstreamHost } from './model-test.js';
-import { loadPlaygroundStreamParser } from './playground-stream.js';
+import { loadBrowserRust, loadPlaygroundStreamParser } from './playground-stream.js';
 import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, effectiveMetadata, systemOneRequest, validateProviderAddress } from './model-options.js';
 export function mountGateway(root, options) {
 const i18n = createGatewayI18n(root, options.locale);
@@ -689,18 +689,21 @@ const app = {
     if (!dialog.open) dialog.showModal();
     try {
       const params = new URLSearchParams({model, upstream_id: upstream});
-      const result = await this.api("GET", "/api/v1/model-speed?" + params);
+      const [result, browserRust] = await Promise.all([
+        this.api("GET", "/api/v1/model-speed?" + params),
+        loadBrowserRust(),
+      ]);
       if (this.speedRequest !== request || !dialog.open) return;
       const points = result.points || [];
       VRouterI18n.bind($("modelSpeedBody"), "innerHTML", () =>
-        this.renderModelSpeed(points, upstream === "auto", result.throughput_by_concurrency || []));
+        this.renderModelSpeed(points, upstream === "auto", result.throughput_by_concurrency || [], speedSeriesParser(browserRust)));
     } catch (error) {
       if (this.speedRequest === request && dialog.open) {
         $("modelSpeedBody").innerHTML = `<p role="alert">${esc(userErrorMessage(error))}</p>`;
       }
     }
   },
-  renderModelSpeed(points, auto, throughput) {
+  renderModelSpeed(points, auto, throughput, speedSeries) {
     const t = VRouterI18n.t;
     if (!points.length) return `<p class="empty">${t("暂无可测量的流式调用。发起一次流式请求后再查看。")}</p>`;
     const fmt = value => Number.isFinite(value) ? new Intl.NumberFormat(VRouterI18n.locale, {maximumFractionDigits: 2}).format(value) : "—";

@@ -1,5 +1,6 @@
 mod api_documentation;
 mod feishu;
+mod package;
 mod template;
 mod version;
 
@@ -166,6 +167,9 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, root, options @ ..] if action == "package" => {
+            package::run(Path::new(root), options)
+        }
         [action, app, part @ ..] if action == "bump-version" => {
             let part = match part {
                 [] => "patch",

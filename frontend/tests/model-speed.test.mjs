@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { speedSeries } from '../src/gateway/model-speed.js';
+import { readFile } from 'node:fs/promises';
+import { speedSeriesParser } from '../src/gateway/model-speed.js';
+
+const wasm = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url));
+const {instance} = await WebAssembly.instantiate(wasm);
+const speedSeries = speedSeriesParser(instance);
 
 test('speed chart spaces calls equally regardless of completion time and does not connect across missing TPS', () => {
   const points = [

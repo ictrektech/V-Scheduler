@@ -1,14 +1,22 @@
-export function streamParser({ exports: { prepare, memory, normalize } }) {
+export function browserOperation({exports: {prepare, memory, ...operations}}, name) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  return (endpoint, payload) => {
-    const input = encoder.encode(endpoint + "\n" + payload);
+  const operation = operations[name];
+  return value => {
+    const input = encoder.encode(value);
     const offset = prepare(input.length);
     new Uint8Array(memory.buffer, offset, input.length).set(input);
-    const packed = BigInt.asUintN(64, normalize());
+    const packed = BigInt.asUintN(64, operation());
     const output = Number(packed >> 32n);
     const length = Number(packed & 0xffffffffn);
-    const result = JSON.parse(decoder.decode(new Uint8Array(memory.buffer, output, length)));
+    return JSON.parse(decoder.decode(new Uint8Array(memory.buffer, output, length)));
+  };
+}
+
+export function streamParser(instance) {
+  const normalize = browserOperation(instance, 'normalize');
+  return (endpoint, payload) => {
+    const result = normalize(endpoint + "\n" + payload);
     if ('message' in result) {
       const error = new Error(result.message);
       error.code = result.code ?? undefined;
@@ -20,15 +28,19 @@ export function streamParser({ exports: { prepare, memory, normalize } }) {
 }
 
 let loading;
-export function loadPlaygroundStreamParser() {
+export function loadBrowserRust() {
   loading ??= (async () => {
     const response = await fetch(new URL('./playground-stream.wasm', import.meta.url));
     if (!response.ok) throw new Error('Unable to load the inference stream parser');
     const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
-    return streamParser(instance);
+    return instance;
   })().catch(error => {
     loading = undefined;
     throw error;
   });
   return loading;
+}
+
+export async function loadPlaygroundStreamParser() {
+  return streamParser(await loadBrowserRust());
 }

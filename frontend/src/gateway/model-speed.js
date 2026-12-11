@@ -1,24 +1,8 @@
-// Share call positions across metrics, leaving gaps where a metric is unavailable.
-export function speedSeries(points, metric, width = 700, height = 130) {
-  const max = Math.max(0, ...points.map(point => point[metric]).filter(Number.isFinite));
-  const segments = [];
-  let segment = [];
-  const dots = [];
-  points.forEach((point, index) => {
-    const value = point[metric];
-    if (!Number.isFinite(value)) {
-      if (segment.length) segments.push(segment);
-      segment = [];
-      return;
-    }
-    const x = points.length === 1 ? width / 2 : 8 + index / (points.length - 1) * (width - 16);
-    const y = height - 8 - (max > 0 ? value / max : 0) * (height - 16);
-    const dot = {x: x.toFixed(2), y: y.toFixed(2), index, value};
-    segment.push(dot);
-    dots.push(dot);
-  });
-  if (segment.length) segments.push(segment);
-  return {dots, segments, max};
+import {browserOperation} from './playground-stream.js';
+
+export function speedSeriesParser(instance) {
+  const calculate = browserOperation(instance, 'speed_series');
+  return (points, metric, width = 700, height = 130) => calculate(JSON.stringify({points, metric, width, height}));
 }
 
 // One readout per chart, shared by pointer, keyboard focus and touch.

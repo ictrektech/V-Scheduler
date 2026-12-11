@@ -1,3 +1,6 @@
+#[cfg(target_arch = "wasm32")]
+mod speed;
+
 use serde_json::{Value, json};
 
 fn field(value: &Value) -> &str {
@@ -70,12 +73,21 @@ mod wasm {
         })
     }
 
-    #[unsafe(no_mangle)]
-    pub extern "C" fn normalize() -> u64 {
+    fn run(operation: impl FnOnce(&[u8]) -> serde_json::Value) -> u64 {
         BUFFER.with_borrow_mut(|buffer| {
-            *buffer = super::parse(buffer).to_string().into_bytes();
+            *buffer = operation(buffer).to_string().into_bytes();
             ((buffer.as_ptr() as u64) << 32) | buffer.len() as u64
         })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn normalize() -> u64 {
+        run(super::parse)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn speed_series() -> u64 {
+        run(super::speed::series)
     }
 }
 
