@@ -11,6 +11,7 @@ enum Auth<'a> {
     Key(&'a str),
     Bearer(&'a str),
     Cloudflare(cloudflare::Access<'a>),
+    Copilot(copilot::Access),
 }
 
 fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
@@ -22,6 +23,7 @@ fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
         "fireworks" => Some(("https://api.fireworks.ai/inference", "FIREWORKS_API_KEY")),
         "vercel-ai-gateway" => Some(("https://ai-gateway.vercel.sh", "AI_GATEWAY_API_KEY")),
+        copilot::ID => Some((copilot::BASE, copilot::KEY)),
         _ => opencode::origin(provider).map(|origin| (origin, opencode::KEY)),
     }
 }
@@ -103,8 +105,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
-    if upstream.provider_credentials["type"] == "oauth"
-        || !credential_environment_supported(upstream, allowed)
+    let credentials = if upstream.provider == copilot::ID {
+        copilot::supports(upstream)
+    } else {
+        upstream.provider_credentials["type"] != "oauth"
+            && credential_environment_supported(upstream, allowed)
+    };
+    if !credentials
         || anthropic
             && auth(upstream)
                 .is_ok_and(|auth| matches!(auth, Auth::Key(key) if key.contains("sk-ant-oat")))
@@ -114,7 +121,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return !matches!(
             upstream.provider.as_str(),
-            cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO
+            cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO | copilot::ID
         );
     }
     let Some(model) = model_for(&upstream.provider, body).filter(|model| !model.sdk_only) else {
@@ -402,7 +409,11 @@ pub(super) async fn call(
     operation: &str,
     body: Value,
 ) -> Api<reqwest::Response> {
-    let auth = auth(upstream)?;
+    let auth = if upstream.provider == copilot::ID {
+        Auth::Copilot(copilot::access(gateway, upstream).await?)
+    } else {
+        auth(upstream)?
+    };
     if operation == "models" {
         return Ok(native_stream::response(
             200,
@@ -412,7 +423,15 @@ pub(super) async fn call(
     }
     let model = model_for(&upstream.provider, &body)
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
-    let base = if let Auth::Cloudflare(cloud) = &auth {
+    let base = if let Auth::Copilot(access) = &auth {
+        if !access.allows(&body["model"]) {
+            return Err(Failure::new(
+                404,
+                "model is absent from native provider catalog",
+            ));
+        }
+        access.base.clone()
+    } else if let Auth::Cloudflare(cloud) = &auth {
         cloud.base(upstream, "anthropic")
     } else if upstream.base_url.is_empty() {
         endpoint(&upstream.provider)
@@ -432,6 +451,7 @@ pub(super) async fn call(
         Auth::Key(key) => request.header("x-api-key", key),
         Auth::Bearer(token) => request.bearer_auth(token),
         Auth::Cloudflare(access) => access.authenticate(request),
+        Auth::Copilot(access) => access.authenticate(request, &body),
     };
     if let Some(betas) = body_wire["betas"].as_array() {
         let betas = betas

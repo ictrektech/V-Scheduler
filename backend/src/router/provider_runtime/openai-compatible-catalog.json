@@ -856,5 +856,13 @@
       {"id":"mimo-v2.6-pro","context":1048576,"max":131072,"vision":true,"thinking":true},
       {"id":"minimax-m2.7","context":204800,"max":131072,"thinking":true},
       {"id":"space-bunny","context":1048576,"max":524288,"vision":true,"thinking":true,"effort":["low:low","medium:medium","high:high","xhigh:xhigh","max:max"]}
+  ]},
+  {"id":"github-copilot","base":"https://api.individual.githubcopilot.com","env_key":"COPILOT_GITHUB_TOKEN","store":false,"developer":false,"strict_tools":false,"models":[
+      {"id":"gemini-3.5-flash","context":200000,"max":64000,"vision":true,"thinking":true,"no_reasoning_effort":true},
+      {"id":"gemini-3.6-flash","context":1000000,"max":64000,"vision":true,"thinking":true,"no_reasoning_effort":true},
+      {"id":"gemini-3.7-flash","context":1000000,"max":64000,"vision":true,"thinking":true,"no_reasoning_effort":true},
+      {"id":"gemini-3.8-flash","context":1000000,"max":64000,"vision":true,"thinking":true,"no_reasoning_effort":true},
+      {"id":"kimi-k2.7-code","context":256000,"max":32000,"vision":true,"thinking":true,"no_reasoning_effort":true},
+      {"id":"kimi-k3","context":1048576,"max":131072,"vision":true,"thinking":true,"no_reasoning_effort":true}
   ]}
 ]

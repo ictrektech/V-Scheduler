@@ -82,7 +82,8 @@ pub(super) fn provider(
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
-    if upstream.provider_credentials["type"] == "oauth" && provider.id != "openrouter"
+    if upstream.provider_credentials["type"] == "oauth"
+        && !matches!(provider.id.as_str(), "openrouter" | copilot::ID)
         || !credential_environment_supported(upstream, env)
     {
         return None;
@@ -398,7 +399,14 @@ impl Provider {
         let cloud = cloudflare::env(&self.id)
             .map(|_| cloudflare::credentials(upstream))
             .transpose()?;
-        let key = if let Some(cloud) = &cloud {
+        let copilot = if self.id == copilot::ID {
+            Some(copilot::access(gateway, upstream).await?)
+        } else {
+            None
+        };
+        let key = if copilot.is_some() {
+            ""
+        } else if let Some(cloud) = &cloud {
             cloud.key
         } else if self.id == "openrouter" && upstream.provider_credentials["type"] == "oauth" {
             upstream.provider_credentials["access"]
@@ -413,14 +421,21 @@ impl Provider {
         if operation == "models" {
             let mut models = self.model_rows();
             let opencode = opencode::origin(&self.id).is_some();
-            if self.id == cloudflare::GATEWAY || opencode {
+            if matches!(self.id.as_str(), cloudflare::GATEWAY | copilot::ID) || opencode {
                 models.extend(openai_responses::model_rows(&self.id));
             }
-            if matches!(self.id.as_str(), cloudflare::GATEWAY | "fireworks") || opencode {
+            if matches!(
+                self.id.as_str(),
+                cloudflare::GATEWAY | "fireworks" | copilot::ID
+            ) || opencode
+            {
                 models.extend(anthropic::model_rows(&self.id));
             }
             if self.id == opencode::ZEN {
                 models.extend(google::model_rows(&self.id));
+            }
+            if let Some(access) = &copilot {
+                models.retain(|model| access.allows(&model["id"]));
             }
             return Ok(native_stream::response(
                 200,
@@ -448,6 +463,16 @@ impl Provider {
                 "{}/chat/completions",
                 cloud.base(upstream, "compat")
             ))
+        } else if let Some(access) = &copilot {
+            if !access.allows(&body["model"]) {
+                return Err(Failure::new(
+                    404,
+                    "model is absent from native provider catalog",
+                ));
+            }
+            gateway
+                .client
+                .post(format!("{}/chat/completions", access.base))
         } else if self.id == azure::ID {
             wire["model"] = json!(azure::deployment(upstream, &model.id));
             gateway.client.post(azure::url(upstream, false)?)
@@ -459,6 +484,8 @@ impl Provider {
         .timeout(Duration::from_secs(120));
         let mut request = if let Some(cloud) = cloud {
             cloud.authenticate(request)
+        } else if let Some(access) = copilot {
+            access.authenticate(request, &body)
         } else {
             request.bearer_auth(key)
         };

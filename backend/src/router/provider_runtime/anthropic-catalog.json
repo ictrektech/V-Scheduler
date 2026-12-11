@@ -327,5 +327,15 @@
   {"id":"zai/glm-5.3-fast","provider":"vercel-ai-gateway","context":1048576,"maxTokens":262144,"textOnly":true},
   {"id":"zai/glm-5.3-flash","provider":"vercel-ai-gateway","context":1000000,"maxTokens":131000},
   {"id":"zai/glm-5.3-flashx","provider":"vercel-ai-gateway","context":1000000,"maxTokens":131072},
-  {"id":"zai/glm-5v-turbo","provider":"vercel-ai-gateway","context":200000,"maxTokens":128000}
+  {"id":"zai/glm-5v-turbo","provider":"vercel-ai-gateway","context":200000,"maxTokens":128000},
+  {"id":"claude-fable-5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-fable-5.1","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"omitDisabled":true,"effort":{"off":null,"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-haiku-4.5","provider":"github-copilot","context":200000,"maxTokens":64000,"noEagerInput":true},
+  {"id":"claude-opus-4.7","provider":"github-copilot","context":1000000,"maxTokens":32000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max","minimal":"low"}},
+  {"id":"claude-opus-4.8","provider":"github-copilot","context":1000000,"maxTokens":64000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max","minimal":"low"}},
+  {"id":"claude-opus-5","provider":"github-copilot","context":1000000,"maxTokens":64000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max","minimal":"low"}},
+  {"id":"claude-opus-5.5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"omitDisabled":true,"effort":{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":"max"}},
+  {"id":"claude-sonnet-4.6","provider":"github-copilot","context":1000000,"maxTokens":32000,"adaptive":true,"effort":{"max":"max","minimal":"low"}},
+  {"id":"claude-sonnet-5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"effort":{"xhigh":"xhigh","max":"max"}},
+  {"id":"claude-sonnet-5.5","provider":"github-copilot","context":1000000,"maxTokens":128000,"adaptive":true,"temperatureUnsupported":true,"effort":{"xhigh":"xhigh","max":"max"}}
 ]

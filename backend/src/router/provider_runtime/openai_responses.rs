@@ -17,6 +17,7 @@ fn settings(provider: &str) -> Option<(&'static str, &'static str)> {
         opencode::ZEN => Some(("https://opencode.ai/zen/v1", opencode::KEY)),
         opencode::GO => Some(("https://opencode.ai/zen/go/v1", opencode::KEY)),
         codex::ID => Some((codex::BASE, "")),
+        copilot::ID => Some((copilot::BASE, copilot::KEY)),
         _ => None,
     }
 }
@@ -64,11 +65,13 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
-    let compatible_auth = if upstream.provider == codex::ID {
-        codex::supports(upstream)
-    } else {
-        upstream.provider_credentials["type"] != "oauth"
-            && credential_environment_supported(upstream, env)
+    let compatible_auth = match upstream.provider.as_str() {
+        codex::ID => codex::supports(upstream),
+        copilot::ID => copilot::supports(upstream),
+        _ => {
+            upstream.provider_credentials["type"] != "oauth"
+                && credential_environment_supported(upstream, env)
+        }
     };
     if !compatible_auth
         || (upstream.provider == PROVIDER
@@ -78,7 +81,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         return false;
     }
     if operation == "models" {
-        return true;
+        return upstream.provider != copilot::ID;
     }
     let Some(model) = model_for(&upstream.provider, body) else {
         return false;
@@ -377,7 +380,12 @@ pub(super) async fn call(
     } else {
         None
     };
-    let key = if codex.is_none() {
+    let copilot = if upstream.provider == copilot::ID {
+        Some(copilot::access(gateway, upstream).await?)
+    } else {
+        None
+    };
+    let key = if codex.is_none() && copilot.is_none() {
         provider_key_from_env(upstream, &[env_key])?
     } else {
         ""
@@ -399,6 +407,17 @@ pub(super) async fn call(
     let mut wire = request(&body, model)?;
     let request = if let Some(access) = codex {
         access.request(gateway, upstream)
+    } else if let Some(access) = copilot {
+        if !access.allows(&body["model"]) {
+            return Err(Failure::new(
+                404,
+                "model is absent from native provider catalog",
+            ));
+        }
+        access.authenticate(
+            gateway.client.post(format!("{}/responses", access.base)),
+            &body,
+        )
     } else if upstream.provider == cloudflare::GATEWAY {
         let access = cloudflare::credentials(upstream)?;
         access.authenticate(
