@@ -42,6 +42,8 @@ Acceptance includes every original gateway feature, all automatic discoverers, g
 
 On a synchronized Linux build host run `cargo test --locked --manifest-path backend/Cargo.toml`, build the candidate binary under `~/dev/build/V-Scheduler/cargo`, then run `scripts/e2e-api-contract.py`. This uses one actual Rust process, isolated PostgreSQL, synthetic identity/model endpoints and protected temporary data. For model management acceptance, run `cargo test --locked --manifest-path backend/Cargo.toml --test model_hub_acceptance -- model_hub_acceptance --exact --ignored`. Set `SCHEDULER_TEST_BINARY` to override the candidate binary or `SCHEDULER_TEST_MODEL_HUB_IMAGE` to test a preloaded runtime image. Installed-host model calls and recovery checks remain separate acceptance requirements.
 
+Run `cargo test --locked --manifest-path backend/Cargo.toml --test local_install -- --ignored` on a build host to verify automatic local registration, live CPU and memory reports, and stable worker identity across a restart. Set `SCHEDULER_TEST_PG_IMAGE` to a preloaded PostgreSQL image and, on a GPU host, set `SCHEDULER_EXPECT_GPU` to the expected GPU memory type.
+
 ## Source ownership
 
 Rust gateway: `backend/src/router/`; scheduler: `backend/src/controller.rs` and related modules; model workspace: `backend/src/modelhub/`; Vue UI: `frontend/`. The original Go implementation is retained in Git history; `gateway/docs/` contains protocol and historical verification references.
