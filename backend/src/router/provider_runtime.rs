@@ -119,6 +119,14 @@ fn estimated_tokens(context: &Value) -> u64 {
 
 pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->Api<reqwest::Response> {
     validate(&u.provider,&u.provider_credentials)?;
+    if u.provider == "typesafe" {
+        provider_key_from_env(u, &["TYPESAFE_API_KEY"])?;
+        return if operation == "models" {
+            Ok(native_stream::response(200, "application/json", r#"{"models":[],"catalog":true}"#))
+        } else {
+            Err(Failure::new(404, "model is absent from native provider catalog; use the TypeSafe protocol for classifiers"))
+        };
+    }
     if bedrock::supports(u) { return bedrock::call(u,operation,body).await; }
     if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
     if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
@@ -174,6 +182,26 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     let response=axum::http::Response::builder().status(status).header("content-type",content_type)
         .body(reqwest::Body::wrap_stream(stream)).unwrap();
     Ok(reqwest::Response::from(response))
+}
+
+#[cfg(test)]
+mod classifiers {
+    use super::*;
+
+    #[tokio::test]
+    async fn typesafe_classifier_catalog_is_not_reported_as_chat() {
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let mut upstream = Upstream { provider: "typesafe".into(), ..Default::default() };
+        let missing = response(&gateway, &upstream, "models", json!({})).await.unwrap_err();
+        assert_eq!(missing.status, 401);
+        upstream.provider_credentials = json!({"env":{"TYPESAFE_API_KEY":"fixture"}});
+        let catalog: Value = response(&gateway, &upstream, "models", json!({})).await.unwrap().json().await.unwrap();
+        assert_eq!(catalog, json!({"models":[],"catalog":true}));
+        let error = response(&gateway, &upstream, "chat", json!({"model":"jev-latest"})).await.unwrap_err();
+        assert_eq!(error.status, 404);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 pub(super) fn upstream_failure(status:u16,message:&str)->Failure {
     let mut error=Failure::new(status,message);
