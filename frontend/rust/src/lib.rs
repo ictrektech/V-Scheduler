@@ -1,3 +1,5 @@
+#[cfg(any(target_arch = "wasm32", test))]
+mod diagnostics;
 #[cfg(target_arch = "wasm32")]
 mod speed;
 
@@ -88,6 +90,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn speed_series() -> u64 {
         run(super::speed::series)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn diagnostic_view() -> u64 {
+        run(super::diagnostics::render)
     }
 }
 

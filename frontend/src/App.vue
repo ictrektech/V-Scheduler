@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import DiagnosticLogs from './DiagnosticLogs.vue'
+import {mountDiagnosticView} from './diagnostic-view'
 import {renderOperationContract} from './api-contract.js'
 import {isSessionError,recordDiagnostic} from './diagnostics.js'
 import AboutDialog from './AboutDialog.vue'
@@ -35,6 +35,10 @@ type Reservation={attempt_id:string,task_id:string,node_id:string,state:string,r
 const locale=ref<Locale>('en'),preference=ref<Preference>('auto')
 const language=createLocaleController({window,document,navigator,storage:localStorage},(value, currentPreference)=>{locale.value=value;preference.value=currentPreference})
 const t=(source:string)=>locale.value==='zh-CN'?source:translateAdditional('scheduler', source, locale.value) || messages[source]?.[locale.value==='zh-TW'?1:0] || source
+const diagnosticHost = ref<HTMLElement | null>(null)
+watch([diagnosticHost, locale], ([host, language], _, onCleanup) => {
+ if (host) onCleanup(mountDiagnosticView(host, t, language))
+}, {flush:'post'})
 const demo=ref(false)
 const appVersion=ref('')
 const errorRequestId=ref('')
@@ -319,7 +323,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
    <section v-if="page==='overview'&&connected" class="unified-summary panel"><button class="quiet" @click="openPage('resources')">{{t('就绪节点')}} {{nodes.filter(n=>nodeHealth(n)==='ready').length}} / {{nodes.length}}</button><button class="quiet" @click="openPage('resources')">{{t('正在执行')}} {{active}}</button><button class="quiet" @click="openPage('resources')">{{t('等待队列')}} {{queued}}</button><span>{{t('外部云模型不占本地资源预约')}}</span></section>
    <div v-if="page==='api'" class="documentation-tabs api-tabs"><button :class="{current:docMode==='gateway'}" @click="docMode='gateway'">{{t('模型与网关 API')}}</button><button :class="{current:docMode==='scheduler'}" :aria-pressed="docMode==='scheduler'" @click="docMode='scheduler'">{{t('调度管理 API')}}</button><button :class="{current:docMode==='model-hub'}" @click="docMode='model-hub'">{{t('模型管理 API')}}</button><button :class="{current:docMode==='image-hub'}" @click="docMode='image-hub'">{{t('镜像仓库 API')}}</button><button :class="{current:docMode==='guide'}" @click="docMode='guide'">{{t('应用接入')}}</button><button :class="{current:transferDocs}" :aria-pressed="transferDocs" @click="docMode='weight-transfer'">{{t('跨节点模型权重传输')}}</button></div>
    <AutoRouting v-if="page==='auto'" :t="t"/>
-   <DiagnosticLogs v-if="page==='logs'" :t="t" :locale="locale"/>
+   <div v-if="page==='logs'" ref="diagnosticHost"></div>
    <ModelHub v-if="page==='model-hub'" :locale="locale" :t="t" :target-service="targetService" @service-focused="targetService=''" @weight-docs="page='api';docMode='weight-transfer'"/>
    <ModelHub v-if="page==='api'&&docMode==='model-hub'" :locale="locale" :t="t" docs-only/>
    <ImageRegistryApiDocs v-if="page==='api'&&docMode==='image-hub'" :t="t"/>
