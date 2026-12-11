@@ -2506,8 +2506,7 @@ fn native_provider_configuration_is_validated_and_credentials_are_scoped() {
 }
 
 #[tokio::test]
-#[ignore = "requires pinned pi-ai installation and V_SCHEDULER_PROVIDER_RUNTIME"]
-async fn native_provider_end_to_end_preserves_gateway_conversion_and_privacy() {
+async fn native_deepseek_end_to_end_preserves_gateway_conversion_and_privacy() {
     let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address=listener.local_addr().unwrap();
     let server=tokio::spawn(async move {
@@ -2538,7 +2537,7 @@ async fn native_provider_end_to_end_preserves_gateway_conversion_and_privacy() {
     let rejected=manage::handle(&g,&principal("alice"),request).await.err().unwrap();assert_eq!(rejected.status,400);
     assert_eq!(g.registry.lock().unwrap().upstreams["native"].base_url,format!("http://{address}/v1"));
     assert_eq!(g.usage.lock().unwrap().len(),6);assert_eq!(g.registry.lock().unwrap().inflight["native"],0);
-    let mut missing=upstream("missing-native-key");missing.protocol="pi".into();missing.provider="openai-codex".into();
+    let mut missing=upstream("missing-native-key");missing.protocol="pi".into();missing.provider="deepseek".into();
     let auth_error=provider_runtime::models(&g,&missing).await.err().unwrap();assert_eq!(auth_error.status,401);assert_eq!(auth_error.code.as_deref(),Some("PROVIDER_AUTH_REQUIRED"));
     server.abort();std::fs::remove_dir_all(root).unwrap();
 }
@@ -3262,6 +3261,39 @@ fn remote_ollama_admission_keeps_model_digest_and_node_origin_bound() {
         json!({"max_tokens":1,"max_completion_tokens":2}), json!({"max_completion_tokens":131073}),
     ] {
         assert!(lease::validate(&approval, &remote, &mut invalid, 128).is_err());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires an authorized DeepSeek API key file and upstream network access"]
+async fn native_deepseek_live_inference_uses_rust_transport() {
+    let path = std::env::var_os("V_SCHEDULER_TEST_DEEPSEEK_KEY_FILE")
+        .expect("missing DeepSeek test credential file");
+    let mut upstream = upstream("deepseek-live");
+    upstream.protocol = "pi".into();
+    upstream.provider = "deepseek".into();
+    upstream.base_url = "https://api.deepseek.com".into();
+    upstream.api_key = std::fs::read_to_string(path).unwrap().trim().to_owned();
+    assert!(!upstream.api_key.is_empty());
+    let root = temp();
+    let gateway = gateway(&root, Router::new());
+    let listed = provider_runtime::models(&gateway,&upstream).await.unwrap();
+    assert!(listed.iter().any(|row| row.id == "deepseek-flash"));
+    for stream in [false,true] {
+        let body = json!({"model":"deepseek-flash","max_tokens":12,"stream":stream,
+            "messages":[{"role":"user","content":"Reply with only the digit 7."}]});
+        let response = provider_runtime::response(&gateway,&upstream,"chat",body).await.unwrap();
+        assert_eq!(response.status(),StatusCode::OK);
+        let output = response.text().await.unwrap();
+        assert!(!output.contains(&upstream.api_key));
+        if stream {
+            assert!(output.contains("\"content\":\"7\""));
+            assert!(output.ends_with("data: [DONE]\n\n"));
+        } else {
+            let output: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(output["choices"][0]["message"]["content"].as_str().map(str::trim),Some("7"));
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }

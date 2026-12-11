@@ -54,7 +54,7 @@ fn values<'a>(value: &'a Value, error: &str) -> Result<&'a [Value], String> {
         .ok_or_else(|| error.to_owned())
 }
 
-fn context(body: &Value, model: &Value) -> Result<Value, String> {
+pub(crate) fn context(body: &Value, model: &Value) -> Result<Value, String> {
     let messages = body["messages"]
         .as_array()
         .filter(|items| !items.is_empty())
@@ -157,7 +157,7 @@ const OPENAI: [&str; 4] = [
     "openai-codex-responses",
 ];
 
-fn options(body: &Value, model: &Value) -> Result<Value, String> {
+pub(crate) fn options(body: &Value, model: &Value) -> Result<Value, String> {
     let mut options = json!({"maxRetries":0,"timeoutMs":120000,"transport":"sse"});
     if let Some(value) = body.get("temperature") {
         options["temperature"] = value.clone();
@@ -227,7 +227,7 @@ fn finish_reason(reason: &Value) -> &'static str {
     }
 }
 
-struct Adapter {
+pub(crate) struct Adapter {
     id: String,
     body: Value,
     started: bool,
@@ -235,7 +235,7 @@ struct Adapter {
 }
 
 impl Adapter {
-    fn new(body: Value) -> Self {
+    pub(crate) fn new(body: Value) -> Self {
         Self {
             id: format!("chatcmpl-{}", uuid::Uuid::new_v4()),
             body,
@@ -286,7 +286,7 @@ impl Adapter {
                "choices":[{"index":0,"message":reply,"finish_reason":finish_reason(&message["stopReason"])}],"usage":usage(&message["usage"])})
     }
 
-    fn event(&mut self, event: &Value) -> Option<String> {
+    pub(crate) fn event(&mut self, event: &Value) -> Option<String> {
         let kind = event["type"].as_str()?;
         if self.body["stream"] != true {
             return (kind == "done").then(|| self.completion(&event["message"]).to_string());

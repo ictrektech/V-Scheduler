@@ -1,6 +1,6 @@
 # Provider catalog and runtime
 
-Models.dev supplies the catalog in `models-dev/`. The pinned pi-ai SDK handles provider transport and OAuth in `worker.mjs`.
+Models.dev supplies the catalog in `models-dev/`. Rust handles DeepSeek chat streaming and discovery for direct API-key credentials. The pinned pi-ai SDK handles the other provider transports and OAuth in `worker.mjs`.
 The private Rust provider adapter validates requests, converts messages and options,
 and emits OpenAI JSON or SSE from SDK events. Rust also reads and atomically
 persists OAuth refresh results in files with mode `0600`. Rust also validates

@@ -1,5 +1,7 @@
 //! Opt-in pi-ai boundary. One isolated child per operation keeps provider
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
+mod deepseek;
+
 use super::*;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -39,6 +41,7 @@ fn auth_lock(key:String)->Arc<tokio::sync::Mutex<()>> {
 }
 pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->Api<reqwest::Response> {
     validate(&u.provider,&u.provider_credentials)?;
+    if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
     let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
     let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");
     let adapter = match std::env::var_os("V_SCHEDULER_ADAPTER_BINARY") {
