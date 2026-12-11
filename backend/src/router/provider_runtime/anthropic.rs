@@ -14,6 +14,12 @@ struct Model {
     sdk_only: bool,
     #[serde(default)]
     temperature_unsupported: bool,
+    #[serde(default)]
+    adaptive: bool,
+    #[serde(default)]
+    extended_effort: bool,
+    #[serde(default)]
+    small_context: bool,
 }
 
 fn catalog() -> &'static [Model] {
@@ -38,11 +44,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return true;
     }
-    if model(body).is_none_or(|model| model.sdk_only)
-        || body
-            .get("reasoning_effort")
-            .is_some_and(|effort| effort != "off")
-    {
+    if model(body).is_none_or(|model| model.sdk_only) {
         return false;
     }
     let mut conversation_started = false;
@@ -93,6 +95,99 @@ fn wire_block(block: &Value) -> Value {
     }
 }
 
+fn estimated_tokens(context: &Value) -> u64 {
+    let length =
+        |value: &Value| value.as_str().map_or(0, |text| text.encode_utf16().count()) as u64;
+    context["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| {
+            let count = if message["role"] == "system" {
+                length(&message["content"])
+            } else {
+                message["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|block| match block["type"].as_str() {
+                        Some("text") => length(&block["text"]),
+                        Some("thinking") => length(&block["thinking"]),
+                        Some("toolCall") => {
+                            length(&block["name"])
+                                + block["arguments"].to_string().encode_utf16().count() as u64
+                        }
+                        _ => 4_800,
+                    })
+                    .sum()
+            };
+            (count * 2).div_ceil(7)
+        })
+        .sum()
+}
+
+struct Thinking {
+    tokens: u64,
+    mode: Value,
+    effort: Option<&'static str>,
+    interleaved: bool,
+}
+
+fn thinking(context: &Value, options: &Value, model: &Model) -> Thinking {
+    let window: u64 = if model.small_context {
+        200_000
+    } else {
+        1_000_000
+    };
+    let available = window
+        .saturating_sub(estimated_tokens(context) + 4_096)
+        .max(1);
+    let tokens = options["maxTokens"]
+        .as_u64()
+        .unwrap_or(model.max_tokens)
+        .clamp(1, available);
+    match options["reasoning"].as_str() {
+        None => Thinking {
+            tokens,
+            mode: json!({"type":"disabled"}),
+            effort: None,
+            interleaved: false,
+        },
+        Some(level) if model.adaptive => {
+            let effort = match level {
+                "minimal" | "low" => "low",
+                "medium" => "medium",
+                "xhigh" if model.extended_effort => "xhigh",
+                "max" => "max",
+                _ => "high",
+            };
+            Thinking {
+                tokens,
+                mode: json!({"type":"adaptive","display":"summarized"}),
+                effort: Some(effort),
+                interleaved: false,
+            }
+        }
+        Some(level) => {
+            let budget = match level {
+                "minimal" => 1024,
+                "low" => 2048,
+                "medium" => 8192,
+                _ => 16384,
+            };
+            let tokens = (tokens + budget).min(model.max_tokens).min(available);
+            let budget = budget.min(tokens.saturating_sub(1024));
+            Thinking {
+                tokens,
+                mode: json!({"type":"enabled","budget_tokens":if budget > 0 { budget } else { 1024 },
+                "display":"summarized"}),
+                effort: None,
+                interleaved: true,
+            }
+        }
+    }
+}
+
 fn request(body: &Value, model: &Model) -> Api<Value> {
     let metadata = json!({"api":"anthropic-messages","provider":PROVIDER,"id":model.id});
     let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
@@ -138,16 +233,22 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         last["content"].as_array_mut().unwrap().last_mut().unwrap()["cache_control"] =
             cache.clone();
     }
+    let thinking = thinking(&context, &options, model);
     let mut request = json!({"model":model.id,"messages":messages,"stream":true,
-        "max_tokens":options["maxTokens"].as_u64().unwrap_or(model.max_tokens).max(1),
-        "thinking":{"type":"disabled"}});
+        "max_tokens":thinking.tokens,"thinking":thinking.mode});
+    if let Some(effort) = thinking.effort {
+        request["output_config"] = json!({"effort":effort});
+    }
+    if thinking.interleaved {
+        request["betas"] = json!(["interleaved-thinking-2025-05-14"]);
+    }
     if !system.is_empty() {
         request["system"] =
             json!([{"type":"text","text":system.join("\n\n"),"cache_control":cache}]);
     }
     if let Some(temperature) = options
         .get("temperature")
-        .filter(|_| !model.temperature_unsupported)
+        .filter(|_| !model.temperature_unsupported && request["thinking"]["type"] == "disabled")
     {
         request["temperature"] = temperature.clone();
     }
@@ -247,27 +348,52 @@ pub(super) async fn call(
     } else {
         &upstream.base_url
     };
-    let response = gateway
+    let mut body_wire = request(&body, model)?;
+    let mut request = gateway
         .client
         .post(format!("{}/v1/messages", base.trim_end_matches('/')))
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
-        .timeout(Duration::from_secs(120))
-        .json(&request(&body, model)?)
-        .send()
-        .await
-        .map_err(|error| {
-            Failure::new(
-                if error.is_timeout() { 504 } else { 502 },
-                "native provider request failed",
-            )
-        })?;
+        .timeout(Duration::from_secs(120));
+    if let Some(beta) = body_wire["betas"][0].as_str() {
+        request = request.header("anthropic-beta", beta);
+        body_wire.as_object_mut().unwrap().remove("betas");
+    }
+    let response = request.json(&body_wire).send().await.map_err(|error| {
+        Failure::new(
+            if error.is_timeout() { 504 } else { 502 },
+            "native provider request failed",
+        )
+    })?;
     native_stream::translate(response, body, translate).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maps_budget_and_adaptive_thinking_with_compatible_sampling() {
+        let mut body = json!({
+            "model":"claude-haiku-4-5","messages":[{"role":"user","content":"Question"}],
+            "max_tokens":128,"reasoning_effort":"medium","temperature":0.4,
+        });
+        let first = request(&body, model(&body).unwrap()).unwrap();
+        assert_eq!(
+            first["thinking"],
+            json!({"type":"enabled","budget_tokens":7296,"display":"summarized"})
+        );
+        assert_eq!(first["max_tokens"], 8320);
+        assert!(first.get("temperature").is_none());
+        body["model"] = json!("claude-opus-4-7");
+        body["reasoning_effort"] = json!("xhigh");
+        let second = request(&body, model(&body).unwrap()).unwrap();
+        assert_eq!(second["thinking"]["type"], "adaptive");
+        assert_eq!(second["output_config"]["effort"], "xhigh");
+        assert_eq!(second["max_tokens"], 128);
+        assert!(second.get("betas").is_none());
+        assert!(second.get("temperature").is_none());
+    }
 
     #[tokio::test]
     async fn preserves_messages_tools_usage_and_stream_completion() {

@@ -819,7 +819,7 @@ Messages 示例去掉 `"stream":true` 即返回 JSON。工具和图像输入取�
 
 原生 SDK 例子：`{"name":"DeepSeek Native","kind":"cloud","protocol":"pi","provider":"deepseek","base_url":"https://api.deepseek.com","api_key":"<provider-key>"}`。OAuth 继续使用已授权的 `{"type":"oauth","access":"...","refresh":"...","expires":<Unix毫秒>,...}`；pi-ai 执行供应商刷新，原来的私有缓存、凭据作用域和 0600 权限保留。初次授权仍由供应商支持的客户端完成，应用不新增登录向导。Bedrock/Vertex/Azure/Cloudflare 的区域、项目和账号配置沿用原 `provider_credentials.env`，不继承其他连接的凭据。
 
-Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek 的直接 API Key 和指定 Gemini、Claude 模型的 API Key 请求由 Rust 直接发送。Claude 的文本、内嵌图片及函数工具调用继续使用相同的 Chat Completions 请求格式；带 OAuth、环境变量鉴权或高级思考参数的 Claude 请求走镜像内固定版本的 SDK。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
+Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek 的直接 API Key 和指定 Gemini、Claude 模型的 API Key 请求由 Rust 直接发送。Claude 的文本、内嵌图片、函数工具调用和受支持模型的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。OAuth、环境变量鉴权及需要管理多轮思考状态的 Claude 请求由镜像内固定版本的 SDK 处理。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
 
 ### 能力与验证边界
 
