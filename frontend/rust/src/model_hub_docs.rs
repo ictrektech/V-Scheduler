@@ -606,3 +606,45 @@ mod tests {
         assert!(!html.contains(" data-value=\"GET /api/v1/health\""));
     }
 }
+
+const TABS: &[(&str, &str)] = &[
+    ("models", "本地模型"),
+    ("pull", "拉取模型"),
+    ("import", "压缩包导入"),
+    ("tasks", "下载任务"),
+    ("runtime", "推理服务"),
+    ("lifecycle", "模型接入状态"),
+    ("references", "别名与引用"),
+    ("layout", "路径与应用接入"),
+];
+
+pub(crate) fn tabs(bytes: &[u8]) -> Value {
+    let Ok(input) = serde_json::from_slice::<Value>(bytes) else {
+        return Value::Null;
+    };
+    let event = &input["event"];
+    if event["type"] == "labels" {
+        return json!(
+            std::iter::once("模型管理")
+                .chain(TABS.iter().map(|(_, label)| *label))
+                .collect::<Vec<_>>()
+        );
+    }
+    let labels = &input["labels"];
+    let label = |key: &str| escape_markup(labels[key].as_str().unwrap_or(key));
+    let current = &input["context"]["tab"];
+    let mut html = format!(
+        r#"<nav class="hub-tabs" aria-label="{}">"#,
+        label("模型管理")
+    );
+    let mut effects = Vec::new();
+    for (tab, title) in TABS {
+        let active = if current == *tab { "current" } else { "" };
+        write!(html,r#"<button class="{active}" type="button" data-action="tab" data-focus="{tab}" data-value="{tab}">{}</button>"#,label(title)).unwrap();
+        if event["type"] == "tab" && event["value"] == *tab {
+            effects.push(json!({"kind":"notify","name":"tab","value":tab}));
+        }
+    }
+    html.push_str("</nav>");
+    json!({"html":html,"state":null,"effects":effects})
+}

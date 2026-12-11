@@ -29,11 +29,15 @@ mod model_downloads;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_hub_docs;
 #[cfg(any(target_arch = "wasm32", test))]
+mod model_inventory;
+#[cfg(any(target_arch = "wasm32", test))]
 mod model_lifecycle;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_options;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_references;
+#[cfg(any(target_arch = "wasm32", test))]
+mod model_runtime;
 #[cfg(any(target_arch = "wasm32", test))]
 mod node_identity;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -249,6 +253,11 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn model_hub_tabs() -> u64 {
+        run(super::model_hub_docs::tabs)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn model_hub_guide() -> u64 {
         run(super::model_hub_docs::guide)
     }
@@ -266,6 +275,16 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn managed_nodes() -> u64 {
         run(super::managed_nodes::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_runtime() -> u64 {
+        run(super::model_runtime::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_inventory() -> u64 {
+        run(super::model_inventory::update)
     }
 
     #[unsafe(no_mangle)]
