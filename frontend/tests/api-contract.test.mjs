@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderOperationContract,schemaRows,resolveSchema} from '../src/api-contract.js';
+import {readFile} from 'node:fs/promises';
+import {apiContractRenderer} from '../src/api-contract.js';
+const wasm = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url));
+const {instance} = await WebAssembly.instantiate(wasm);
+const {operation:renderOperationContract,schemaRows,resolveSchema,paths} = apiContractRenderer(instance);
 test('nested optional fields, unions, maps and escaped refs preserve their contracts',()=>{
  const spec={components:{schemas:{'A/B':{type:'object',required:['id'],properties:{id:{type:'string'},items:{type:'array',items:{anyOf:[{type:'integer'},{type:'null'}]}}}}}}};
  const rows=schemaRows(spec,{$ref:'#/components/schemas/A~1B'});
@@ -19,6 +23,7 @@ test('response docs render all statuses and escape schema content without mutati
  assert(html.includes('$.api_key'));
  assert(!html.includes('<script>'));assert(!html.includes('<img'));
  assert.equal(JSON.stringify(operation),original);
+ assert.equal(paths({paths:{'/example':{get:operation}}})['/example'].get,html);
  assert(renderOperationContract({},operation,'zh-CN').includes('响应字段'));
 });
 test('an optional query value does not become required in the field table',()=>{

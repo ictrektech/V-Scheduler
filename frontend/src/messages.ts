@@ -557,6 +557,8 @@ export const messages:Record<string,[string,string]>={
 "登录未完成，请重试。":["Sign-in could not finish. Try again.", "登入未完成，請重試。"],
 "正在等待调度服务恢复，页面会自动重新连接。":["Waiting for the scheduler service. This page will reconnect automatically.", "正在等待排程服務恢復，頁面會自動重新連線。"],
 "正在加载接口文档":["Loading the API reference", "正在載入 API 文件"],
+"文档加载失败":["Could not load the API reference.", "無法載入 API 文件。"],
+"加载失败":["Loading failed.", "載入失敗。"],
 "接口文档暂时无法读取，正在重试。":["Could not load the API reference. Retrying.", "暫時無法讀取 API 文件，正在重試。"],
 "接口文档暂时无法更新，当前显示上次读取的版本。":["Could not refresh the API reference. Showing the last loaded version.", "暫時無法更新 API 文件，目前顯示最近載入的版本。"],
 "重试读取":["Retry loading", "重試讀取"],

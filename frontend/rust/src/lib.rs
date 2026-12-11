@@ -1,3 +1,5 @@
+#[cfg(target_arch = "wasm32")]
+mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
 mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -118,6 +120,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn deployment_examples() -> u64 {
         run(super::deployment_examples::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn api_contract() -> u64 {
+        run(super::api_contract::render)
     }
 }
 

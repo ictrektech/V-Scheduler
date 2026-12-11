@@ -1,5 +1,5 @@
 import { bindSpeedTooltips, speedSeriesParser } from './model-speed.js';
-import {renderOperationContract} from '../api-contract.js';
+import {loadApiContractRenderer} from '../api-contract.js';
 import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
 import { catalogNodeName, catalogNodes, groupCatalog, sourceLabel } from './model-catalog.js';
 import {apiError,authenticatedFetch,isTemporaryReadFailure,lanBaseURL} from '../http-client.js';
@@ -2063,10 +2063,16 @@ const app = {
     // Clear the previous-language payload immediately while the new one loads.
     VRouterI18n.bind($("apidocIdentity"), "innerHTML", () => "");
     if(!previousHTML)VRouterI18n.bind(container, "innerHTML", () => `<div class="empty">${VRouterI18n.t("文档加载中…")}</div>`);
-    let doc, contract;
+    let doc, contracts;
     try {
-      [doc, contract] = await Promise.all([this.api("GET", `/api/v1/apidoc?lang=${lang}`), this.api("GET", `/api/v1/openapi.json?lang=${lang}`)]);
+      const [description, contract, renderer] = await Promise.all([
+        this.api("GET", `/api/v1/apidoc?lang=${lang}`),
+        this.api("GET", `/api/v1/openapi.json?lang=${lang}`),
+        loadApiContractRenderer(),
+      ]);
       if (request !== this.apiDocRequest) return;
+      doc = description;
+      contracts = renderer.paths(contract, lang);
     } catch (err) {
       if(isSessionError(err)||isTemporaryReadFailure(err)){
         if(request!==this.apiDocRequest)return;
@@ -2126,7 +2132,7 @@ const app = {
             <span class="auth-tag">${esc(authLabel[e.auth] || e.auth)}</span>
           </summary>
           <div class="ep-desc">${esc(e.desc)}</div>
-          ${renderOperationContract(contract, contract.paths?.[e.path.replaceAll('...}', '}')]?.[e.method.toLowerCase()], lang)}
+          ${contracts[e.path.replaceAll('...}', '}')]?.[e.method.toLowerCase()] || ""}
           ${e.example ? `<pre class="ep-example" data-copy="${esc(e.example)}">${esc(e.example)}</pre>
             <button class="btn" onclick="app.copyExample(this)">${VRouterI18n.t("复制示例")}</button>` : ""}
         </details>`,
