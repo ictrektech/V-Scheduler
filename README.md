@@ -383,6 +383,10 @@ Agent 是本应用在节点上运行的资源采集与任务执行后台进程�
 
 ### 任务跟踪与排查
 
+升级后若旧任务引用的执行器未配置，Agent 会继续上报节点资源并保留该任务的恢复记录。恢复原执行器配置后，Agent 会重新检查该任务。资源预留在执行端确认停止后释放。此行为沿用现有心跳和任务 API，路由与字段不变。
+
+If an older task references an executor missing from the configuration after an upgrade, the Agent keeps reporting node resources and retains the task's recovery journal. Restore the executor configuration to let the Agent reconcile the task. The reservation is released after the executor confirms it has stopped. The heartbeat and task API routes and fields are unchanged.
+
 点击任务的业务 ID 打开详情，概览、状态时间线和执行历史每 2.5 秒持续更新，切换页签保留位置。时间线展示数据库中已保存的状态版本、时间和进度快照，可加载更早事件；执行历史区分每次分配、确认停止及资源占用时长。失败任务显示当前是否允许重试，重试仍保留在原任务历史中。排队详情列出完整等待原因及检查建议，不把已等待时长当作开始时间预测。
 
 任务列表支持状态、应用、节点组合筛选，并搜索业务任务 ID、调度任务 ID、应用和执行器。默认加载最近 200 条；存在更早任务时明确标记筛选范围，并提供“加载更早任务”。打开的详情独立查询原任务，不随列表翻页消失。

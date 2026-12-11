@@ -157,6 +157,68 @@ fn jetson_gpu_utilization() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::{cpu_load, jetson_load_percent, parse_cpu_sample};
+
+    #[tokio::test]
+    async fn unknown_executor_keeps_reporting_resources_and_preserves_command() {
+        use axum::{Json, Router, extract::State, http::Uri};
+        use serde_json::{Value, json};
+        use std::sync::{Arc, Mutex};
+
+        let heartbeats = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let unexpected = Arc::new(Mutex::new(Vec::<String>::new()));
+        let app = Router::new().fallback({
+            let unexpected = unexpected.clone();
+            move |State(heartbeats): State<Arc<Mutex<Vec<Value>>>>, uri: Uri, Json(body): Json<Value>| {
+                let unexpected = unexpected.clone();
+                async move {
+                    if uri.path().ends_with("/heartbeat") {
+                        heartbeats.lock().unwrap().push(body["report"].clone());
+                    } else if !uri.path().ends_with("/commands/claim") {
+                        unexpected.lock().unwrap().push(uri.path().into());
+                    }
+                    Json(json!({"data":{"commands":[]}}))
+                }
+            }
+        }).with_state(heartbeats.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let root = std::env::temp_dir().join(format!("unknown-executor-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        let journal = root.join("journal.json");
+        let pending = json!({"session_id":"fixture","command":{
+            "command_id":"task:1","task_id":"task","attempt_id":"attempt","fence":1,
+            "executor_id":"legacy-executor","parameters":{},"lease_seconds":30,"cancel":true
+        }});
+        std::fs::write(&journal, serde_json::to_vec(&pending).unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&json!({
+            "controller":base,"node_id":"fixture","token":"synthetic-worker-credential-for-test-only",
+            "journal":journal,"executors":[{"id":"other-executor","url":base,"token":"synthetic"}]
+        })).unwrap()).unwrap();
+
+        let mut agent = tokio::spawn(super::run(path));
+        let reported = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+            loop {
+                if heartbeats.lock().unwrap().iter().any(|report| report["observed_at"].is_string()) {
+                    return true;
+                }
+                tokio::select! {
+                    _ = &mut agent => return false,
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(20)) => {}
+                }
+            }
+        }).await;
+        agent.abort();
+        server.abort();
+        let saved: Value = serde_json::from_slice(&std::fs::read(journal).unwrap()).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(reported.ok(), Some(true), "the agent must report sampled resources with an unknown executor");
+        assert_eq!(saved, pending, "the unresolved attempt must survive recovery");
+        assert!(unexpected.lock().unwrap().is_empty(), "the agent must neither renew nor report an unconfirmed stop");
+    }
+
     #[tokio::test]
     async fn active_execution_refreshes_preemption_and_passes_stop_reason() {
         use axum::{Json, Router, extract::State, http::Uri};
@@ -517,6 +579,7 @@ pub async fn run(path: PathBuf) -> anyhow::Result<()> {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
+    let mut missing_adapter = false;
     loop {
         if let Some(identity) = &mut enrollment {
             if !identity.registered {
@@ -582,8 +645,16 @@ pub async fn run(path: PathBuf) -> anyhow::Result<()> {
             let adapter = cfg.executors.iter().find(|e| e.id == cmd.executor_id);
             let remote = cmd.executor_id.starts_with(crate::model::APPLICATION_BACKEND_EXECUTOR_PREFIX);
             if adapter.is_none() && !remote {
-                anyhow::bail!("command has unknown adapter; reservation remains held");
+                if !missing_adapter {
+                    eprintln!("command has unknown adapter; will retry; reservation remains held");
+                    missing_adapter = true;
+                }
+                // Keep the recovery journal and let the lease expire. The executor
+                // must confirm a native stop before its reservation can be released.
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                continue;
             }
+            missing_adapter = false;
             let lease = post(
                 &client,
                 &format!("{base}/attempts/{}/renew", cmd.attempt_id),
