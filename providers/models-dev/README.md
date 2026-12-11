@@ -14,10 +14,10 @@ or inference endpoints. Existing URLs, IDs and credentials are not rewritten.
 To refresh the bundled data explicitly, run from the repository root:
 
 ```sh
-python3 providers/sync_models_dev.py /path/to/verified-models-dev-snapshot.json
+v-scheduler sync-provider-catalog /path/to/verified-models-dev-snapshot.json
 ```
 
-The script also regenerates the public frontend fallback selector. The server's
+The Rust command also regenerates the public frontend fallback selector. The server's
 `GET /api/v1/provider-catalog` is the live catalog used by the UI. Catalog presence
 is metadata, not proof of model access, availability or successful live inference.
 Non-chat metadata is retained for reference. Existing pi-ai native transports

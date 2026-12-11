@@ -7,6 +7,7 @@ mod gpu;
 mod identity;
 mod inference_runtime;
 mod image_hub_runtime;
+mod pgv_handoff;
 mod local;
 mod managed_nodes;
 mod model;
@@ -26,6 +27,12 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Mode {
+    PreparePgv,
+    SyncProviderCatalog {
+        snapshot: PathBuf,
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+    },
     Controller {
         #[arg(long)]
         config: PathBuf,
@@ -46,15 +53,27 @@ enum Mode {
         config: PathBuf,
     },
 }
+async fn shutdown_signal() -> std::io::Result<()> {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result,
+        _ = terminate.recv() => Ok(()),
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
+        Mode::PreparePgv => pgv_handoff::run(),
+        Mode::SyncProviderCatalog { snapshot, root } => router::sync_snapshot(&root, &snapshot),
         Mode::Controller {
             config,
             database_url,
             listen,
             ui_dir,
         } => {
+            let shutdown = shutdown_signal();
+            tokio::pin!(shutdown);
             let model_hub =
                 if std::env::var("SCHEDULER_EMBEDDED_MODEL_HUB").as_deref() == Ok("true") {
                     let listen =
@@ -87,12 +106,12 @@ async fn main() -> anyhow::Result<()> {
                         );
                     }
                     eprintln!("Scheduler initialization: SCHEDULER_DATABASE_RECOVERY_REQUIRED");
-                    tokio::signal::ctrl_c().await?;
+                    shutdown.as_mut().await?;
                     return Ok(());
                 }
                 tokio::select! {
                     result = bootstrap::wait(config.clone(), &listen, ui_dir.clone(), gateway.as_ref()) => result?,
-                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                    _ = &mut shutdown => return Ok(()),
                 }
                 url = bootstrap::database(&config);
             }
@@ -105,7 +124,7 @@ async fn main() -> anyhow::Result<()> {
             let result = loop {
                 let result = tokio::select! {
                     result=controller::serve(config.clone(),url.clone(),listen.clone(),ui_dir.clone(),gateway.as_ref(),managed)=>result,
-                    _=tokio::signal::ctrl_c()=>break Ok(()),
+                    _=&mut shutdown=>break Ok(()),
                 };
                 if result.is_ok() || gateway.as_ref().is_none_or(router::Runtime::is_ready) {
                     break result;
@@ -121,7 +140,7 @@ async fn main() -> anyhow::Result<()> {
                     // Only an unfinished setup from this release can recreate its own database.
                     tokio::select! {
                         result = bootstrap::wait(config.clone(), &listen, ui_dir.clone(), gateway.as_ref()) => result?,
-                        _ = tokio::signal::ctrl_c() => break Ok(()),
+                        _ = &mut shutdown => break Ok(()),
                     }
                     if let Some(gateway) = gateway.as_ref() {
                         gateway.set_controller(bootstrap::waiting(None), false);
@@ -140,7 +159,7 @@ async fn main() -> anyhow::Result<()> {
                     previous_failure = Some(failure);
                 }
                 let delay = if credentials_failed { 30 } else { 5 };
-                tokio::select! {_=tokio::time::sleep(std::time::Duration::from_secs(delay))=>{},_=tokio::signal::ctrl_c()=>break Ok(())};
+                tokio::select! {_=tokio::time::sleep(std::time::Duration::from_secs(delay))=>{},_=&mut shutdown=>break Ok(())};
             };
             if let Some(gateway) = gateway {
                 gateway.abort();
@@ -155,7 +174,7 @@ async fn main() -> anyhow::Result<()> {
                 inference.abort();
             }
             if let Some(image_hub) = image_hub {
-                image_hub.abort();
+                image_hub.stop().await;
             }
             if let Some(cluster) = cluster {
                 cluster.abort();

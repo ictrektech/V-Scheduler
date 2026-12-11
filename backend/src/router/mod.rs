@@ -21,6 +21,7 @@ mod openai_decisions;
 mod proxy;
 mod provider_runtime;
 mod models_dev;
+pub(crate) use models_dev::sync_snapshot;
 mod queue;
 mod residency;
 mod preload;

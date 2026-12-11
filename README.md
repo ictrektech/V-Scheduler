@@ -343,7 +343,7 @@ controller 中每个 executor 的 `resources` 是单次执行的承诺成本；�
 
 已完成的检查及部署边界见 [MVP 验证记录](docs/validation.md)。
 
-首次安装不要求已有 `database.env`：PGV 与 Scheduler 均读取当前 VOS 主机注入的 `VOS_POSTGRES_PASSWORD`，VOS 管理员打开 Scheduler 时自动创建其专用数据库和随机普通角色，再启动控制器。VOS 应用详情会遮蔽密码，因此不从该接口读取凭据。旧版 PGV 若使用不同密码，可由安装人员在 VOS 主机运行 `python3 ictrek.app/scripts/prepare_pgv.py`，从运行中的 PGV 向 Scheduler 专属 App Storage 写入一次性交接文件；成功后自动删除。PGV 未安装或不可达时保留初始化状态，不回退到 VOS 平台数据库。业务应用和 Agent 使用独立服务身份。
+首次安装不要求已有 `database.env`：PGV 与 Scheduler 均读取当前 VOS 主机注入的 `VOS_POSTGRES_PASSWORD`，VOS 管理员打开 Scheduler 时自动创建其专用数据库和随机普通角色，再启动控制器。VOS 应用详情会遮蔽密码，因此不从该接口读取凭据。旧版 PGV 若使用不同密码，可由安装人员在 VOS 主机运行 `sudo v-scheduler prepare-pgv`，从运行中的 PGV 向 Scheduler 专属 App Storage 写入一次性交接文件；成功后自动删除。PGV 未安装或不可达时保留初始化状态，不回退到 VOS 平台数据库。业务应用和 Agent 使用独立服务身份。
 
 首次配置中断后会继续使用已记录的专用账号。PGV 或 VOS 暂时不可达、PGV 尚未启用或已有初始化正在执行时，只要管理员页面保持打开就会自动重试，间隔逐步增加，最长约 30 秒。错误会显示具体原因与请求 ID。凭据、权限和维护数据库配置错误修正后，点「重试连接」。
 
@@ -670,3 +670,5 @@ Node creation starts monitoring image preparation and delivery, and node lists p
 In **Inference Deployment → Run details → Access configuration**, enable the local proxy and select automatic allocation or a listening port from 31000 through 31100. Use the displayed proxy URL from a client that can reach the mapped TCP port on the VOS host. The host range defaults to 31000–31100. If a host port is occupied at installation, configure 101 consecutive free TCP ports, such as 31200–31300. The display uses the mapped port. ComfyUI uses the root path, and OpenAI services use the deployment’s configured prefix.
 
 Read the proxy state with `GET /inference/runtime/deployments/{id}/access` and configure it with `PUT /inference/runtime/deployments/{id}/local-proxy` and body `{"enabled":true,"port":0}`. These paths are relative to the Scheduler management API root and require the VOS administrator Bearer token. `port` is the desired listener (0 or null uses automatic allocation on creation; an omitted/null port in PUT keeps the current setting). `local_proxy.active_port` is the live listener, and `local_proxy.published_port` is the mapped host port. Both are 0 when inactive. `local_proxy.target` is the upstream and `last_error` explains bind or configuration failures. Ports outside the published listener range are rejected. Requests to the TCP proxy use the model service's own authentication, including its API key when required.
+
+The embedded image registry and Image Hub are started and supervised directly by the Scheduler Rust executable. The registry keeps the same storage and published port. For the legacy PGV handoff, copy the `/usr/local/bin/v-scheduler` binary from the installed Scheduler controller container to the VOS host and run `sudo ./v-scheduler prepare-pgv` on that host. The tool requires Docker access and permission to write the Scheduler App Storage directory.

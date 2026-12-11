@@ -243,6 +243,46 @@ impl Catalog {
         json!({"source":"models.dev","revision":self.revision,"providers":providers})
     }
 }
+/// Regenerate the bundled metadata and browser fallback from a verified local snapshot.
+pub(crate) fn sync_snapshot(root: &Path, snapshot: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use flate2::{Compression, GzBuilder};
+    use std::io::Write;
+
+    let mut raw = Vec::new();
+    std::fs::File::open(snapshot)?
+        .take((MAX_BYTES + 1) as u64)
+        .read_to_end(&mut raw)?;
+    let catalog = Catalog::parse(&raw)?;
+    let summary = catalog.summary();
+    let mut providers = summary["providers"].as_array().context("provider summary missing")?.clone();
+    providers.sort_by_cached_key(|provider| provider["name"].as_str().unwrap_or("").to_lowercase());
+    let mut gzip = GzBuilder::new().mtime(0).write(Vec::new(), Compression::best());
+    gzip.write_all(&raw)?;
+    let compressed = gzip.finish()?;
+    let metadata = json!({
+        "source": "Models.dev",
+        "format": "catalog-v2",
+        "retrieved_at": Utc::now().date_naive().to_string(),
+        "snapshot_url": "https://github.com/anomalyco/opencode/blob/dev/packages/core/src/models-dev/snapshot.txt",
+        "sha256": catalog.revision,
+        "providers": catalog.providers.len(),
+        "models": catalog.providers.values().map(|provider| provider.models.len()).sum::<usize>()
+    });
+    let fallback = format!(
+        "// Generated from the bundled Models.dev snapshot; refreshed from the Rust API.\nexport const MODELS_DEV_PROVIDERS = {};\n",
+        serde_json::to_string_pretty(&providers)?
+    );
+    let folder = root.join("providers/models-dev");
+    let frontend = root.join("frontend/src/gateway");
+    anyhow::ensure!(folder.is_dir() && frontend.is_dir(), "expected the V-Scheduler source root");
+    std::fs::write(folder.join("snapshot.json.gz"), compressed)?;
+    std::fs::write(folder.join("snapshot-source.json"), format!("{}\n", serde_json::to_string_pretty(&metadata)?))?;
+    std::fs::write(frontend.join("models-dev-providers.js"), fallback)?;
+    println!("Updated {} providers", catalog.providers.len());
+    Ok(())
+}
+
 pub(super) struct Store {
     pub value: RwLock<Arc<Catalog>>,
 }

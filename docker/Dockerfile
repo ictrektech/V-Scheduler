@@ -142,7 +142,7 @@ RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-schedul
     --mount=type=bind,source=providers/bridge.mjs,target=/tmp/new-bridge \
     install -m 0755 /tmp/new-scheduler /usr/local/bin/v-scheduler && \
     install -m 0400 /tmp/new-catalog /opt/v-scheduler/feishu-inference-images.json && \
-    rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui && \
+    rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui /usr/local/bin/image-hub-entrypoint.sh && \
     cp -a /tmp/new-ui /opt/v-scheduler/ui && \
     install -m 0644 /tmp/new-calibrations /opt/v-scheduler/app-calibrations.json && \
     install -m 0644 /tmp/new-bridge /opt/v-scheduler/providers/bridge.mjs
@@ -201,7 +201,6 @@ COPY --from=registry-builder /out/registry /usr/local/bin/registry
 COPY --from=skopeo-builder /out/skopeo /usr/local/bin/skopeo
 COPY --from=skopeo-builder /out/containers-policy.json /etc/containers/policy.json
 COPY --from=skopeo-builder /out/registries.d-default.yaml /etc/containers/registries.d/default.yaml
-COPY --chmod=755 backend/platform/apps/com.ictrek.image-hub/image-hub-entrypoint.sh /usr/local/bin/image-hub-entrypoint.sh
 COPY --from=backend /build/target/release/modelinfer /usr/local/bin/modelinfer
 COPY --from=backend /build/target/release/vos-cluster-manager /usr/local/bin/vos-cluster-manager
 COPY --from=backend /build/target/release/vcm-etcd-auth /usr/local/bin/vcm-etcd-auth
