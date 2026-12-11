@@ -347,7 +347,9 @@ controller 中每个 executor 的 `resources` 是单次执行的承诺成本；�
 
 当前支持经管理员批准的动态 worker/执行器登记，以及固定模板的多节点在线许可。仍不支持 HA、跨节点数据复制、多 GPU 设备级分配、异步多节点 gang 调度或任意远程命令。已验证的目标机器及业务范围见验证记录；Cluster Manager 节点清单接入仍需单独配置和验证。镜像及安装包发布另按仓库既有流程执行。
 
-`scripts/e2e.mjs` 是获授权 tc232 测试环境的故障注入工具，使用独立端口/容器/数据目录；需要已安装 Image Studio 镜像和只读模型挂载。构建及测试遵循 VAI 指定的远程构建规则。
+在已同步源码的 Linux 构建机上运行 Rust 故障注入验收 `cargo test --manifest-path backend/Cargo.toml --locked --test queue_protocol -- queue_protocol_acceptance --exact --ignored --nocapture`。用 `SCHEDULER_TEST_RUNTIME` 指定本地 Scheduler 执行环境镜像。容器使用独立网络、PostgreSQL 和数据目录，覆盖队列阻塞、执行租约、父子许可、代理后端核验以及 VOS 观测失联。
+
+需要验证实际 CUDA 消费者时，使用同一测试目标的 `image_app::image_consumer_queue_acceptance`。设置 `SCHEDULER_TEST_IMAGE_APP` 读取已安装测试容器的镜像和只读 Model Hub 权重挂载，或显式设置 `SCHEDULER_TEST_IMAGE_RUNTIME` 与 `SCHEDULER_TEST_IMAGE_MODEL_DIR`。使用 `SCHEDULER_TEST_GPU_DEVICE` 选择空闲设备，默认索引为 `0`。验收通过独立应用实例检查真实 PNG、网关委派、排空、取消和 Agent 重启恢复。
 
 节点 SSH 权限矩阵在已同步源码的 Linux 构建机上运行 `cargo test --manifest-path backend/platform/components/modelinfer/backend/Cargo.toml --locked --test ssh_sudo -- root_and_sudo_ssh_matrix --exact --ignored`。测试启动只绑定本机随机端口的 SSH 容器，使用临时密钥和测试账户。可用 `MODELINFER_TEST_SSH_IMAGE` 指定已从测试 Dockerfile 构建的本地镜像。
 
