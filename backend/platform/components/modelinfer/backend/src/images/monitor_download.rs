@@ -35,19 +35,46 @@ impl RealImageHubClient {
         let _guard = lock.lock().await;
         if self.manifest_exists(repository, tag).await? { return Ok(()); }
         let api = api.trim_end_matches('/');
+        let mut sources = vec![None];
+        // Reuse the image service's maintained mirror catalog, not a second
+        // hostname list. Only public bundled monitoring dependencies use mirrors.
+        if matches!(image.as_str(), crate::monitor::DEFAULT_NODE_EXPORTER_IMAGE | crate::monitor::DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE) {
+            if let Ok(catalog) = response(self.client.get(format!("{api}/api/registry/mirrors"))).await {
+                sources.extend(catalog["mirrors"].as_array().into_iter().flatten()
+                    .filter(|entry| entry["upstream_registry"] == "docker.io")
+                    .filter_map(|entry| entry["host"].as_str().map(|host| Some(host.to_owned())))
+                    .take(2));
+            }
+        }
+        let mut errors = Vec::new();
+        for mirror in sources {
+            let source = mirror.as_deref().unwrap_or("upstream");
+            if let Some(progress) = progress {
+                progress.update(&format!("Downloading {image} from {source}")).await;
+            }
+            match self.transfer_monitor_image(api, &image, mirror.as_deref(), progress).await {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    // A user's explicit cancellation must not start another job.
+                    if error.msg.starts_with("Monitoring image download cancelled:") { return Err(error); }
+                    errors.push(format!("{source}: {}", error.msg));
+                }
+            }
+        }
+        Err(failure(format!("Automatic download of {image} failed: {}", errors.join("; "))))
+    }
+
+    async fn transfer_monitor_image(&self, api: &str, image: &str, mirror: Option<&str>, progress: Option<&dyn ImageDownloadProgress>) -> Result<(), ModelinferError> {
+        let expected_source = mirror.map(|host| format!("{host}/{}", image.split_once('/').unwrap().1)).unwrap_or_else(|| image.to_owned());
         let tasks = response(self.client.get(format!("{api}/api/tasks"))).await?;
         let existing = tasks["tasks"].as_array().into_iter().flatten().find(|task| {
-            task["kind"] == "pull" && task["source"] == image && task["arch"] == "all"
+            task["kind"] == "pull" && task["source"] == expected_source && task["arch"] == "all"
                 && matches!(task["status"].as_str(), Some("pending" | "running"))
         }).and_then(|task| task["id"].as_str());
-        let task_id = if let Some(id) = existing {
-            id.to_owned()
-        } else {
-            // Include all platforms: the primary and target need not have the
-            // same architecture. The service reuses its saved registry/proxy settings.
+        let task_id = if let Some(id) = existing { id.to_owned() } else {
             let task = response(self.client.post(format!("{api}/api/registry/pull")).json(&json!({
-                "image": image, "arch": "all", "insecure": false,
-                "timeout_minutes": 30, "retry_times": 2
+                "image": image, "arch": "all", "insecure": false, "mirror": mirror,
+                "timeout_minutes": 5, "retry_times": 1
             }))).await?;
             task["task_id"].as_str().filter(|id| !id.is_empty())
                 .ok_or_else(|| failure("Monitoring image service returned no task ID"))?.to_owned()
@@ -56,13 +83,12 @@ impl RealImageHubClient {
             loop {
                 let task = response(self.client.get(format!("{api}/api/tasks/{task_id}"))).await?;
                 if let Some(progress) = progress {
-                    progress.update(&format!("Downloading {image} · {} · {}", task["status"].as_str().unwrap_or("unknown"), task["progress"].as_str().unwrap_or(""))).await;
+                    progress.update(&format!("Downloading {image} from {} · {} · {}", mirror.unwrap_or("upstream"), task["status"].as_str().unwrap_or("unknown"), task["progress"].as_str().unwrap_or(""))).await;
                 }
                 match task["status"].as_str() {
                     Some("succeeded") => return Ok(()),
-                    Some("failed" | "cancelled") => return Err(failure(format!(
-                        "Automatic download of {image} {} (code {}): {}", task["status"].as_str().unwrap(),
-                        task["error_code"], task["error"].as_str().unwrap_or("download cancelled")))),
+                    Some("cancelled") => return Err(failure(format!("Monitoring image download cancelled: {image}"))),
+                    Some("failed") => return Err(failure(format!("Download failed (code {}): {}", task["error_code"], task["error"].as_str().unwrap_or("upstream transfer failed")))),
                     Some("pending" | "running") => tokio::time::sleep(Duration::from_secs(2)).await,
                     _ => return Err(failure("Unknown monitoring image download task state")),
                 }
@@ -70,6 +96,7 @@ impl RealImageHubClient {
         };
         tokio::time::timeout(Duration::from_secs(3600), wait).await
             .map_err(|_| failure(format!("Timed out waiting for monitoring image {image}; redeploy to resume the download")))?
+
     }
 }
 
@@ -80,10 +107,11 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Clone)]
-    struct Fixture { pulls: Arc<AtomicUsize>, ready: Arc<AtomicUsize>, fail: bool, resume: bool }
+    struct Fixture { pulls: Arc<AtomicUsize>, ready: Arc<AtomicUsize>, fail: bool, resume: bool, mirror: Arc<AtomicUsize> }
     async fn server(fail: bool, resume: bool) -> (String, Fixture, tokio::task::JoinHandle<()>) {
-        let state = Fixture { pulls: Arc::new(AtomicUsize::new(0)), ready: Arc::new(AtomicUsize::new(0)), fail, resume };
+        let state = Fixture { pulls: Arc::new(AtomicUsize::new(0)), ready: Arc::new(AtomicUsize::new(0)), fail, resume, mirror: Arc::new(AtomicUsize::new(0)) };
         let app = Router::new()
+            .route("/api/registry/mirrors", get(|| async { Json(json!({"code":0,"data":{"mirrors":[{"upstream_registry":"docker.io","host":"mirror.example"}]}})) }))
             .route("/v2/docker.io/prom/node-exporter/manifests/v1.12.0", head(|State(s): State<Fixture>| async move {
                 if s.ready.load(Ordering::SeqCst) > 0 { StatusCode::OK } else { StatusCode::NOT_FOUND }
             }))
@@ -95,11 +123,13 @@ mod tests {
                 assert_eq!(body["arch"], "all");
                 assert_eq!(body["insecure"], false);
                 s.pulls.fetch_add(1, Ordering::SeqCst);
+                if body["mirror"] == "mirror.example" { s.mirror.store(1, Ordering::SeqCst); }
                 Json(json!({"code":0,"data":{"task_id":"test-task"}}))
             }))
             .route("/api/tasks/test-task", get(|State(s): State<Fixture>| async move {
-                if !s.fail { s.ready.store(1, Ordering::SeqCst); }
-                Json(json!({"code":0,"data":{"status":if s.fail {"failed"} else {"succeeded"},"error":"upstream connection refused","error_code":20807}}))
+                let failed = s.fail && !(s.resume && s.mirror.load(Ordering::SeqCst) > 0);
+                if !failed { s.ready.store(1, Ordering::SeqCst); }
+                Json(json!({"code":0,"data":{"status":if failed {"failed"} else {"succeeded"},"error":"upstream connection refused","error_code":20807}}))
             })).with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -124,6 +154,15 @@ mod tests {
         let (api, state, task) = server(false, true).await;
         RealImageHubClient::new(&api).download_monitor_image(&api, "docker.io/prom/node-exporter", "v1.12.0", None).await.unwrap();
         assert_eq!(state.pulls.load(Ordering::SeqCst), 0);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn monitor_download_uses_catalog_mirror_when_upstream_fails() {
+        let (api, state, task) = server(true, true).await;
+        RealImageHubClient::new(&api).download_monitor_image(&api, "docker.io/prom/node-exporter", "v1.12.0", None).await.unwrap();
+        assert_eq!(state.pulls.load(Ordering::SeqCst), 1);
+        assert_eq!(state.mirror.load(Ordering::SeqCst), 1);
         task.abort();
     }
 

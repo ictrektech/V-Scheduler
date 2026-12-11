@@ -648,3 +648,7 @@ Scheduler automatic binding sends reference-image approval: models with referenc
 In Inference Deployments → Node Monitoring, adding a node or clicking Deploy / Redeploy uses the connection and permissions saved in Node Management. Existing node images are reused; missing dependencies are downloaded into the built-in image service, delivered to the node, and started automatically. Compute nodes need no Internet access. Deploy Progress shows download, delivery and concrete failures. Restore connectivity and redeploy on the same page. First downloads require upstream access from the primary; cached images can be reused offline.
 
 See [node monitoring API and recovery](docs/node-management.md#monitoring-dependencies).
+
+内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。
+
+If the upstream fails, bundled public monitoring images retry matching mirrors from the built-in catalog without changing image names. Custom images do not use public mirrors automatically; cancelling a download stops fallback.

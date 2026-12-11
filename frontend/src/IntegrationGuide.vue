@@ -327,6 +327,7 @@ POST /v1/chat/completions
   <h3 id="monitor-dependencies">{{t('节点监控依赖自动准备')}}</h3>
   <p>{{t('在「推理部署 → 节点监控」添加节点或点击「部署 / 重新部署」后，系统复用节点管理中保存的连接和权限：先使用节点已有镜像，缺失时自动下载到内置镜像中心，再分发并启动监控。计算节点无需访问外网。「部署进度」显示下载、分发和具体错误；恢复连接后在当前页面重新部署即可。首次下载需要主节点能访问镜像源，已有镜像可离线复用。')}}</p>
   <p>{{t('监控接口与字段保持兼容：管理员使用现有 VOS Bearer 令牌，POST /inference/runtime/nodes/{id}/monitor/deploy 无请求体，GET /inference/runtime/nodes/{id}/monitor 查询组件和步骤。组件状态为 pending、deploying、deployed、failed；steps 的状态为 running、succeeded、failed。ensure-image 步骤现在包含自动下载进度，last_error 保留具体失败原因。')}}</p>
+  <p>{{t('内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。')}}</p>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/node-management.md#monitoring-dependencies" target="_blank" rel="noopener">{{t('节点监控接口与故障恢复')}}</a></p>
   <h3>{{t('开发文档')}}</h3>
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/application-integration.md" target="_blank" rel="noopener">{{t('应用接入指南')}}</a> · <a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/integration-standard.md" target="_blank" rel="noopener">{{t('公开 API 与接入标准')}}</a> · <a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/unified-application.md" target="_blank" rel="noopener">{{t('统一应用说明')}}</a></p>

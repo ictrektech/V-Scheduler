@@ -115,9 +115,9 @@ The monitoring API and fields remain compatible. Administrators use their existi
 | `deployed_at` | Nullable timestamp string, last successful deployment. / 上次部署成功时间。 |
 | `created_at`, `updated_at` | Timestamp strings, empty for an unpersisted pending view. / 创建和更新时间，未持久化的待部署视图为空。 |
 
-Preparation failures retain the existing codes: `20737` means the required image is still missing or automatic download is not configured; `20738` means upstream download, cancellation, timeout or node delivery failed; `20730` means registry lookup/address/reachability failed. An upstream download is bounded to 30 minutes per attempt with two retries; the monitoring waiter waits up to one hour and a retry resumes an existing active transfer. A transfer succeeding without a visible manifest is a failure, never a successful deployment. Generic VOS authentication/authorization failures remain HTTP 401/403; unknown node and workflow errors retain the runtime API's existing error envelope. No inference request routes, resource admission or execution permissions change.
+Preparation failures retain the existing codes: `20737` means the required image is still missing or automatic download is not configured; `20738` means upstream download, cancellation, timeout or node delivery failed; `20730` means registry lookup/address/reachability failed. An upstream download is bounded to 5 minutes per attempt with one retry; the monitoring waiter waits up to one hour and a retry resumes an existing active transfer. A transfer succeeding without a visible manifest is a failure, never a successful deployment. Generic VOS authentication/authorization failures remain HTTP 401/403; unknown node and workflow errors retain the runtime API's existing error envelope. No inference request routes, resource admission or execution permissions change.
 
-准备失败保留原错误码：`20737` 为镜像仍缺失或自动下载未配置；`20738` 为下载、取消、超时或节点分发失败；`20730` 为镜像仓库查询、地址或连接失败。上游每次下载限时 30 分钟并重试两次，监控等待最多一小时，重新部署可接续已有任务。下载成功却查不到 manifest 仍算失败。VOS 鉴权失败保持 HTTP 401/403，未知节点和工作流异常沿用原运行时错误响应。推理请求路由、资源准入和执行权限不变。
+准备失败保留原错误码：`20737` 为镜像仍缺失或自动下载未配置；`20738` 为下载、取消、超时或节点分发失败；`20730` 为镜像仓库查询、地址或连接失败。上游每次下载限时 5 分钟并重试一次，监控等待最多一小时，重新部署可接续已有任务。下载成功却查不到 manifest 仍算失败。VOS 鉴权失败保持 HTTP 401/403，未知节点和工作流异常沿用原运行时错误响应。推理请求路由、资源准入和执行权限不变。
 
 ```sh
 curl -fsS -X POST "$BASE/inference/runtime/nodes/$NODE_ID/monitor/deploy" -H "Authorization: Bearer $VOS_TOKEN"
@@ -129,3 +129,7 @@ curl -fsS "$BASE/inference/runtime/nodes/$NODE_ID/monitor" -H "Authorization: Be
 节点管理保存节点身份、硬件 Profile、连接方式和凭据。应用后端部署（`/backend-deployments`）、远程 Ollama（`/ollama-nodes`）、权重传输及推理镜像操作复用内部 node-manager 接口；内置推理部署和监控工作流读取同一节点记录，通过 `nodes::ssh_target_of` 与 `SshExec` 复用 SSH / 本机执行、sudo 和宿主机权限检查。它们不要求用户在各功能重新填写连接信息。节点清单或监控在线不等于已获得推理资源准入，执行器心跳和批准预算仍分别校验。
 
 Node Management owns identities, hardware profiles, connection modes and credentials. Application backend deployments (`/backend-deployments`), remote Ollama (`/ollama-nodes`), weight transfers and inference image operations reuse the internal node-manager API. Embedded inference and monitoring workflows read the same node records and use `nodes::ssh_target_of` and `SshExec` for SSH/local execution, sudo and host-access checks. Users do not enter separate connection details for each feature. Inventory visibility and healthy monitoring do not grant inference admission; executor heartbeats and approved budgets are checked separately.
+
+内置的两个公共监控依赖在原站下载失败后，自动从内置镜像中心的镜像源目录选择前两个匹配源重试，目标镜像名保持不变。自定义镜像不会自动发往公共镜像源，用户取消下载后不再换源重试。
+
+If the upstream fails, the two bundled public monitoring dependencies retry using the first two matching sources from the built-in image service’s mirror catalog, preserving the destination image name. Custom images are not sent to public mirrors. Explicit cancellation stops fallback attempts.

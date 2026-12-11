@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 监控部署失败时的 image-hub 镜像指引：展示镜像完整名称并提供下载入口。 */
+/** 监控依赖自动准备失败时的重试指引，保持操作在当前节点页面。 */
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { NodeMonitor } from '@/api/nodes';

@@ -462,7 +462,9 @@ impl ImageHubClient for RealImageHubClient {
     async fn download_image(&self, repository: &str, tag: &str, progress: Option<&dyn ImageDownloadProgress>) -> Result<(), ModelinferError> {
         let api = std::env::var("MODELINFER_IMAGE_HUB_API_URL").map_err(|_| ModelinferError::new(
             codes::MONITOR_IMAGE_UNAVAILABLE, "Monitoring image download API is not configured"))?;
-        self.download_monitor_image(&api, repository, tag, progress).await
+        tokio::time::timeout(Duration::from_secs(3600), self.download_monitor_image(&api, repository, tag, progress))
+            .await.map_err(|_| ModelinferError::new(codes::MONITOR_PULL_FAILED,
+                "Monitoring image preparation timed out; redeploy to resume the active transfer"))?
     }
 
     async fn manifest_exists(&self, repository: &str, tag: &str) -> Result<bool, ModelinferError> {
