@@ -44,6 +44,8 @@ On a synchronized Linux build host with Docker, set `SCHEDULER_TEST_RUNTIME` and
 
 For model management acceptance, run `cargo test --locked --manifest-path backend/Cargo.toml --test model_hub_acceptance -- model_hub_acceptance --exact --ignored`. Set `SCHEDULER_TEST_MODEL_HUB_IMAGE` to use a preloaded model management runtime. Verify real model calls and recovery on installed test hosts.
 
+For inference management, run `cargo test --locked --manifest-path backend/Cargo.toml --test inference_management -- inference_management_acceptance --exact --ignored` with the same Scheduler and PostgreSQL image settings. This exercises the real gateway against isolated PostgreSQL and an Ollama fixture. The default run covers queued inference, stop proof, linked deployments and weight updates. Run separately with `SCHEDULER_TEST_RESIDENCY_ONLY=1`, `SCHEDULER_TEST_NATIVE_QUEUE=1` or `SCHEDULER_TEST_MULTI_RESIDENCY=1` to exercise the memory floor, native scheduling priority or simultaneous model residency.
+
 Run `cargo test --locked --manifest-path backend/Cargo.toml --test local_install -- --ignored` on a build host to verify automatic local registration, live CPU and memory reports, and stable worker identity across a restart. Set `SCHEDULER_TEST_PG_IMAGE` to a preloaded PostgreSQL image and, on a GPU host, set `SCHEDULER_EXPECT_GPU` to the expected GPU memory type.
 
 Run `cargo test --locked --manifest-path backend/Cargo.toml --test priority_preemption -- --ignored` to check priority ordering, two-sided preemption consent, verified native stop, and administrator-only resource admission. This uses an isolated PostgreSQL instance and synthetic worker reports on the build host.
