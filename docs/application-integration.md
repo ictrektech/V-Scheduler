@@ -788,7 +788,7 @@ Messages 示例去掉 `"stream":true` 即返回 JSON。工具和图像输入取�
 
 供应商预设统一读取 `GET /api/v1/provider-catalog`，单个供应商的模型元数据由 `GET /api/v1/provider-catalog/{provider}` 提供。目录随包提供离线快照，优先恢复上次有效缓存，每 6 小时更新 Models.dev；网络不可达、超限或数据无效时保留旧目录，仅记录日志。`V_SCHEDULER_MODELS_DEV_URL` 可指定元数据源。SDK/npm 名称是数据，不会从目录动态安装或执行代码。
 
-**Models.dev 管目录与能力；pi-ai 保留原生协议、OAuth、订阅凭据和特殊鉴权；现有透明代理处理兼容协议。** 不逐家新增 Rust 供应商适配器。地区、产品和鉴权不同的连接分别保留，真正的别名合并为同一预设；两个上游的同名模型仍独立管理。既有配置、模型 ID、私有凭据、共享目录、host alias 和端口不变。
+Models.dev 提供目录与能力元数据。网关根据供应商和模型选择原生协议，并为兼容协议提供透明代理。具有不同地区、产品和鉴权方式的连接可分别配置。同一模型 ID 在不同上游的连接可以独立管理。
 
 ### API 配置
 
@@ -822,6 +822,10 @@ Messages 示例去掉 `"stream":true` 即返回 JSON。工具和图像输入取�
 添加 OpenCode 时，在「模型与上游」选择 OpenCode Zen（`provider: "opencode"`）或 OpenCode Go（`provider: "opencode-go"`）。两者均使用连接自己的 `api_key`，也可在高级配置中填写 `provider_credentials.env.OPENCODE_API_KEY`。探测会返回所选产品的聊天目录，实际可调用范围由 OpenCode 账号决定。通过 Scheduler 的 `POST /v1/chat/completions` 使用模型时，Scheduler 按模型选用上游协议，原有管理和调用字段保持兼容。
 
 To add OpenCode under **Models and upstreams**, select OpenCode Zen (`provider: "opencode"`) or OpenCode Go (`provider: "opencode-go"`). Set the connection's `api_key` or set `provider_credentials.env.OPENCODE_API_KEY` in its advanced settings. Discovery lists chat models for the selected product. The OpenCode account controls access to individual models. Calls through the Scheduler's `POST /v1/chat/completions` use the upstream protocol appropriate to the selected model and retain the existing request and response fields.
+
+在「模型与上游」选择 Vercel AI Gateway（`provider: "vercel-ai-gateway"`）。使用该连接的 `api_key`，或在高级配置中填写 `provider_credentials.env.AI_GATEWAY_API_KEY`。聊天目录按模型标记图片与推理能力。调用使用 Scheduler 的 `POST /v1/chat/completions`，网关将请求转换为 Vercel 的 Messages 协议。
+
+Under **Models and upstreams**, select Vercel AI Gateway (`provider: "vercel-ai-gateway"`). Enter the connection's `api_key` or set `provider_credentials.env.AI_GATEWAY_API_KEY` in advanced settings. The chat catalog identifies which models support images and reasoning. Send requests to the Scheduler's `POST /v1/chat/completions`. The gateway uses the Vercel Messages protocol upstream.
 
 Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek、Gemini 和指定 Claude 模型使用 API Key 时由 Rust 直接发送请求。也支持从连接配置的 `provider_credentials.env` 读取 `DEEPSEEK_API_KEY`、`GEMINI_API_KEY` 或 `ANTHROPIC_API_KEY`，以及 Anthropic 的 Bearer 配置 `ANTHROPIC_AUTH_TOKEN`。Gemini 和 Claude 的文本、内嵌图片、函数工具调用和受支持模型的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。Claude 的 OAuth、工作负载身份和需要管理多轮思考状态的路径由镜像内固定版本的 SDK 处理。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
 

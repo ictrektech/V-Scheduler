@@ -21,6 +21,7 @@ fn endpoint(provider: &str) -> Option<(&'static str, &'static str)> {
         "minimax-cn" => Some(("https://api.minimaxi.com/anthropic", "MINIMAX_CN_API_KEY")),
         cloudflare::GATEWAY => Some(("", cloudflare::KEY)),
         "fireworks" => Some(("https://api.fireworks.ai/inference", "FIREWORKS_API_KEY")),
+        "vercel-ai-gateway" => Some(("https://ai-gateway.vercel.sh", "AI_GATEWAY_API_KEY")),
         _ => opencode::origin(provider).map(|origin| (origin, opencode::KEY)),
     }
 }
@@ -70,6 +71,8 @@ struct Model {
     no_eager_input: bool,
     #[serde(default)]
     no_tool_cache: bool,
+    #[serde(default)]
+    no_thinking: bool,
 }
 
 impl Model {
@@ -137,7 +140,7 @@ pub(super) fn model_rows(provider: &str) -> Vec<Value> {
     catalog().iter().filter(|model| model.provider() == provider).map(|model| {
         let mut capabilities = vec!["chat", "completion", "tools"];
         if !model.text_only { capabilities.push("vision"); }
-        capabilities.push("thinking");
+        if !model.no_thinking { capabilities.push("thinking"); }
         json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
     }).collect()
 }
@@ -189,6 +192,14 @@ fn thinking<'a>(context: &Value, options: &Value, model: &'a Model) -> Thinking<
         .as_u64()
         .unwrap_or(model.max_tokens)
         .clamp(1, available);
+    if model.no_thinking {
+        return Thinking {
+            tokens,
+            mode: Value::Null,
+            effort: None,
+            interleaved: false,
+        };
+    }
     match options["reasoning"].as_str() {
         None => Thinking {
             tokens,
@@ -297,10 +308,9 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         request["system"] =
             json!([{"type":"text","text":system.join("\n\n"),"cache_control":cache}]);
     }
-    if let Some(temperature) = options
-        .get("temperature")
-        .filter(|_| !model.temperature_unsupported && options["reasoning"].is_null())
-    {
+    if let Some(temperature) = options.get("temperature").filter(|_| {
+        !model.temperature_unsupported && (model.no_thinking || options["reasoning"].is_null())
+    }) {
         request["temperature"] = temperature.clone();
     }
     if let Some(tools) = context["tools"].as_array() {
@@ -444,6 +454,70 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn discovers_vercel_chat_models_and_preserves_model_specific_sampling() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/v1/messages", axum::routing::post(
+            |headers: HeaderMap, axum::Json(wire): axum::Json<Value>| async move {
+                assert_eq!(headers["x-api-key"], "vercel-fixture");
+                assert_eq!(headers["anthropic-version"], "2023-06-01");
+                assert_eq!(wire["model"], "alibaba/qwen3-coder");
+                assert!(wire.get("thinking").is_none());
+                assert_eq!(wire["temperature"], 0.5);
+                let frames = [
+                    json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Vercel reply"}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                ];
+                ([( "content-type", "text/event-stream")], frames.iter().map(|frame| format!("data: {frame}\n\n")).collect::<String>())
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {
+            provider: "vercel-ai-gateway".into(),
+            base_url: base,
+            provider_credentials: json!({"env":{"AI_GATEWAY_API_KEY":"vercel-fixture"}}),
+            ..Default::default()
+        };
+        let catalog: Value = super::super::response(&gateway, &upstream, "models", json!({}))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let models = catalog["models"].as_array().unwrap();
+        assert_eq!(models.len(), 252);
+        let capabilities =
+            |id: &str| &models.iter().find(|row| row["id"] == id).unwrap()["capabilities"];
+        assert!(
+            !capabilities("alibaba/qwen3-coder")
+                .as_array()
+                .unwrap()
+                .contains(&json!("thinking"))
+        );
+        assert!(
+            capabilities("alibaba/qwen-3-14b")
+                .as_array()
+                .unwrap()
+                .contains(&json!("thinking"))
+        );
+        for stream in [false, true] {
+            let body = json!({"model":"alibaba/qwen3-coder","messages":[{"role":"user","content":"Hi"}],
+                "temperature":0.5,"max_tokens":64,"reasoning_effort":"high","stream":stream});
+            let result = super::super::response(&gateway, &upstream, "chat", body)
+                .await
+                .unwrap();
+            assert_eq!(result.status(), 200);
+            let output = result.text().await.unwrap();
+            assert!(output.contains("Vercel reply"));
+            assert_eq!(output.contains("data: [DONE]"), stream);
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn sends_fireworks_tool_streaming_beta_without_unsupported_tool_fields() {
