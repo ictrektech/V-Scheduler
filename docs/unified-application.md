@@ -44,6 +44,8 @@ On a synchronized Linux build host run `cargo test --locked --manifest-path back
 
 Run `cargo test --locked --manifest-path backend/Cargo.toml --test local_install -- --ignored` on a build host to verify automatic local registration, live CPU and memory reports, and stable worker identity across a restart. Set `SCHEDULER_TEST_PG_IMAGE` to a preloaded PostgreSQL image and, on a GPU host, set `SCHEDULER_EXPECT_GPU` to the expected GPU memory type.
 
+Run `cargo test --locked --manifest-path backend/Cargo.toml --test priority_preemption -- --ignored` to check priority ordering, two-sided preemption consent, verified native stop, and administrator-only resource admission. This uses an isolated PostgreSQL instance and synthetic worker reports on the build host.
+
 ## Source ownership
 
 Rust gateway: `backend/src/router/`; scheduler: `backend/src/controller.rs` and related modules; model workspace: `backend/src/modelhub/`; Vue UI: `frontend/`. The original Go implementation is retained in Git history; `gateway/docs/` contains protocol and historical verification references.
