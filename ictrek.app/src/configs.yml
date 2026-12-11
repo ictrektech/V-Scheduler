@@ -7,6 +7,14 @@ configs:
       en: Defaults to host-only access. To allow other nodes to pull, set the host IP on a trusted deployment network.
     default: "127.0.0.1"
 
+  - name: MODELINFER_MONITOR_DOCKER_MIRROR
+    type: string
+    title: {zh-CN: 节点监控 Docker Hub 加速源, en: Node Monitoring Docker Hub Mirror}
+    description:
+      zh-CN: 可选。填写可信 Docker Hub 加速源域名，可带端口。优先下载内置监控镜像，失败后尝试原站和内置候选源。
+      en: Optional trusted Docker Hub mirror hostname, with an optional port. Tried first for bundled monitoring images, before the upstream and built-in mirrors.
+    default: ""
+
   - name: SCHEDULER_IMAGE_HUB_PORT
     type: integer
     title: {zh-CN: 镜像仓库端口, en: Image Registry Port}

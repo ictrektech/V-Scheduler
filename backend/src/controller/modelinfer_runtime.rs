@@ -18,6 +18,36 @@ fn client() -> &'static reqwest::Client {
     })
 }
 
+/// Start monitoring on the same stored node used by inference management.
+pub(super) fn deploy_new_node_monitor(node_id: String) {
+    if !crate::inference_runtime::enabled() || node_id.len() != 26
+        || !node_id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return;
+    }
+    tokio::spawn(async move {
+        let url = format!("{}/api/nodes/{node_id}/monitor/deploy", crate::inference_runtime::origin());
+        for attempt in 0..5 {
+            match client().post(&url).timeout(Duration::from_secs(30)).send().await {
+                Ok(response) => {
+                    let status = response.status();
+                    let result = response.json::<Value>().await;
+                    if !status.is_success() || !result.is_ok_and(|body| body["code"] == 0) {
+                        eprintln!("Automatic monitoring deployment failed for node {node_id} ({status})");
+                    }
+                    return;
+                }
+                Err(error) if error.is_connect() && attempt < 4 => {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                Err(error) => {
+                    eprintln!("Automatic monitoring deployment unavailable for node {node_id}: {error}");
+                    return;
+                }
+            }
+        }
+    });
+}
+
 pub(super) async fn health(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     require(&auth(&app, &headers).await?, "admin")?;
     if !crate::inference_runtime::enabled() {

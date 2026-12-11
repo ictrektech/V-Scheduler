@@ -15,7 +15,7 @@ const names:Record<string,string>={configured:'已配置',approved:'已批准',p
 const resourceFields=[{key:'cpu_millicores',label:'CPU（毫核）'},{key:'memory_mib',label:'内存（MiB）'},{key:'gpu_slots',label:'GPU 槽位'},{key:'gpu_memory_mib',label:'GPU 内存（MiB）'}]
 const failure:Record<string,string>={NODE_HAS_UNSTOPPED_EXECUTION:'节点仍有未确认停止的任务或许可；请先排空并核验停止。',EXECUTOR_HAS_UNFINISHED_WORK:'执行器仍有排队任务或未停止的执行，请先处理这些任务。',IDENTITY_HAS_UNFINISHED_WORK:'该应用仍有未结束的任务或许可，请处理后再撤销凭据。',MANAGEMENT_VERSION_CONFLICT:'配置已被其他操作更新，请刷新后重新编辑。',NODE_ID_ALREADY_EXISTS:'节点标识已存在，请使用新标识或先撤销旧节点。',NODE_NOT_APPROVED:'节点尚未批准或已撤销。',EXECUTOR_EXCEEDS_NODE_BUDGET:'执行器预算超出节点批准容量。',BUDGET_BELOW_APPROVED_EXECUTOR:'新预算无法覆盖已批准的执行器，请先调整执行器。',EXECUTOR_IDENTITY_IS_IMMUTABLE:'执行器身份已批准，请为新的节点、应用或契约登记新执行器。',DISCOVERY_NODE_ALREADY_BOUND:'该来源节点已关联到另一个节点，请使用已有登记。',DISCOVERY_SOURCE_NOT_FRESH:'发现清单已过期，请刷新后重试。',EXECUTOR_NODE_IS_IMMUTABLE:'执行器不能直接改绑节点，请为新节点登记新的执行器。',CONFIGURED_NODE_CREDENTIAL_IS_PROTECTED:'配置文件管理的节点凭据受保护，请使用排空暂停调度。',INVALID_REQUEST:'请检查必填字段、整数预算和服务地址。',FORBIDDEN:'权限不足',ENROLLMENT_ALREADY_USED:'接入凭据已使用，不能再次撤销。'}
 const live=(id:string)=>props.nodes.find(node=>node.id===id)
-const nodeName=(node:any)=>nodeIdentity(live(node.id)).name||nodeIdentity(node).name||node.id
+const nodeName=(node:any)=>nodeIdentity(node).name||nodeIdentity(live(node.id)).name||node.id
 const pending=computed(()=>data.value.nodes.filter((node:any)=>node.state==='pending').length+data.value.executors.filter((e:any)=>e.state==='pending').length)
 const observed=computed(()=>props.nodes.filter(n=>n.modelinfer_source))
 const inferenceReady=ref(false)

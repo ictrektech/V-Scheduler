@@ -119,6 +119,11 @@ pub(super) async fn forward(
             "NODE_MANAGER_INVALID_RESPONSE",
         ));
     }
+    if parts.method == axum::http::Method::POST && suffix.is_empty() {
+        if let Some(node_id) = value["id"].as_str() {
+            super::modelinfer_runtime::deploy_new_node_monitor(node_id.to_owned());
+        }
+    }
     if parts.method == axum::http::Method::PUT && value["id"].is_string() && value["name"].is_string() {
         sqlx::query("UPDATE vrs_ollama_nodes SET name=$2 WHERE node_id=$1")
             .bind(value["id"].as_str().ok_or_else(invalid)?).bind(value["name"].as_str().ok_or_else(invalid)?)

@@ -658,3 +658,7 @@ If the upstream fails, bundled public monitoring images retry matching mirrors f
 监控依赖通过节点管理的镜像传输模块，经已登记的 SSH 或本机通道导入 Docker。目标节点只需 Docker，不要求安装 socat、skopeo 或配置不安全镜像仓库。主节点镜像仓库可保持回环监听，无需绑定宿主机 IP；API 路径、字段和权限不变。
 
 Monitoring dependencies use Node Management’s image transfer module and the saved SSH or local channel to load Docker images. Target nodes only need Docker: socat, skopeo and insecure-registry configuration are unnecessary. The controller registry can keep its loopback binding without depending on a host IP. API paths, fields and permissions are unchanged.
+
+创建节点后自动准备和分发监控镜像，列表优先显示登记名称。Docker Hub 不可达时，可从 VOS 应用设置填写「节点监控 Docker Hub 加速源」。详见[节点管理](docs/node-management.md#节点名称和首装镜像--node-name-and-first-deployment)。
+
+Node creation starts monitoring image preparation and delivery, and node lists prefer the registered name. Set **Node Monitoring Docker Hub Mirror** in VOS app settings if Docker Hub is unreachable. See [Node Management](docs/node-management.md#节点名称和首装镜像--node-name-and-first-deployment).

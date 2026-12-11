@@ -500,7 +500,7 @@ onMounted(load);
         <template v-if="column.key === 'name'">
           <strong v-if="record.id === PRIMARY_MONITOR_ROW">{{ t('nodes.primaryNode') }}</strong>
           <template v-else>
-            <a class="mi-link" @click="openDetail(record)">{{ record.hostname || record.name }}</a>
+            <a class="mi-link" @click="openDetail(record)">{{ record.name || record.hostname }}</a>
             <div v-if="record.access_mode === 'local'" class="mi-hint">{{ t('nodes.primaryNode') }}</div>
           </template>
         </template>

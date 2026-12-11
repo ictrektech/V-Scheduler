@@ -137,3 +137,15 @@ Node Management owns identities, hardware profiles, connection modes and credent
 内置的两个公共监控依赖在原站下载失败后，自动从内置镜像中心的镜像源目录选择前两个匹配源重试，目标镜像名保持不变。自定义镜像不会自动发往公共镜像源，用户取消下载后不再换源重试。
 
 If the upstream fails, the two bundled public monitoring dependencies retry using the first two matching sources from the built-in image service’s mirror catalog, preserving the destination image name. Custom images are not sent to public mirrors. Explicit cancellation stops fallback attempts.
+
+### 节点名称和首装镜像 / Node name and first deployment
+
+添加节点时填写的名称用于节点列表、详情和推理部署选择。扫描得到的系统主机名单独显示，重新扫描不会替换节点名称。V-Scheduler 的节点管理和推理部署中的节点监控入口均在创建成功后启动适用的监控组件。查看节点的「部署进度」可以跟踪下载和分发，失败后可以在同页重新部署。
+
+The name entered when adding the node appears in lists, details, and deployment selectors. The scanned system hostname is shown separately, and rescans preserve the name. Creating a node through either Scheduler Node Management or Inference Deployment starts the applicable monitoring workflows. Use Deploy Progress to follow download and delivery, and redeploy from the same page if needed.
+
+如 Docker Hub 下载慢或不可达，在 VOS 应用设置中填写「节点监控 Docker Hub 加速源」并应用配置。填写可信镜像源域名（可带端口），例如 `docker.1panel.live`。两个内置监控依赖优先尝试该源，再尝试原站和已有候选源。仓库存入原镜像名。目标节点通过已登记连接接收镜像，不需要访问主节点的镜像仓库。
+
+If Docker Hub is slow or unreachable, set **Node Monitoring Docker Hub Mirror** in the VOS app settings and apply the configuration. Enter a trusted hostname with optional port, for example `docker.1panel.live`. The two bundled monitoring images try that source first, then the upstream and built-in alternatives. The cache retains the original image name. The registered connection delivers images to the target node.
+
+`POST /managed-nodes` saves the supplied `name` and asynchronously submits monitoring for the new node when embedded inference is enabled. Its response still describes the saved node. Read `GET /inference/runtime/nodes/{id}/monitor` for deployment status. The mirror is the VOS configuration `MODELINFER_MONITOR_DOCKER_MIRROR`, an optional string (empty by default) scoped to the two bundled dependencies.

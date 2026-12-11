@@ -331,7 +331,7 @@ const nodeOptions = computed(() => {
     const selected = form.node_ids.includes(n.id);
     const reached = capsMaxNodes.value > 0 && form.node_ids.length >= capsMaxNodes.value;
     return {
-      label: n.access_mode === 'local' ? t('nodes.primaryNode') : t('runs.nodeHostLabel', { name: n.hostname || n.name, host: n.host }),
+      label: n.access_mode === 'local' ? t('nodes.primaryNode') : t('runs.nodeHostLabel', { name: n.name || n.hostname, host: n.host }),
       value: n.id,
       disabled: (!selected && reached) || (n.access_mode === 'local' && primaryHostAccess.value === false),
     };
@@ -349,7 +349,7 @@ const headOptions = computed(() => {
   void locale.value;
   return nodes.value
     .filter((n) => form.node_ids.includes(n.id))
-    .map((n) => ({ label: t('runs.nodeHostLabel', { name: n.hostname || n.name, host: n.host }), value: n.id }));
+    .map((n) => ({ label: t('runs.nodeHostLabel', { name: n.name || n.hostname, host: n.host }), value: n.id }));
 });
 const modalTitle = computed(() => {
   void locale.value;
@@ -972,7 +972,7 @@ onUnmounted(() => {
             <a-tag v-if="isMissingNode(headNodeOf(record)!)" color="red">
               {{ t('runs.deletedNode') }}
             </a-tag>
-            <a-tag v-else color="gold">{{ headNodeOf(record)!.hostname || headNodeOf(record)!.name }}</a-tag>
+            <a-tag v-else color="gold">{{ headNodeOf(record)!.name || headNodeOf(record)!.hostname }}</a-tag>
             <div class="mi-hint">
               {{ isMissingNode(headNodeOf(record)!) ? headNodeOf(record)!.id : headNodeOf(record)!.host }}
             </div>

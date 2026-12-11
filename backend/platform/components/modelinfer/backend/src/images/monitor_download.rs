@@ -35,10 +35,20 @@ impl RealImageHubClient {
         let _guard = lock.lock().await;
         if self.manifest_exists(repository, tag).await? { return Ok(()); }
         let api = api.trim_end_matches('/');
-        let mut sources = vec![None];
+        let mut sources = Vec::new();
         // Reuse the image service's maintained mirror catalog, not a second
         // hostname list. Only public bundled monitoring dependencies use mirrors.
-        if matches!(image.as_str(), crate::monitor::DEFAULT_NODE_EXPORTER_IMAGE | crate::monitor::DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE) {
+        let bundled = matches!(image.as_str(), crate::monitor::DEFAULT_NODE_EXPORTER_IMAGE | crate::monitor::DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE);
+        if bundled {
+            if let Ok(preferred) = std::env::var("MODELINFER_MONITOR_DOCKER_MIRROR") {
+                let preferred = preferred.trim();
+                if !preferred.is_empty() {
+                    sources.push(Some(preferred.to_owned()));
+                }
+            }
+        }
+        sources.push(None);
+        if bundled {
             if let Ok(catalog) = response(self.client.get(format!("{api}/api/registry/mirrors"))).await {
                 sources.extend(catalog["mirrors"].as_array().into_iter().flatten()
                     .filter(|entry| entry["upstream_registry"] == "docker.io")
@@ -47,7 +57,8 @@ impl RealImageHubClient {
             }
         }
         let mut errors = Vec::new();
-        for mirror in sources {
+        let mut tried = std::collections::HashSet::new();
+        for mirror in sources.into_iter().filter(|source| tried.insert(source.clone())) {
             let source = mirror.as_deref().unwrap_or("upstream");
             if let Some(progress) = progress {
                 progress.update(&format!("Downloading {image} from {source}")).await;
