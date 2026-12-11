@@ -10,7 +10,7 @@ A single `v-scheduler` service image contains the Rust controller/Agent and comp
 
 The workflow runs protocol/frontend checks, reads images from Feishu, renders the package, creates release notes/public tag/release and publishes through the existing App Store SSH tunnel. Required secrets: `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `APPSTORE_IP`, `APPSTORE_TOKEN`. The spreadsheet ID is a fixed identifier in code, never a secret.
 
-The package build uses the locked Rust dependency resolver under `tools/dependency-resolver` to set deployed app requirements from the published catalog or GitHub Releases. The resolver validates each dependency before editing the staged manifest. Run its regression suite with `cargo test --locked --manifest-path ictrek.app/tools/dependency-resolver/Cargo.toml`.
+The package build uses the locked Rust tools under `tools/package-tools` to resolve Feishu image tags and published app dependencies, render package templates, and verify the staged manifest in the archive. Run their regression suite with `cargo test --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml`.
 
 Registry verification uses `docker buildx imagetools inspect --raw` for both Docker schema 2 and OCI manifests, including on build hosts whose older `docker manifest inspect` command cannot read OCI images.
 

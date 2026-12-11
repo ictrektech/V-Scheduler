@@ -13,7 +13,7 @@ const MANIFEST: &str = "dependencies:\n  apps:\n  - id: com.ictrek.pgv\n    vers
 const REPOSITORIES: &str = r#"{"com.ictrek.pgv":"ictrektech/pgv"}"#;
 
 fn request(package: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_vos-dependency-resolver"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vos-package-tools"));
     command
         .arg(package.join("manifest.yml"))
         .arg("--repositories")

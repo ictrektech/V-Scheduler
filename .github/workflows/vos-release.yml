@@ -68,9 +68,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
         run: |
-          cargo test --locked --manifest-path ictrek.app/tools/dependency-resolver/Cargo.toml
-          python3 -m pip install 'PyYAML==6.0.3'
-          python3 -m unittest discover -s ictrek.app/scripts -p 'test_*.py'
+          cargo test --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml
 
       - name: Build pull-mode package
         env:

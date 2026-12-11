@@ -1,3 +1,6 @@
+mod feishu;
+mod template;
+
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_yaml::Mapping;
@@ -161,6 +164,30 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, output, preferred, fallback] if action == "resolve-images" => {
+            feishu::write_images(
+                Path::new(output),
+                [Path::new(preferred), Path::new(fallback)],
+            )
+        }
+        [action, src, dst, version, variables @ ..] if action == "render" => {
+            let version = version.to_str().context("invalid app version")?;
+            let variables = match variables {
+                [] => None,
+                [path] => Some(Path::new(path)),
+                _ => bail!(
+                    "usage: vos-package-tools render SOURCE DESTINATION VERSION [COMPOSE_ENV]"
+                ),
+            };
+            template::render(Path::new(src), Path::new(dst), version, variables)
+        }
+        [action, archive] if action == "verify-images" => {
+            template::verify_service_images(Path::new(archive))
+        }
+        [action, archive, frontend] if action == "verify-manifest" => template::verify_manifest(
+            Path::new(archive),
+            frontend.to_str().context("invalid frontend path")?,
+        ),
         [manifest, flag, repositories] if flag == "--repositories" => {
             resolve_dependencies(Path::new(manifest), Path::new(repositories), GITHUB_API)
         }
@@ -173,6 +200,6 @@ fn main() -> Result<()> {
                 endpoint.to_str().context("invalid API URL")?,
             )
         }
-        _ => bail!("usage: vos-dependency-resolver MANIFEST --repositories FILE [--api-url URL]"),
+        _ => bail!("usage: vos-package-tools MANIFEST --repositories FILE [--api-url URL]"),
     }
 }
