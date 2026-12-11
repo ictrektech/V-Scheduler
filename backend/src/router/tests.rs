@@ -3297,3 +3297,33 @@ async fn native_deepseek_live_inference_uses_rust_transport() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires an idle, authorized remote Ollama node with a small installed test model"]
+async fn cross_node_ollama_live_inference_reaches_selected_executor() {
+    let base = std::env::var("SCHEDULER_TEST_OLLAMA_URL").expect("missing isolated Ollama node URL");
+    let model_id = std::env::var("SCHEDULER_TEST_OLLAMA_MODEL").expect("missing test model");
+    let root = temp();
+    let gateway = gateway(&root, Router::new());
+    let mut service = upstream("cross-node-fixture");
+    service.protocol = "ollama".into();
+    service.base_url = format!("{}/v1", base.trim_end_matches('/'));
+    let candidates = manage::models(&gateway, &service).await.unwrap();
+    let model = candidates.into_iter().find(|row| row.id == model_id)
+        .expect("remote test model must already be installed");
+    gateway.registry.lock().unwrap().put(service, vec![model]);
+    let body = json!({"model":format!("manual/{model_id}"),"enable_thinking":false,
+        "messages":[{"role":"user","content":"Reply with only the digit 7."}],
+        "max_tokens":16,"stream":false,"keep_alive":0});
+    let request = Request::builder().method("POST").uri("/v1/chat/completions")
+        .header("content-type","application/json").header("x-vrouter-upstream","cross-node-fixture")
+        .body(Body::from(body.to_string())).unwrap();
+    let response = proxy::handle(gateway, principal("cross-node-fixture"), request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-vrouter-upstream"], "cross-node-fixture");
+    assert_eq!(response.headers()["x-vscheduler-upstream-responded"], "true");
+    let output = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let output: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(output["choices"][0]["message"]["content"].as_str().map(str::trim),Some("7"));
+    std::fs::remove_dir_all(root).unwrap();
+}
