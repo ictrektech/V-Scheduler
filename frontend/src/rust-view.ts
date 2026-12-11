@@ -2,7 +2,7 @@ import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
 
 type ViewEvent = {type:string, value?:unknown, image?:string, action?:string, ok?:boolean}
 type Effect = {event:ViewEvent} & (
- {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string}
+ {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string,block?:ScrollLogicalPosition}
  | {kind:'requests',requests:{path:string,optional?:boolean}[]}
 ) | (
  {kind:'notify',name:string,value?:unknown}
@@ -41,7 +41,13 @@ export function mountRustView(host: HTMLElement, name: string, options: {
     const scrollTop=previous?.scrollTop
     const scroll=new Map(Array.from(host.querySelectorAll<HTMLElement>('[data-scroll]'))
      .map(element=>[element.dataset.scroll,[element.scrollTop,element.scrollLeft] as const]))
+    const disclosures = new Set(Array.from(host.querySelectorAll<HTMLDetailsElement>('details[open][data-disclosure]'))
+     .map(element=>element.dataset.disclosure))
     host.innerHTML=markup=reply.html
+    host.querySelectorAll<HTMLDetailsElement>('details[data-disclosure]').forEach(element=>{
+     if(disclosures.has(element.dataset.disclosure))element.open=true
+    })
+    options.receive?.(state)
     host.querySelectorAll<HTMLElement>('[data-scroll]').forEach(element=>{
      const position=scroll.get(element.dataset.scroll)
      if(position)element.scrollTo(position[1],position[0])
@@ -55,8 +61,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
      }
      if(next&&scrollTop!==undefined)next.scrollTop=scrollTop
     }
-   }
-   options.receive?.(state)
+   } else options.receive?.(state)
    for (const effect of reply.effects) void perform(effect)
   } catch {
    options.failed()
@@ -86,7 +91,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    else if (effect.kind==='focus') {
     const target=host.querySelector<HTMLElement>('#'+CSS.escape(effect.target))
     target?.focus({preventScroll:true})
-    target?.scrollIntoView({block:'start'})
+    target?.scrollIntoView({block:effect.block??'start'})
    }
    dispatch({...effect.event,...{ok,value}})
   } catch (error) {

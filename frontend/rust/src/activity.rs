@@ -7,7 +7,7 @@ const RESOURCES: [&str; 4] = [
     "gpu_memory_mib",
 ];
 
-fn budget(permit: &Value) -> Value {
+pub(super) fn budget(permit: &Value) -> Value {
     let parent = permit["parent_task_id"]
         .as_str()
         .is_some_and(|id| !id.is_empty());
@@ -38,7 +38,7 @@ fn budget(permit: &Value) -> Value {
     )
 }
 
-fn occupancy(value: &Value) -> Option<f64> {
+pub(super) fn occupancy(value: &Value) -> Option<f64> {
     let start = value["createdMs"].as_f64()?;
     // A lease deadline does not stand in for an actual release time.
     let end = match value["state"].as_str()? {
@@ -49,7 +49,7 @@ fn occupancy(value: &Value) -> Option<f64> {
     (end >= start).then_some(end - start)
 }
 
-fn duration(ms: Option<f64>) -> String {
+pub(super) fn duration(ms: Option<f64>) -> String {
     let Some(ms) = ms.filter(|value| value.is_finite() && *value >= 0.0) else {
         return "—".into();
     };

@@ -1,7 +1,9 @@
 #[cfg(any(target_arch = "wasm32", test))]
 mod about;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod activity;
+#[cfg(any(target_arch = "wasm32", test))]
+mod api_keys;
 #[cfg(target_arch = "wasm32")]
 mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -32,6 +34,8 @@ mod node_telemetry;
 mod registry_api_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod runtime_workspace;
+#[cfg(any(target_arch = "wasm32", test))]
+mod scheduling_activity;
 #[cfg(target_arch = "wasm32")]
 mod speed;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -177,6 +181,11 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn scheduling_activity() -> u64 {
+        run(super::scheduling_activity::update)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn node_identity() -> u64 {
         run(super::node_identity::display)
     }
@@ -184,6 +193,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn about() -> u64 {
         run(super::about::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn api_keys() -> u64 {
+        run(super::api_keys::update)
     }
 
     #[unsafe(no_mangle)]
