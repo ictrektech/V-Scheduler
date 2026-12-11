@@ -1,0 +1,71 @@
+name: Build Image Hub client
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/image-hub-client.yml
+      - backend/platform/components/image-hub/backend/**
+      - backend/platform/shared/trackerror/**
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-amd64
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            target: aarch64-unknown-linux-musl
+          - runner: macos-15-intel
+            platform: darwin-amd64
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            platform: darwin-arm64
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    env:
+      RUSTUP_TOOLCHAIN: '1.97.1'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/image-hub-client-target
+      TARGET: ${{ matrix.target }}
+      CLIENT: image-hub-client-${{ matrix.platform }}
+      MANIFEST: backend/platform/components/image-hub/backend/Cargo.toml
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare the Rust build toolchain
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add "$TARGET" --toolchain "$RUSTUP_TOOLCHAIN"
+
+      - name: Prepare the static Linux toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          printf 'CC_%s=%s\n' "${TARGET//-/_}" "$(command -v musl-gcc)" >> "$GITHUB_ENV"
+          printf 'CARGO_TARGET_%s_LINKER=%s\n' "$(tr '[:lower:]-' '[:upper:]_' <<< "$TARGET")" "$(command -v musl-gcc)" >> "$GITHUB_ENV"
+          echo "XZ2_STATIC=1" >> "$GITHUB_ENV"
+
+      - name: Test the client and build the platform binary
+        run: |
+          cargo test --locked --manifest-path "$MANIFEST" --bin image-hub-client
+          cargo build --locked --release --manifest-path "$MANIFEST" --bin image-hub-client --target "$TARGET"
+          mkdir -p "$RUNNER_TEMP/image-hub-client"
+          install -m 755 "$CARGO_TARGET_DIR/$TARGET/release/image-hub-client" "$RUNNER_TEMP/image-hub-client/$CLIENT"
+          cd "$RUNNER_TEMP/image-hub-client"
+          "./$CLIENT" --help >/dev/null
+          shasum -a 256 "$CLIENT" > "$CLIENT.sha256"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.CLIENT }}-${{ github.sha }}
+          path: ${{ runner.temp }}/image-hub-client
+          if-no-files-found: error

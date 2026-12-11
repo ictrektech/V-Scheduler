@@ -103,6 +103,8 @@ ModelInfer 后端停止或不可达时，其模型从可调用目录和 Auto 候
 
 ## 镜像仓库
 
+Rust 镜像客户端的构建产物由 GitHub Actions 的 Build Image Hub client 工作流生成，覆盖 Linux 和 macOS 的 amd64、arm64。使用当前机器的客户端执行 `image-hub-client --ih-addr <host:port> pull <镜像:标签>` 或 `push <镜像:标签>`。镜像名之后可传入 Docker 参数，例如 `-- --platform linux/arm64`。客户端保留上游镜像名并自动关闭临时转发。
+
 在「镜像仓库 → 设置 → 上游认证」一次性保存私有仓库的拉取凭据。Scheduler 自动用于 SSH 节点直拉和主节点转传，新部署和重试时即时生效。部署 SSH 应用后端时，Scheduler 优先复用目标节点匹配架构的已有镜像，再尝试直拉。目标直拉失败时，主节点可以下载目标平台的带标签镜像并通过 SSH 导入。镜像准备期间保持 `pending`。应用仍通过既有 API 提供它的 Profile 镜像。 [部署接口](docs/application-backend-deployment.md)
 
 启动内置推理时，V-Scheduler 检查各节点的 Docker 镜像。对于缺失的镜像，先在「镜像仓库」拉取或导入对应标签，再启动部署。V-Scheduler 会通过节点管理中已登记的连接，将仓库中已有的镜像导入目标 Docker。

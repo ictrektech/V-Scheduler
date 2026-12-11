@@ -11,6 +11,10 @@ license = "Apache-2.0"
 name = "image-hub"
 path = "src/bin/image_hub.rs"
 
+[[bin]]
+name = "image-hub-client"
+path = "src/bin/image_hub_client.rs"
+
 [lib]
 name = "image_hub"
 path = "src/lib.rs"
