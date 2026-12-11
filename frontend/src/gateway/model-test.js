@@ -1,13 +1,23 @@
-// Keep the latest explicit test per model and upstream within one gateway identity.
+import {browserOperation} from './playground-stream.js';
+
+// Retain the latest test for each model and upstream in browser storage.
 const LIMIT = 200;
-const PREFIX = 'vscheduler:model-tests:v1:';
+let execute;
+export let resultLabels;
+export let reachabilityLabels;
+
+export function useModelTests(instance) {
+  const operation = browserOperation(instance,'model_test');
+  execute = input => operation(JSON.stringify(input));
+  const labels = execute({operation:'labels'});
+  resultLabels = labels.result;
+  reachabilityLabels = labels.reachability;
+}
 let cachedScope;
 let cachedResults;
 const key = (upstream, model) => JSON.stringify([upstream, model]);
 export function modelTestScope(apiBase, auth) {
-  const sub = auth?.identity?.sub;
-  return typeof sub === 'string' && sub && auth.auth_method && auth.auth_method !== 'anonymous'
-    ? PREFIX + JSON.stringify([apiBase, auth.auth_method, sub]) : undefined;
+  return execute({operation:'scope',api:apiBase,method:auth?.auth_method,identity:auth?.identity})??undefined;
 }
 function resultsFor(scope) {
   if (scope === cachedScope && cachedResults) return cachedResults;
@@ -42,35 +52,17 @@ export function rememberModelTest(scope, upstream, model, result, address) {
 }
 
 export function executionLocation(upstream, vosHost) {
-  if (upstream?.source === 'v-scheduler' && ['qa', 'embedding', 'rerank']
-      .some(role => upstream.id === 'v-scheduler/ollama-' + role)) {
-    return { label: '本机 VOS', host: vosHost };
-  }
-  const host = upstreamHost(upstream?.base_url);
-  return host ? { label: '上游主机', host } : { label: '执行位置未确认', host: '' };
+  return execute({operation:'location',upstream,vos:vosHost,host:upstreamHost(upstream?.base_url)});
 }
 
 export function classifyModelTest(status, payload, upstreamResponded) {
   const raw = payload?.error;
-  const code = String(raw?.code || payload?.code || '').toLowerCase();
-  const message = String(raw?.message || (typeof raw === 'string' ? raw : '')).toLowerCase();
-  if (code === 'upstream_network_unreachable') return { outcome: 'network', reachability: 'unreachable' };
-  if (code === 'upstream_auth_failed') return { outcome: 'auth', reachability: 'reachable' };
-  if (code === 'upstream_request_timeout' || (upstreamResponded && [408, 504].includes(status))) {
-    return { outcome: 'timeout', reachability: upstreamResponded ? 'reachable' : 'unknown' };
-  }
-  if (upstreamResponded && [401, 403].includes(status)) return { outcome: 'auth', reachability: 'reachable' };
-  if (upstreamResponded && (['model_not_loaded', 'model_not_running'].includes(code)
-      || /\bmodel\b.{0,100}\b(?:not loaded|not running|unloaded)\b/.test(message))) {
-    return { outcome: 'unloaded', reachability: 'reachable' };
-  }
-  return { outcome: 'failed', reachability: upstreamResponded ? 'reachable' : 'unknown' };
+  return execute({operation:'classify',status,responded:Boolean(upstreamResponded),
+    code:String(raw?.code||payload?.code||''),
+    message:String(raw?.message||(typeof raw==='string'?raw:'')),
+  });
 }
-export const resultLabels = {
-  passed: '测试通过', network: '网络不可达', auth: '鉴权失败', unloaded: '模型未加载',
-  timeout: '请求超时', failed: '测试未通过',
-};
-export const reachabilityLabels = { reachable: '可达', unreachable: '不可达', unknown: '未确认' };
+
 export function upstreamHost(address) {
   try {
     const url = new URL(address);

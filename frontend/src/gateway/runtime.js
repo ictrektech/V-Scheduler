@@ -7,12 +7,13 @@ import {recordDiagnostic,isSessionError,userErrorMessage} from '../diagnostics.j
 import { createGatewayI18n } from './locale.js';
 import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, resultLabels, reachabilityLabels, upstreamHost } from './model-test.js';
 import { browserOperation } from './playground-stream.js';
-import { CAPABILITIES, ENDPOINTS, PROVIDER_PRESETS, replaceProviderCatalog, modelOptions } from './model-options.js';
+import { CAPABILITIES, ENDPOINTS, modelOptions } from './model-options.js';
 export function mountGateway(root, options) {
-const {effectiveMetadata} = modelOptions(options.browserRust);
+const {effectiveMetadata,providerPresets,replaceProviderCatalog} = modelOptions(options.browserRust);
 const playgroundOperation = browserOperation(options.browserRust, 'playground');
 const playground = input => playgroundOperation(JSON.stringify(input));
 const formsOperation=browserOperation(options.browserRust,'gateway_forms');
+const formView=browserOperation(options.browserRust,'gateway_form_view');
 const examplesOperation=browserOperation(options.browserRust,'gateway_examples');
 const speedOperation=browserOperation(options.browserRust,'gateway_speed');
 const speedLabels=speedOperation(JSON.stringify({operation:'labels'}));
@@ -144,6 +145,9 @@ const app = {
         if (button) void this.copyText(button.previousElementSibling.textContent);
       });
     }
+    $('ufModels').addEventListener('change',event=>{
+      if (event.target.matches('input[data-model-select]')) this.updateUpstreamModelsHint();
+    });
     $('modelsTable').addEventListener('click',handleCatalogAction);
     $('upstreamsTable').addEventListener('click',handleCatalogAction);
     $('modelsTable').addEventListener('toggle',event=>{
@@ -1179,37 +1183,16 @@ const app = {
   },
 
   setUpstreamModels(models, { loaded = true, preserve = false } = {}) {
-    // Keep selected rows and any metadata the user already edited across probes.
-    const previous = preserve ? this.readModelRows() : new Map();
-    const selectedBefore = preserve ? new Set(this.upstreamModelSelection()) : null;
-    const allSelected = selectedBefore && this.modelChoices.length && selectedBefore.size === this.modelChoices.length;
-    this.modelChoices = [];
-    const seen = new Set();
-    for (const raw of models || []) {
-      const model = typeof raw === "string" ? { id: raw } : raw;
-      if (!model || !model.id || seen.has(model.id)) continue;
-      seen.add(model.id);
-      const prior = previous.get(model.id);
-      const kind = model.kind === "unknown" ? "" : model.kind || "";
-      this.modelChoices.push(effectiveMetadata({
-        id: model.id,
-        kind: prior ? prior.kind : kind,
-        capabilities: prior ? prior.capabilities : (model.capabilities || []),
-        endpoints: prior ? prior.endpoints : (model.endpoints || []),
-      }, $("ufProtocol").value));
-      this.modelChoices[this.modelChoices.length - 1].id = model.id;
-      this.modelChoices[this.modelChoices.length - 1].metadata_override = prior ? prior.metadata_override : model.metadata_override === true;
-    }
-    this.modelChoicesLoaded = loaded;
-    const selected = selectedBefore && !allSelected ? new Set([...selectedBefore].filter((id) => seen.has(id))) : seen;
-    $("ufModels").innerHTML = this.modelChoices.map((model) => `<div class="model-choice" data-model="${esc(model.id)}">
-      <label class="check"><input data-model-select type="checkbox" value="${esc(model.id)}" ${selected.has(model.id) ? "checked" : ""} onchange="app.updateUpstreamModelsHint()" /><span class="mono">${esc(model.id)}</span></label>
-      <div class="model-meta">
-        <select class="uf-model-kind" title="${esc(VRouterI18n.t("模型类型"))}">${modelKindOptions(model.kind)}</select>
-        <details><summary>${esc(VRouterI18n.t("模型能力"))}</summary><div class="uf-model-caps metadata-choices">${choiceMarkup(CAPABILITIES, model.capabilities)}</div></details>
-        <details><summary>${esc(VRouterI18n.t("支持接口"))}</summary><div class="uf-model-endpoints metadata-choices">${choiceMarkup(ENDPOINTS, model.endpoints)}</div></details>
-      </div>
-    </div>`).join("");
+    const protocol=$("ufProtocol").value;
+    const previous=preserve?[...this.readModelRows().values()]:[];
+    const draft=formView(JSON.stringify({
+      operation:'models',models,previous,preserve,protocol,capabilities:CAPABILITIES,endpoints:ENDPOINTS,
+      labels:formLabels([...CAPABILITIES.map(([,label])=>label),...ENDPOINTS.map(([,label])=>label),
+        ...kindLabels,'模型类型','模型能力','支持接口']),
+    }));
+    this.modelChoices=draft.models;
+    this.modelChoicesLoaded=loaded;
+    $("ufModels").innerHTML=draft.html;
     $("ufModelsField").hidden = this.singleModelAddition || $("ufProtocol").value === "async_task" || !this.modelChoices.length;
     this.updateUpstreamModelsHint();
   },
@@ -1238,8 +1221,10 @@ const app = {
 
   renderProviderPresets(select) {
     if (!select) return;
-    select.innerHTML = `<option value="">${esc(VRouterI18n.t("自定义（手动填写）"))}</option>` +
-      PROVIDER_PRESETS.filter(p=>select.id!=="regPreset"||p.registrationProtocol||p.protocol!=="pi").map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.nativeOnly ? ' · '+esc(VRouterI18n.t('原生 Provider')) : ''}</option>`).join("");
+    select.innerHTML = formView(JSON.stringify({
+      operation:'providers',providers:providerPresets,register:select.id==='regPreset',
+      custom:VRouterI18n.t("自定义（手动填写）"),native:VRouterI18n.t('原生 Provider'),
+    }));
   },
   applyProviderPreset(preset, fields) {
     if (!preset) return;
@@ -1261,7 +1246,7 @@ const app = {
   },
   changeUpstreamLocation(value) { $("ufKind").value=value; },
   applyUpstreamPreset() {
-    const preset = PROVIDER_PRESETS.find((p) => p.id === $("ufPreset").value);
+    const preset = providerPresets.find((p) => p.id === $("ufPreset").value);
     if (!preset) {this.catalogProviderId='';return;}
     this.applyProviderPreset(preset, {
       name: "ufName",
@@ -1284,7 +1269,7 @@ const app = {
     this.setUpstreamModels([],{loaded:false});this.renderProbeResult(null);
   },
   applyRegistrationProviderPreset() {
-    const selected = PROVIDER_PRESETS.find((p) => p.id === $("regPreset").value);
+    const selected = providerPresets.find((p) => p.id === $("regPreset").value);
     const preset=selected?.protocol==='pi'?{...selected,protocol:selected.registrationProtocol,base:selected.registrationBase}:selected;
     if (!preset) return;
     this.applyProviderPreset(preset, {
@@ -1689,8 +1674,9 @@ const app = {
     let reasoningLength = 0;
     let answer = "";
     const showProgress = () => {
-      const seconds = ((performance.now() - started) / 1000).toFixed(1);
-      const status = `${VRouterI18n.t(phase)}${queuePosition===null?"":` · #${queuePosition}`} · ${seconds}s` + (reasoningLength ? ` · ${reasoningLength} ${VRouterI18n.t("思考字符")}` : "");
+      const status=playground({operation:'progress',label:VRouterI18n.t(phase),position:queuePosition,
+        elapsed:performance.now()-started,reasoning:reasoningLength,reasoning_label:VRouterI18n.t("思考字符"),
+      });
       $("pgMeta").textContent = status;
       if (!answer) out.textContent = status;
     };
@@ -1712,24 +1698,18 @@ const app = {
       const identity = await fetch(API + '/api/v1/auth/me', {headers, signal:AbortSignal.any([controller.signal, timeout.signal])})
         .then(res => res.ok ? res.json() : null).catch(() => null);
       scope = modelTestScope(API, identity);
-      headers["Content-Type"] = "application/json";
-      if (model !== 'auto') headers["X-VRouter-Upstream"] = pinned;
-      headers["X-VScheduler-Queue-Wait-Seconds"] = "120";
-      headers["X-VScheduler-Priority"] = $("pgPriority").value;
-      headers["X-VScheduler-Preemptible"] = String($("pgPreemptible").checked);
-      headers["X-VScheduler-Allow-Preemption"] = String($("pgAllowPreemption").checked);
-      headers["X-VScheduler-Force-Admission"] = String($("pgForceAdmission").checked);
-      headers["X-VScheduler-Request-ID"] = queueId;
       const selectedUpstream = this.state.upstreams.find(u => u.id === pinned);
       const request = playground({
         operation: 'request', endpoint: endpoint.id, model: native, text, stream,
+        qualified:model,upstream:pinned,queue_id:queueId,priority:$("pgPriority").value,
+        preemptible:$("pgPreemptible").checked,allow_preemption:$("pgAllowPreemption").checked,force:$("pgForceAdmission").checked,
         deployment: placement?.deployment_id,
         local_ollama: model !== "auto" && selectedUpstream?.source === "v-scheduler" && selectedUpstream.protocol === "ollama",
       });
       if (request.error) throw new Error(request.error);
       const res = await fetch(API + "/v1" + endpoint.path, {
         method: "POST",
-        headers,
+        headers:{...headers,...request.headers},
         body: JSON.stringify(request.body),
         signal: AbortSignal.any([controller.signal, timeout.signal]),
       });
@@ -1759,7 +1739,7 @@ const app = {
         if (data.object==="image_studio.generation.job" && endpoint.id==="images") {
           const signal=AbortSignal.any([controller.signal,timeout.signal]);
           const jobId=data.id;
-          if (typeof jobId!=="string" || !/^(?:job_\d{8}_\d{6}_[0-9a-f]{8}|[0-9a-f-]{32,36})$/.test(jobId)) {
+          if (!playground({operation:'image_job_id',job_id:jobId})) {
             throw new Error(VRouterI18n.t("图像任务返回无效标识"));
           }
           let job=data.image_studio_job;
@@ -1784,24 +1764,20 @@ const app = {
         for (;;) {
           const { done, value } = await reader.read();
           const result = playground({
-            operation:'chunk', endpoint:endpoint.id, done,
+            operation:'stream_step', endpoint:endpoint.id, done, phase, reasoning:reasoningLength,
             buffer:pending + (done ? decoder.decode() : decoder.decode(value, {stream:true})),
           });
           pending = result.pending;
-          for (const event of result.events) {
-            if (event.reasoning_length) {
-              reasoningLength += event.reasoning_length;
-              phase = "模型正在思考";
-            }
-            if (event.text) {
-              if (firstToken === null) firstToken = performance.now() - started;
-              phase = "正在接收回复";
-              answer += event.text;
-              out.textContent = answer;
-              $("pgChat").scrollTop = $("pgChat").scrollHeight;
-            }
-            showProgress();
+          const changed = phase !== result.phase || reasoningLength !== result.reasoning;
+          reasoningLength = result.reasoning;
+          phase = result.phase;
+          if (result.text) {
+            if (firstToken === null) firstToken = performance.now() - started;
+            answer += result.text;
+            out.textContent = answer;
+            $("pgChat").scrollTop = $("pgChat").scrollHeight;
           }
+          if (changed || result.text) showProgress();
           if (result.failure?.invalid) throw new Error(VRouterI18n.t("流式响应包含无效数据"));
           if (result.failure) throw Object.assign(new Error(result.failure.message), {code:result.failure.code});
           if (done) break;
@@ -1843,10 +1819,12 @@ function gatewayForm(input) {
   return result.body;
 }
 function jsArg(value) { return esc(JSON.stringify(value ?? '')); }
+const kindLabels = ["自动（按接口/能力推断）","对话","Embedding","由上游决定"];
+function formLabels(keys) {
+  return Object.fromEntries(keys.map(key=>[key,VRouterI18n.t(key)]));
+}
 function choiceMarkup(options, values = []) {
-  const known = new Set(options.map(([id]) => id));
-  const rows = [...options, ...values.filter(id => !known.has(id)).map(id => [id, id])];
-  return rows.map(([id, label]) => `<label class="check"><input type="checkbox" value="${esc(id)}" ${values.includes(id) ? 'checked' : ''} ${!known.has(id) ? 'disabled' : ''}/><span data-option-label="${esc(label)}">${esc(VRouterI18n.t(label))}</span></label>`).join('');
+  return formView(JSON.stringify({operation:'choices',options,values,labels:formLabels(options.map(([,label])=>label))}));
 }
 function setChoices(element, options, values) { element.innerHTML = choiceMarkup(options, values); }
 function readChoices(element) { return [...(element?.querySelectorAll('input[type="checkbox"]:checked') || [])].map(input => input.value); }
@@ -1854,12 +1832,7 @@ function splitList(value) {
   return String(value ?? "").split(/[\n,， ]+/).map((s) => s.trim()).filter(Boolean);
 }
 function modelKindOptions(kind) {
-  return [
-    ["", VRouterI18n.t("自动（按接口/能力推断）")],
-    ["chat", VRouterI18n.t("对话")],
-    ["embedding", "Embedding"],
-    ["unknown", VRouterI18n.t("由上游决定")],
-  ].map(([value, label]) => `<option value="${value}" ${kind === value ? "selected" : ""}>${esc(label)}</option>`).join("");
+  return formView(JSON.stringify({operation:'kinds',kind,labels:formLabels(kindLabels)}));
 }
 
 const localeChanged = () => {

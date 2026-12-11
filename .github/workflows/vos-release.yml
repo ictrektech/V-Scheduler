@@ -58,13 +58,11 @@ jobs:
         run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- verify-api-documentation .
 
       - name: Write Feishu component credentials
-        run: |
-          cat > "$HOME/.feishu.components.json" <<EOF
-          {
-            "feishu_app_id": "${{ secrets.FEISHU_APP_ID }}",
-            "feishu_app_secret": "${{ secrets.FEISHU_APP_SECRET }}"
-          }
-          EOF
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- write-release-credentials
 
       - name: Test package dependency resolution and manifest validation
         env:
@@ -81,44 +79,11 @@ jobs:
           VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
           cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- appstore-package ictrek.app "$VERSION"
 
-      - name: Create release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_PREFIX: vos-v-scheduler-v
-        run: |
-          set -euo pipefail
-          VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
-          CURRENT="$RELEASE_TAG"
-          PUBLIC_TAG="v${VERSION}"
-          export PUBLIC_TAG
-          PREVIOUS="$(gh release list --limit 100 --json tagName,publishedAt --jq '[.[] | select(.tagName != env.PUBLIC_TAG) | select((.tagName | startswith("v")) or (.tagName | startswith(env.TAG_PREFIX)))] | sort_by(.publishedAt) | reverse | .[0].tagName // ""')"
-          {
-            echo "Pull-mode VOS app package for com.ictrek.v-scheduler."
-            echo
-            if [[ -n "$PREVIOUS" ]]; then
-              echo "Changes since ${PREVIOUS}:"
-              git log --no-merges --pretty='- %s (%h)' "${PREVIOUS}..${CURRENT}"
-            else
-              echo "Initial VOS package release."
-              git log --no-merges --pretty='- %s (%h)' -20 "${CURRENT}"
-            fi
-          } > release-notes.md
-
       - name: Publish GitHub release
         env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
           GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
-          PUBLIC_TAG="v${VERSION}"
-          if ! git ls-remote --exit-code --tags origin "refs/tags/${PUBLIC_TAG}" >/dev/null 2>&1; then
-            git tag "$PUBLIC_TAG" HEAD
-            git push origin "$PUBLIC_TAG"
-          fi
-          gh release create "$PUBLIC_TAG" "ictrek.app/dist/v_scheduler_${VERSION}_pull.tar" \
-            --verify-tag \
-            --latest \
-            --title "v${VERSION}" \
-            --notes-file release-notes.md
+        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- github-release . "$RELEASE_TAG"
 
   appstore:
     needs: release
@@ -127,26 +92,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Download published GitHub package
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REQUESTED_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            VERSION="$REQUESTED_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#vos-v-scheduler-v}"
-          fi
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Invalid release version' >&2; exit 1; }
-          mkdir -p ictrek.app/dist
-          gh release download "v${VERSION}" --repo "$GITHUB_REPOSITORY" \
-            --pattern "v_scheduler_${VERSION}_pull.tar" --dir ictrek.app/dist
-          echo "PACKAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - name: Publish package to VOS App Store
+      - name: Download and publish the GitHub package to VOS App Store
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
           APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
-        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- appstore-publish ictrek.app "$PACKAGE_VERSION"
+        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- github-store-package . "$RELEASE_TAG"

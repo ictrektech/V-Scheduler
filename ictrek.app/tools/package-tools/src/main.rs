@@ -1,6 +1,7 @@
 mod api_documentation;
 mod appstore;
 mod feishu;
+mod github_release;
 mod image;
 mod package;
 mod rust_builder;
@@ -183,6 +184,16 @@ fn main() -> Result<()> {
         }
         [action, root, options @ ..] if action == "package" => {
             package::run(Path::new(root), options)
+        }
+        [action] if action == "write-release-credentials" => github_release::write_feishu_credentials(),
+        [action, repo, tag] if action == "github-release" || action == "github-store-package" => {
+            let tag = tag.to_str().context("invalid release tag")?;
+            let repo = Path::new(repo);
+            if action == "github-release" {
+                github_release::publish(repo, tag)
+            } else {
+                github_release::publish_store_package(repo, tag)
+            }
         }
         [action, app, version] if action == "appstore-package" || action == "appstore-publish" => {
             let version = version.to_str().context("invalid release version")?;

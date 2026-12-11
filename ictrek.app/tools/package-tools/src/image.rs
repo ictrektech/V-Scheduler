@@ -400,6 +400,11 @@ pub(super) fn publish(repo: &Path, arguments: &[OsString], gateway: bool) -> Res
         "--build-arg",
         &format!("RUST_BUILD_IMAGE={builder}"),
     ]);
+    for key in ["SCHEDULER_DEBIAN_IMAGE", "SCHEDULER_GO_BUILD_IMAGE"] {
+        if let Some(value) = setting(key) {
+            command.args(["--build-arg", &format!("{key}={value}")]);
+        }
+    }
     if options.target != "scheduler-frontend" {
         let secret = if setting("SCHEDULER_FEISHU_CATALOG_JSON").is_some() {
             "id=feishu_inference_catalog,env=SCHEDULER_FEISHU_CATALOG_JSON".into()

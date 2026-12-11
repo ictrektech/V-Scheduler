@@ -1,5 +1,7 @@
 ARG RUST_BUILD_IMAGE=rust:1.97-bookworm
 ARG SCHEDULER_APPLICATION_BASE=debian:bookworm-slim
+ARG SCHEDULER_DEBIAN_IMAGE=debian:bookworm-slim
+ARG SCHEDULER_GO_BUILD_IMAGE=golang:1.26-bookworm
 FROM ${RUST_BUILD_IMAGE} AS ui
 WORKDIR /build/frontend/rust
 ENV CARGO_TARGET_DIR=/build/browser-target
@@ -14,7 +16,7 @@ RUN rustup target add wasm32-unknown-unknown && \
     cargo run --locked --release "$@" --bin scheduler-site -- /build \
       /build/browser-target/wasm32-unknown-unknown/release/scheduler_ui.wasm /build/frontend/dist
 
-FROM golang:1.26-bookworm AS skopeo-builder
+FROM ${SCHEDULER_GO_BUILD_IMAGE} AS skopeo-builder
 ARG SKOPEO_VERSION=1.24.1
 ARG SKOPEO_SOURCE_URL=https://codeload.github.com/containers/skopeo/tar.gz/refs/tags/v${SKOPEO_VERSION}
 ARG SKOPEO_SOURCE_SHA256=6a3f342a327ec7684198eb0e15114940b6101506db48d9a96590f5942cb3b335
@@ -47,7 +49,7 @@ RUN set -eux; \
     install -m 0644 default.yaml /out/registries.d-default.yaml; \
     /out/skopeo --version
 
-FROM debian:bookworm-slim AS registry-builder
+FROM ${SCHEDULER_DEBIAN_IMAGE} AS registry-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 ARG REGISTRY_VERSION=3.1.1
 ARG REGISTRY_RELEASE_URL=https://github.com/distribution/distribution/releases/download
@@ -159,7 +161,7 @@ RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
     cargo build --release --locked "$@" --manifest-path platform/components/image-hub/backend/Cargo.toml
 
-FROM debian:bookworm-slim
+FROM ${SCHEDULER_DEBIAN_IMAGE}
 RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update && apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates curl bzip2 xz-utils libstdc++6 keepalived iproute2 libgpgme11 libsqlite3-0 && rm -rf /var/lib/apt/lists/*
 COPY providers/LICENSE.pi-reference /opt/v-scheduler/providers/LICENSE.pi-reference
 COPY providers/models-dev/LICENSE.* /opt/v-scheduler/providers/licenses/

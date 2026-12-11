@@ -63,7 +63,7 @@ fn endpoint_capability(endpoint: &str) -> Option<&'static str> {
     })
 }
 
-fn metadata(model: &Value, protocol: &str) -> Value {
+pub(crate) fn metadata(model: &Value, protocol: &str) -> Value {
     match protocol {
         "openai_decisions" => {
             return json!({"kind":"unknown","capabilities":["decision"],"endpoints":["decisions","systemone"]});
@@ -197,6 +197,96 @@ pub(crate) fn system_one(request: &Value) -> Value {
     json!({"body":body})
 }
 
+fn provider_presets(request: &Value) -> Value {
+    use std::collections::{HashMap, HashSet};
+    let mut order = Vec::new();
+    let mut unique = HashMap::new();
+    for provider in request["providers"].as_array().into_iter().flatten() {
+        let (Some(id), Some(_)) = (provider["id"].as_str(), provider["name"].as_str()) else {
+            continue;
+        };
+        if unique.insert(id, provider).is_none() {
+            order.push(id);
+        }
+    }
+    let native: HashMap<_, _> = request["native"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|provider| (field(&provider["id"]), provider))
+        .collect();
+    let mut used = HashSet::new();
+    let mut result = Vec::new();
+    for id in order {
+        let provider = unique[id];
+        let candidate = match id {
+            "fireworks-ai" => "fireworks",
+            "togetherai" => "together",
+            "vercel" => "vercel-ai-gateway",
+            "alibaba-token-plan" => "qwen-token-plan",
+            "alibaba-token-plan-cn" => "qwen-token-plan-cn",
+            "kimi-code-plan-global" => "kimi-coding",
+            "zai-coding-plan" => "zai",
+            "zhipuai-coding-plan" => "zai-coding-cn",
+            "zai" => "",
+            other => other,
+        };
+        let mut merged = provider.clone();
+        merged["catalogId"] = json!(id);
+        let implementation = native.get(candidate);
+        let protocol = match implementation {
+            Some(_) => "pi",
+            None if id == "ollama-cloud" => "ollama",
+            None => field(&provider["registrationProtocol"]),
+        };
+        if let Some(implementation) = implementation {
+            used.insert(candidate);
+            if let Some(base) = implementation.get("base") {
+                merged["base"] = base.clone();
+            } else {
+                merged.as_object_mut().unwrap().remove("base");
+            }
+            merged["dshIds"] = json!([candidate]);
+        } else {
+            merged["base"] = json!(field(&provider["registrationBase"]));
+            merged["dshIds"] = json!([]);
+        }
+        merged["nativeOnly"] = json!(implementation.is_some());
+        merged["requiresGateway"] = json!(protocol.is_empty());
+        merged["protocol"] = json!(if protocol.is_empty() {
+            "openai"
+        } else {
+            protocol
+        });
+        if protocol.is_empty() {
+            merged["hint"] = json!("已授权的兼容网关地址");
+        } else {
+            merged.as_object_mut().unwrap().remove("hint");
+        }
+        result.push(merged);
+    }
+    for provider in request["native"].as_array().into_iter().flatten() {
+        let id = field(&provider["id"]);
+        if used.contains(id)
+            || matches!(id, "typesafe" | "qwen-token-plan-individual")
+            || (id == "ant-ling" && unique.contains_key("bailing"))
+        {
+            continue;
+        }
+        let mut provider = provider.clone();
+        provider["catalogId"] = json!("");
+        provider["protocol"] = json!("pi");
+        provider["nativeOnly"] = json!(true);
+        provider["dshIds"] = json!([id]);
+        result.push(provider);
+    }
+    result.extend([
+        json!({"id":"openai-decisions","name":"OpenAI Decisions","base":"https://api.openai.com/v1","protocol":"openai_decisions","model":"gpt-6-luna"}),
+        json!({"id":"typesafe","name":"TypeSafe / Jev","base":"https://api.typesafe.ai/v1","protocol":"typesafe","model":"jev-latest"}),
+    ]);
+    json!(result)
+}
+
 pub(crate) fn execute(bytes: &[u8]) -> Value {
     let Ok(request) = serde_json::from_slice::<Value>(bytes) else {
         return Value::Null;
@@ -206,6 +296,7 @@ pub(crate) fn execute(bytes: &[u8]) -> Value {
             &request["model"],
             request["protocol"].as_str().unwrap_or("openai"),
         ),
+        "provider_presets" => provider_presets(&request),
         "provider_address" => address(field(&request["address"])),
         "system_one" => system_one(&request),
         _ => Value::Null,

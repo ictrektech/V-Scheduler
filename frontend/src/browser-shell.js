@@ -1,6 +1,6 @@
 import {browserOperation} from './gateway/playground-stream.js'
-import {messages} from './messages.js'
-import {messages as modelHubMessages} from './modelhub/messages.js'
+import messages from './locales/scheduler.json' with {type:'json'}
+import modelHubMessages from './locales/model-hub.json' with {type:'json'}
 import {translateAdditional} from './translations.js'
 import {apiBases,authenticatedFetch,isTemporaryReadFailure,jsonResponse,retryReadFetch} from './http-client.js'
 import {getVOSBearerToken,clearCachedVOSBearerToken,authorizeRemoteVos,hasRemoteVosEntry} from './vos-auth.js'
@@ -10,6 +10,7 @@ import {createLocaleController,localeOptions} from './locale.js'
 import {nodeIdentity,useNodeIdentity} from './node-identity.js'
 import {request as modelHubRequest} from './modelhub/client.js'
 import {errors,setupMessages} from './browser-shell-messages.js'
+import {useModelTests} from './gateway/model-test.js'
 import {mountGatewayWorkspace} from './browser-gateway.js'
 import {mountView,mountAbout,mountApiKeys,mountAuto,mountBackends,mountDocs,mountManagedNodes,mountModelHub,mountNodeManagement,
  mountRemoteOllama,mountResourceBoard,mountRuntime,mountTaskDetail} from './browser-widgets.js'
@@ -27,6 +28,7 @@ const blankConnection=()=>({connected:false,viewer:false,busy:false,version:'',s
 
 export function mountScheduler(root,browserRust){
  useNodeIdentity(browserRust)
+ useModelTests(browserRust)
  root.innerHTML=browserOperation(browserRust,'shell_layout')('{}')
  const shell=root.querySelector('.shell')
  const regions=Object.fromEntries([...shell.querySelectorAll('[data-region]')].map(element=>[element.dataset.region,element]))

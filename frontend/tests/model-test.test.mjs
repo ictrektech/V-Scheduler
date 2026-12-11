@@ -1,5 +1,9 @@
-import {test,assert} from './browser-test-support.mjs';
-import { classifyModelTest, executionLocation, upstreamHost } from '../src/gateway/model-test.js';
+import {test,assert,readFile} from './browser-test-support.mjs';
+import { classifyModelTest, executionLocation, upstreamHost, useModelTests } from '../src/gateway/model-test.js';
+
+const wasm = await readFile(new URL('../src/gateway/playground-stream.wasm', import.meta.url));
+const {instance} = await WebAssembly.instantiate(wasm);
+useModelTests(instance);
 
 test('connection diagnosis uses provider evidence and hides URL credentials', () => {
   assert.deepEqual(classifyModelTest(502, { code: 'UPSTREAM_NETWORK_UNREACHABLE' }, false),
@@ -27,12 +31,14 @@ test('browser reload restores only the last test for the gateway identity and mo
   };
   try {
     const module = await import('../src/gateway/model-test.js?before-reload');
+    module.useModelTests(instance);
     const auth = sub => ({auth_method:'vos_oidc', identity:{sub}});
     const scope = module.modelTestScope('/api/scheduler', auth('a'));
     const url = 'https://example.test:8000/v1?token=secret';
     module.rememberModelTest(scope, 'm112', 'gpt-oss:20b', {outcome:'failed', reachability:'unknown'}, url);
     module.rememberModelTest(scope, 'm112', 'gpt-oss:20b', {outcome:'passed', reachability:'reachable'}, url);
     const afterReload = await import('../src/gateway/model-test.js?after-reload');
+    afterReload.useModelTests(instance);
     const result = afterReload.lastModelTest(scope, 'm112', 'gpt-oss:20b');
     assert.equal(result.outcome, 'passed');
     assert.equal(result.host, 'example.test:8000');

@@ -22,7 +22,7 @@ test('built-in video source names translate completely and remain searchable',()
 });
 
 test('static application labels have English and Traditional Chinese entries',async()=>{
- const {messages}=await import('../src/messages.js');
+ const {default:messages}=await import('../src/locales/scheduler.json',{with:{type:'json'}});
  const root=new URL('../src/',import.meta.url);const missing=[];
  let checked = 0;
  for(const name of ['browser-shell.js', 'browser-widgets.js']){

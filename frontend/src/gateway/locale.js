@@ -1,4 +1,4 @@
-import { VRouterMessages } from './messages.js';
+import VRouterMessages from '../locales/gateway.json' with {type:'json'};
 import { translateAdditional } from '../translations.js';
 
 // The combined application owns one locale controller. Scope legacy gateway

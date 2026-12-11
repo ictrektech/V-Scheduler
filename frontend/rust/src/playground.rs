@@ -43,7 +43,23 @@ fn request(input: &Value) -> Value {
     if stream && endpoint == "chat" && input["local_ollama"] == true {
         body["stream_options"] = json!({"include_usage":true});
     }
-    json!({"body":body})
+    let mut headers = json!({
+        "Content-Type":"application/json",
+        "X-VScheduler-Queue-Wait-Seconds":"120",
+        "X-VScheduler-Priority":input["priority"],
+        "X-VScheduler-Request-ID":input["queue_id"],
+    });
+    for (key, header) in [
+        ("preemptible", "X-VScheduler-Preemptible"),
+        ("allow_preemption", "X-VScheduler-Allow-Preemption"),
+        ("force", "X-VScheduler-Force-Admission"),
+    ] {
+        headers[header] = json!((input[key] == true).to_string());
+    }
+    if input["qualified"] != "auto" {
+        headers["X-VRouter-Upstream"] = input["upstream"].clone();
+    }
+    json!({"body":body,"headers":headers})
 }
 
 fn response(input: &Value) -> Value {
@@ -133,6 +149,67 @@ fn stream_chunk(input: &Value) -> Value {
     json!({"pending":pending,"events":events})
 }
 
+fn stream_step(input: &Value) -> Value {
+    let mut chunk = stream_chunk(input);
+    let mut answer = String::new();
+    let mut reasoning = input["reasoning"].as_u64().unwrap_or_default();
+    let mut phase = field(&input["phase"]);
+    for event in chunk["events"].as_array().into_iter().flatten() {
+        let added_reasoning = event["reasoning_length"].as_u64().unwrap_or_default();
+        if added_reasoning > 0 {
+            reasoning += added_reasoning;
+            phase = "模型正在思考";
+        }
+        let text = field(&event["text"]);
+        if !text.is_empty() {
+            answer.push_str(text);
+            phase = "正在接收回复";
+        }
+    }
+    if let Some(object) = chunk.as_object_mut() {
+        object.remove("events");
+    }
+    chunk["reasoning"] = json!(reasoning);
+    chunk["phase"] = json!(phase);
+    chunk["text"] = json!(answer);
+    chunk
+}
+
+fn progress(input: &Value) -> Value {
+    let queue = input["position"]
+        .as_u64()
+        .map(|position| format!(" · #{position}"))
+        .unwrap_or_default();
+    let seconds = input["elapsed"].as_f64().unwrap_or_default() / 1000.0;
+    let mut result = format!("{}{queue} · {seconds:.1}s", field(&input["label"]));
+    if let Some(count) = input["reasoning"].as_u64().filter(|&count| count > 0) {
+        result.push_str(&format!(" · {count} {}", field(&input["reasoning_label"])));
+    }
+    json!(result)
+}
+
+fn image_job_id(value: &str) -> bool {
+    let mut segments = value.split('_');
+    if value.starts_with("job_") {
+        segments.next();
+        return [(8, false), (6, false), (8, true)]
+            .into_iter()
+            .all(|(length, hex)| {
+                segments.next().is_some_and(|segment| {
+                    segment.len() == length
+                        && segment.bytes().all(|byte| {
+                            byte.is_ascii_digit() || (hex && matches!(byte, b'a'..=b'f'))
+                        })
+                })
+            })
+            && segments.next().is_none();
+    }
+    (32..=36).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f' | b'-'))
+}
+
 pub(crate) fn execute(bytes: &[u8]) -> Value {
     let Ok(input) = serde_json::from_slice::<Value>(bytes) else {
         return Value::Null;
@@ -141,6 +218,9 @@ pub(crate) fn execute(bytes: &[u8]) -> Value {
         "request" => request(&input),
         "response" => response(&input),
         "chunk" => stream_chunk(&input),
+        "stream_step" => stream_step(&input),
+        "progress" => progress(&input),
+        "image_job_id" => json!(image_job_id(field(&input["job_id"]))),
         _ => crate::playground_routes::execute(&input),
     }
 }

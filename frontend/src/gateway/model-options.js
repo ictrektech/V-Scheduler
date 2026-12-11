@@ -19,12 +19,21 @@ export const ENDPOINTS = [
   'ml/predictions', 'ml/video/structure', 'ocr', 'systemone', 'decisions',
 ].map(id => [id, id]);
 
-export {PROVIDER_PRESETS,replaceProviderCatalog} from './model-provider-presets.js';
+import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
+import MODELS_DEV_PROVIDERS from './models-dev-providers.json' with {type:'json'};
 
 export function modelOptions(instance) {
   const execute = browserOperation(instance, 'model_options');
   const run = request => execute(JSON.stringify(request));
+  const resolvePresets=providers=>run({operation:'provider_presets',providers,native:NATIVE_PROVIDERS})
+    .sort((left,right)=>left.name.localeCompare(right.name));
+  const providerPresets=resolvePresets(MODELS_DEV_PROVIDERS);
   return {
+    providerPresets,
+    replaceProviderCatalog(providers) {
+      if (Array.isArray(providers)&&providers.length)
+        providerPresets.splice(0,providerPresets.length,...resolvePresets(providers));
+    },
     effectiveMetadata(model = {}, protocol = 'openai') {
       return run({operation:'metadata', model, protocol});
     },

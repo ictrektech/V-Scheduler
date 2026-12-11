@@ -26,6 +26,8 @@ mod gateway_overview;
 mod gateway_catalog_view;
 #[cfg(any(target_arch = "wasm32", test))]
 mod gateway_forms;
+#[cfg(any(target_arch = "wasm32", test))]
+mod gateway_form_view;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod gateway_examples;
 #[cfg(target_arch = "wasm32")]
@@ -66,6 +68,8 @@ mod model_inventory;
 mod model_lifecycle;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_options;
+#[cfg(any(target_arch = "wasm32", test))]
+mod model_test;
 #[cfg(any(target_arch = "wasm32", test))]
 mod model_references;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -267,8 +271,18 @@ mod wasm {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn gateway_form_view() -> u64 {
+        run(super::gateway_form_view::render)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn gateway_forms() -> u64 {
         run(super::gateway_forms::execute)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn model_test() -> u64 {
+        run(super::model_test::run)
     }
 
     #[unsafe(no_mangle)]
