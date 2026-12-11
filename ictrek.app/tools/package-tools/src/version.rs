@@ -26,44 +26,56 @@ fn next_version(version: &str, part: &str) -> Result<String> {
     Ok(format!("{}.{}.{}", parts[0], parts[1], parts[2]))
 }
 
-fn git(app: &Path, args: &[&str]) -> Command {
+fn git(app: &Path, args: &[&str], capture: bool) -> Result<(Option<i32>, String)> {
     let mut command = Command::new("git");
     command.arg("-C").arg(app).args(args);
-    command
-}
-
-fn read_git(app: &Path, args: &[&str], context: &str) -> Result<String> {
-    let output = git(app, args)
-        .output()
-        .with_context(|| context.to_owned())?;
-    ensure!(output.status.success(), "{context}");
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-fn run_git(app: &Path, args: &[&str], context: &str) -> Result<()> {
-    ensure!(
-        git(app, args)
-            .status()
-            .with_context(|| context.to_owned())?
-            .success(),
-        "{context}"
-    );
-    Ok(())
+    if capture {
+        let output = command.output()?;
+        Ok((output.status.code(), String::from_utf8(output.stdout)?))
+    } else {
+        Ok((command.status()?.code(), String::new()))
+    }
 }
 
 pub(super) fn publish(app: &Path, part: &str) -> Result<()> {
+    publish_with_git(app, part, |args, capture| git(app, args, capture))
+}
+
+fn checked_git(
+    git: &mut impl FnMut(&[&str], bool) -> Result<(Option<i32>, String)>,
+    args: &[&str],
+    capture: bool,
+    context: &str,
+) -> Result<String> {
+    let (code, stdout) = git(args, capture).with_context(|| context.to_owned())?;
+    ensure!(code == Some(0), "{context}");
+    Ok(stdout)
+}
+
+fn publish_with_git(
+    app: &Path,
+    part: &str,
+    mut git: impl FnMut(&[&str], bool) -> Result<(Option<i32>, String)>,
+) -> Result<()> {
     if matches!(part, "-h" | "--help") {
         println!("{USAGE}");
         return Ok(());
     }
     ensure!(matches!(part, "major" | "minor" | "patch"), "{USAGE}");
     ensure!(
-        read_git(app, &["status", "--porcelain"], "Cannot check Git status.")?.is_empty(),
+        checked_git(
+            &mut git,
+            &["status", "--porcelain"],
+            true,
+            "Cannot check Git status."
+        )?
+        .is_empty(),
         "Commit all code changes before releasing."
     );
-    let branch = read_git(
-        app,
+    let branch = checked_git(
+        &mut git,
         &["branch", "--show-current"],
+        true,
         "Cannot detect release branch.",
     )?;
     let branch = branch.trim();
@@ -79,18 +91,16 @@ pub(super) fn publish(app: &Path, part: &str) -> Result<()> {
     let public = format!("v{version}");
     for tag in [&trigger, &public] {
         let reference = format!("refs/tags/{tag}");
-        let output = git(app, &["show-ref", "--verify", "--quiet", &reference]).status()?;
-        if output.success() {
+        let (code, _) = git(&["show-ref", "--verify", "--quiet", &reference], false)?;
+        if code == Some(0) {
             bail!("Tag already exists: {tag}");
         }
-        ensure!(
-            output.code() == Some(1),
-            "Cannot verify local release tag {tag}"
-        );
+        ensure!(code == Some(1), "Cannot verify local release tag {tag}");
     }
-    let remote = read_git(
-        app,
+    let remote = checked_git(
+        &mut git,
         &["ls-remote", "--tags", "origin"],
+        true,
         "Cannot verify remote release tags.",
     )?;
     for tag in [&trigger, &public] {
@@ -104,20 +114,32 @@ pub(super) fn publish(app: &Path, part: &str) -> Result<()> {
     }
 
     fs::write(path, format!("{version}\n"))?;
-    run_git(app, &["add", "--", "VERSION"], "Cannot stage VERSION.")?;
-    run_git(
-        app,
+    checked_git(
+        &mut git,
+        &["add", "--", "VERSION"],
+        false,
+        "Cannot stage VERSION.",
+    )?;
+    checked_git(
+        &mut git,
         &[
             "commit",
             "-m",
             &format!("chore: release VOS v-scheduler {version}"),
         ],
+        false,
         "Cannot create version commit.",
     )?;
-    run_git(app, &["tag", &trigger], "Cannot create VOS trigger tag.")?;
-    run_git(
-        app,
+    checked_git(
+        &mut git,
+        &["tag", &trigger],
+        false,
+        "Cannot create VOS trigger tag.",
+    )?;
+    checked_git(
+        &mut git,
         &["push", "--atomic", "origin", branch, &trigger],
+        false,
         "Push failed; retain the prepared commit/tag and retry that push, without bumping again.",
     )?;
     println!(
@@ -141,5 +163,80 @@ mod tests {
             assert!(next_version(malformed, "patch").is_err(), "{malformed}");
         }
         assert!(next_version("1.2.18446744073709551615", "patch").is_err());
+    }
+
+    #[test]
+    fn publishes_only_the_trigger_tag_and_leaves_a_failed_push_ready_to_retry() {
+        for scenario in [
+            "success",
+            "dirty",
+            "local-tag",
+            "remote-public-tag",
+            "network-failure",
+            "push-failure",
+        ] {
+            let build = std::env::var_os("TMPDIR").unwrap_or_else(|| {
+                Path::new(&std::env::var_os("HOME").expect("HOME or TMPDIR"))
+                    .join("dev/build/V-Scheduler")
+                    .into_os_string()
+            });
+            let app = tempfile::tempdir_in(build).unwrap();
+            let version = app.path().join("VERSION");
+            fs::write(&version, "0.0.0\n").unwrap();
+            let mut calls = Vec::new();
+            let result = publish_with_git(app.path(), "patch", |args, capture| {
+                calls.push(args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>());
+                let (code, output) = match (args[0], scenario) {
+                    ("status", "dirty") => (0, "?? pending.txt\n"),
+                    ("branch", _) => (0, "main\n"),
+                    ("show-ref", "local-tag") => (0, ""),
+                    ("show-ref", _) => (1, ""),
+                    ("ls-remote", "network-failure") => (128, ""),
+                    ("ls-remote", "remote-public-tag") => (0, "abc\trefs/tags/v0.0.1\n"),
+                    ("push", "push-failure") => (1, ""),
+                    _ => (0, ""),
+                };
+                assert_eq!(
+                    capture,
+                    matches!(args[0], "status" | "branch" | "ls-remote")
+                );
+                Ok((Some(code), output.to_owned()))
+            });
+            let version = fs::read_to_string(version).unwrap();
+            if matches!(scenario, "success" | "push-failure") {
+                assert_eq!(version, "0.0.1\n");
+                assert_eq!(
+                    calls.last().unwrap(),
+                    &[
+                        "push",
+                        "--atomic",
+                        "origin",
+                        "main",
+                        "vos-v-scheduler-v0.0.1"
+                    ]
+                );
+                assert_eq!(calls[calls.len() - 2], ["tag", "vos-v-scheduler-v0.0.1"]);
+            } else {
+                assert_eq!(version, "0.0.0\n");
+                assert!(
+                    !calls
+                        .iter()
+                        .any(|args| matches!(args[0].as_str(), "add" | "commit" | "tag" | "push"))
+                );
+            }
+            assert_eq!(
+                result.is_ok(),
+                scenario == "success",
+                "{scenario}: {result:?}"
+            );
+            if scenario == "push-failure" {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("without bumping again")
+                );
+            }
+        }
     }
 }
