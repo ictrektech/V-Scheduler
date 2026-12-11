@@ -240,16 +240,25 @@ pub(super) fn verify(root: &Path) -> Result<()> {
             .is_some(),
         "upstream creation must document 201"
     );
+    let bootstrap = "/image-hub/image-hub.sh";
+    let controller_source = "backend/src/controller.rs";
+    let index = fs::read_to_string(root.join("docs/api-reference.md"))?;
+    ensure!(
+        source_routes(&fs::read_to_string(root.join(controller_source))?)
+            .contains(&("get".into(), bootstrap.into()))
+            && index.contains(&format!("| GET | `{bootstrap}` |")),
+        "Image Registry bootstrap must have both a registered route and a download contract"
+    );
     for (source, spec, excluded) in [
         (
-            "backend/src/controller.rs",
+            controller_source,
             &controller,
-            ["/setup", "/openapi.json", "/health"],
+            &["/setup", "/openapi.json", "/health", bootstrap][..],
         ),
         (
             "backend/src/modelhub/mod.rs",
             &weights,
-            ["/health", "/openapi.json", "/docs"],
+            &["/health", "/openapi.json", "/docs"][..],
         ),
     ] {
         let public = |routes: Operations| {
@@ -284,7 +293,6 @@ pub(super) fn verify(root: &Path) -> Result<()> {
             }
         }
     }
-    let index = fs::read_to_string(root.join("docs/api-reference.md"))?;
     for document in [&en, &controller, &weights] {
         for (method, path) in operations(document) {
             ensure!(

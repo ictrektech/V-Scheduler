@@ -25,6 +25,16 @@ VOS administrators can open **Inference deployments** from the sidebar. Lists an
 - [Weights API / 权重管理接口](#weights)
 - [Errors / 错误处理](#errors)
 
+## Image Registry client download / 镜像仓库客户端下载
+
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/image-hub/image-hub.sh` | Public bootstrap script / 公开的客户端引导脚本 |
+
+Use the download command in **Image Registry → Access guide**. The same-origin VOS path is `/app/com.ictrek.v-scheduler/image-hub/image-hub.sh`. The direct controller serves the path in the table. The request accepts no parameters or body and requires no access key. The application uses the request host and the VOS proxy's forwarded scheme, host, and prefix to render the download base. Only HTTP and HTTPS origins are accepted. Missing or invalid origin details leave the base unset. The response is a UTF-8 Shell script with `Content-Type: text/x-shellscript; charset=utf-8` and `Cache-Control: no-store`. A disabled Image Registry or missing script returns HTTP 404. The script selects the Linux or macOS binary for the caller's architecture and verifies its SHA-256 checksum before executing it. Registry operations still use their own credentials.
+
+在「镜像仓库 → 接入指引」复制下载命令。VOS 同源路径为 `/app/com.ictrek.v-scheduler/image-hub/image-hub.sh`，直连控制器时使用表中的路径。请求无参数、无请求体，也无需访问 Key。应用依据请求主机及 VOS 代理转发的协议、主机和前缀生成下载地址，支持 HTTP 和 HTTPS，来源无效或缺失时不生成下载地址。成功响应为 UTF-8 Shell 脚本，带 `Content-Type: text/x-shellscript; charset=utf-8` 与 `Cache-Control: no-store`。镜像仓库停用或脚本缺失时返回 HTTP 404。引导脚本按系统和架构选择 Linux 或 macOS 客户端，执行前校验 SHA-256。镜像操作仍使用仓库自身的凭据。
+
 <a id="identity"></a>
 ## PGV 初始化状态
 
