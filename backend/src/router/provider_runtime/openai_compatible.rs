@@ -12,6 +12,7 @@ enum ThinkingFormat {
     Together,
     Baseten,
     Qwen,
+    Openrouter,
     AntLing,
     Zai,
 }
@@ -35,6 +36,11 @@ struct Model {
     requires_reasoning_content: bool,
     #[serde(default)]
     omit_disabled_thinking: bool,
+    developer: Option<bool>,
+    #[serde(default)]
+    anthropic_cache: bool,
+    #[serde(default)]
+    sdk_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +77,7 @@ pub(super) fn provider(
         .find(|provider| provider.id == upstream.provider)?;
     let keys = [provider.env_key.as_str()];
     let azure = upstream.provider == azure::ID;
-    if upstream.provider_credentials["type"] == "oauth"
+    if upstream.provider_credentials["type"] == "oauth" && provider.id != "openrouter"
         || !credential_environment_supported(upstream, if azure { azure::ENV } else { &keys })
     {
         return None;
@@ -82,7 +88,7 @@ pub(super) fn provider(
     let model = provider
         .models
         .iter()
-        .find(|model| body["model"] == model.id)?;
+        .find(|model| body["model"] == model.id && !model.sdk_only)?;
     let mut history_started = false;
     body["messages"]
         .as_array()?
@@ -116,6 +122,50 @@ fn text_parts(content: &[Value]) -> impl Iterator<Item = &str> {
         .iter()
         .filter(|block| block["type"] == "text")
         .filter_map(|block| block["text"].as_str())
+}
+
+fn cache_text(message: &mut Value) -> bool {
+    let content = &mut message["content"];
+    let cache = json!({"type":"ephemeral"});
+    if let Some(text) = content.as_str().filter(|text| !text.is_empty()) {
+        *content = json!([{"type":"text","text":text,"cache_control":cache}]);
+        return true;
+    }
+    let Some(part) = content
+        .as_array_mut()
+        .and_then(|parts| parts.iter_mut().rev().find(|part| part["type"] == "text"))
+    else {
+        return false;
+    };
+    part["cache_control"] = cache;
+    true
+}
+
+fn apply_cache(wire: &mut Value) {
+    if let Some(messages) = wire["messages"].as_array_mut() {
+        if let Some(system) = messages
+            .iter_mut()
+            .find(|message| matches!(message["role"].as_str(), Some("system" | "developer")))
+        {
+            cache_text(system);
+        }
+        for message in messages.iter_mut().rev().filter(|message| {
+            matches!(
+                message["role"].as_str(),
+                Some("assistant" | "user" | "tool")
+            )
+        }) {
+            if cache_text(message) {
+                break;
+            }
+        }
+    }
+    if let Some(tool) = wire["tools"]
+        .as_array_mut()
+        .and_then(|tools| tools.last_mut())
+    {
+        tool["cache_control"] = json!({"type":"ephemeral"});
+    }
 }
 
 fn messages(context: &Value, developer: bool, needs_reasoning: bool) -> Vec<Value> {
@@ -234,7 +284,7 @@ impl Provider {
         let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
         let messages = messages(
             &context,
-            self.developer && model.supports_thinking(),
+            model.developer.unwrap_or(self.developer) && model.supports_thinking(),
             model.requires_reasoning_content,
         );
         let available = model
@@ -278,6 +328,13 @@ impl Provider {
                 ThinkingFormat::Qwen => {
                     wire["enable_thinking"] = json!(enabled);
                 }
+                ThinkingFormat::Openrouter => {
+                    if let Some(level) = requested {
+                        wire["reasoning"] = json!({"effort":effort.unwrap_or(level)});
+                    } else if !model.omit_disabled_thinking {
+                        wire["reasoning"] = json!({"effort":effort.unwrap_or("none")});
+                    }
+                }
                 ThinkingFormat::Openai => {}
                 ThinkingFormat::AntLing => {
                     if let Some(effort) = effort.filter(|_| enabled) {
@@ -299,6 +356,7 @@ impl Provider {
             };
             if let Some(effort) = effort.filter(|_| {
                 !model.no_reasoning_effort
+                    && model.thinking_format != ThinkingFormat::Openrouter
                     && (enabled
                         || matches!(
                             model.thinking_format,
@@ -326,6 +384,9 @@ impl Provider {
         if let Some(parameters) = options["samplingParams"].as_object() {
             wire.as_object_mut().unwrap().extend(parameters.clone());
         }
+        if model.anthropic_cache {
+            apply_cache(&mut wire);
+        }
         Ok(wire)
     }
 
@@ -336,7 +397,16 @@ impl Provider {
         operation: &str,
         body: Value,
     ) -> Api<reqwest::Response> {
-        let key = provider_key_from_env(upstream, &[&self.env_key])?;
+        let key = if self.id == "openrouter" && upstream.provider_credentials["type"] == "oauth" {
+            upstream.provider_credentials["access"]
+                .as_str()
+                .filter(|access| !access.is_empty())
+                .ok_or_else(|| {
+                    upstream_failure(401, "native provider credentials are missing or incomplete")
+                })?
+        } else {
+            provider_key_from_env(upstream, &[&self.env_key])?
+        };
         if operation == "models" {
             return Ok(native_stream::response(
                 200,
@@ -417,6 +487,47 @@ fn decode(mut value: Value) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn uses_openrouter_oauth_api_key_and_nested_cache_and_reasoning_fields() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/chat/completions",axum::routing::post(
+            |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(headers["authorization"],"Bearer openrouter-oauth-fixture");
+                assert_eq!(body["model"],"anthropic/claude-fable-5:batch");
+                assert_eq!(body["reasoning"]["effort"],"high");
+                assert!(body.get("reasoning_effort").is_none());
+                assert_eq!(body["messages"][0]["role"],"developer");
+                for part in [&body["messages"][0]["content"][0],&body["messages"][1]["content"][0],&body["tools"][0]] {
+                    assert_eq!(part["cache_control"],json!({"type":"ephemeral"}));
+                }
+                let frame = json!({"choices":[{"delta":{"reasoning":"plan","content":"answer"},"finish_reason":"stop"}]});
+                ([("content-type","text/event-stream")],format!("data: {frame}\n\ndata: [DONE]\n\n"))
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {
+            provider: "openrouter".into(),
+            base_url,
+            provider_credentials: json!({"type":"oauth","access":"openrouter-oauth-fixture","refresh":"","expires":9007199254740991_u64}),
+            ..Default::default()
+        };
+        let response = super::super::response(&gateway,&upstream,"chat",json!({
+            "model":"anthropic/claude-fable-5:batch","reasoning_effort":"high","stream":true,
+            "messages":[{"role":"system","content":"Instruction"},{"role":"user","content":"Question"}],
+            "tools":[{"type":"function","function":{"name":"lookup"}}],
+        })).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let text = response.text().await.unwrap();
+        assert!(
+            text.contains("answer") && text.contains("plan") && text.ends_with("data: [DONE]\n\n")
+        );
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn token_plans_keep_regional_credentials_and_model_specific_thinking() {
