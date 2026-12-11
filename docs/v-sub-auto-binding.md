@@ -26,7 +26,7 @@
 
 正常计算证据 `vsub-tc192-de26b5081ef4462a8da51518d56a0cc1` 为真实 20 秒音频、8 段非空字幕；取消证据 `vsub-tc192-f9651eab75914f8ebd99362284db16fe` 确认原生进程退出与许可释放。CPU 观测最大 4021 millicores，保守内存观测合计 839 MiB。该内核不提供 cgroup `memory.peak`，采样值不能表述为精确内核峰值。
 
-`scripts/e2e-vsub-bindings.py` 验证私有用户隔离、一次网关认领只占一份许可、直接调用，以及旧许可存在时等待 generation 变更。它使用模拟原生计算，不代替最终客户端的真实 Whisper 验收。
+Rust 隔离测试验证私有用户隔离、网关调用只认领一份许可、直接调用，以及旧许可存在时等待 generation 变更。测试使用模拟 V-Sub，不执行真实 Whisper 推理。在已同步的 Linux 构建机上配置本地可用的 `SCHEDULER_TEST_RUNTIME` 镜像，使用 `SCHEDULER_TEST_PG_IMAGE` 指定已缓存的 PostgreSQL 镜像，并将 `CARGO_TARGET_DIR` 指向 `~/dev/build/V-Scheduler` 下的构建目录，然后运行 `cargo test --manifest-path backend/Cargo.toml --locked --test vsub_binding -- vsub_binding_acceptance --exact --ignored`。
 
 VOS 安装详情含图标及 manifest，采用独立 1 MiB 响应上限；私有 discovery / binding 响应与绑定快照仍限制为 256 KiB。安装详情的图标元数据不作为模型授权内容。失败日志只输出预设静态阶段或校验原因，不记录底层请求 URL、凭据或响应原文。
 
