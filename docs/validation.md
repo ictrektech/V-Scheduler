@@ -71,7 +71,7 @@
 - 使用现有 VOS App 只读链路核验 ModelInfer 节点清单和四个节点的监控接口，均返回有效数据。未部署第二套 Agent，未修改节点、监控或现有推理部署。此项只证明读取能力。
 - 隔离 AMD 环境运行真实 Rust controller、PostgreSQL 17、统一网关和内部协议组件；四个 worker 身份位于同一构建主机，ModelInfer/模型执行为受控协议 fixture，不是四台 Spark 性能或真实远端控制验收。
 - 覆盖上一版数据库迁移和任务历史保留、来源清单失败保留缓存、指标脱敏与过期、VOS 来源规划的权限/并发/重启恢复、规划不授予执行、预留控制返回 501。
-- 内部协议覆盖 pending 身份不能执行、单次邀请与幂等恢复、真实受控任务执行、固定四节点许可整单预约/拒绝、单个非主节点阻塞、未知停止保持全部预约、撤销与预算冲突保护，以及网关与后端核验不重复扣减。脚本：`scripts/e2e-node-management.mjs`。
+- 内部协议覆盖 pending 身份不能执行、单次邀请与幂等恢复、真实受控任务执行、固定四节点许可整单预约/拒绝、单个非主节点阻塞、未知停止保持全部预约、撤销与预算冲突保护，以及网关与后端核验不重复扣减。在已同步源码的 Linux 构建机运行 `cargo test --manifest-path backend/Cargo.toml --locked --test node_management -- node_management_acceptance --exact --ignored --nocapture`。设置 `SCHEDULER_TEST_RUNTIME` 指向本地 Scheduler 执行环境镜像。旧版镜像标签无法证明旧库结构时，用从 `v0.0.19` 源码编译的二进制设置 `SCHEDULER_TEST_LEGACY_BINARY`，测试会检查数据库确实处于节点管理迁移之前。可用 `SCHEDULER_TEST_UI_DIR` 提供已构建界面，设置 `KEEP_TEST_SERVICES=1` 在测试通过后保留独立环境以便浏览器验收，发送 SIGINT 或 SIGTERM 释放容器。
 - Rust 25 项单元测试和前端 10 项测试通过；前端类型检查、生产构建通过。桌面页面验证预算规划保存与重读，并检查简中、英文、繁中及手机宽度。
 - ModelInfer 真实远端调度仍待 VOS App 管理适配器的执行、停止、租约和故障恢复验证；来源节点在此之前保持仅观察/规划，不宣称已受调度。
 
