@@ -1,0 +1,408 @@
+use super::*;
+use crate::provider_adapter::{context, options};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Model {
+    id: String,
+    context: u64,
+    max: u64,
+    #[serde(default)]
+    vision: bool,
+    #[serde(default)]
+    effort: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Provider {
+    id: String,
+    base: String,
+    env_key: String,
+    store: bool,
+    developer: bool,
+    strict_tools: bool,
+    models: Vec<Model>,
+}
+
+fn catalog() -> &'static [Provider] {
+    static CATALOG: OnceLock<Vec<Provider>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        serde_json::from_str(include_str!("openai-compatible-catalog.json")).unwrap()
+    })
+}
+
+pub(super) fn provider(
+    upstream: &Upstream,
+    operation: &str,
+    body: &Value,
+) -> Option<&'static Provider> {
+    let provider = catalog()
+        .iter()
+        .find(|provider| provider.id == upstream.provider)?;
+    if upstream.provider_credentials["type"] == "oauth"
+        || upstream.provider_credentials["env"]
+            .as_object()
+            .is_some_and(|env| env.keys().any(|key| key != &provider.env_key))
+    {
+        return None;
+    }
+    if operation == "models" {
+        return Some(provider);
+    }
+    let model = provider
+        .models
+        .iter()
+        .find(|model| body["model"] == model.id)?;
+    let mut history_started = false;
+    body["messages"]
+        .as_array()?
+        .iter()
+        .all(|message| {
+            let role = message["role"].as_str().unwrap_or_default();
+            let system = matches!(role, "system" | "developer");
+            if system && history_started {
+                return false;
+            }
+            history_started |= !system;
+            let image = message["content"]
+                .as_array()
+                .is_some_and(|content| content.iter().any(|part| part["type"] == "image_url"));
+            (!image || model.vision && role == "user")
+                && message["reasoning_content"].is_null()
+                && !message["tool_call_id"]
+                    .as_str()
+                    .is_some_and(|id| id.contains('|'))
+                && !message["tool_calls"].as_array().is_some_and(|calls| {
+                    calls
+                        .iter()
+                        .any(|call| call["id"].as_str().is_some_and(|id| id.contains('|')))
+                })
+        })
+        .then_some(provider)
+}
+
+fn text_parts(content: &[Value]) -> impl Iterator<Item = &str> {
+    content
+        .iter()
+        .filter(|block| block["type"] == "text")
+        .filter_map(|block| block["text"].as_str())
+}
+
+fn messages(context: &Value, developer: bool) -> Vec<Value> {
+    let mut instructions = Vec::new();
+    let mut messages = Vec::new();
+    for message in context["messages"].as_array().unwrap() {
+        let role = message["role"].as_str().unwrap_or_default();
+        if role == "system" {
+            let text = message["content"].as_str().unwrap_or_default();
+            if !text.is_empty() {
+                instructions.push(text);
+            }
+            continue;
+        }
+        let content = message["content"].as_array().unwrap();
+        match role {
+            "user" => {
+                let parts: Vec<_> = content.iter().filter(|block| block["type"] != "text" || block["text"] != "")
+                    .map(|block| {
+                        if block["type"] == "image" {
+                            json!({"type":"image_url","image_url":{"url":format!("data:{};base64,{}",
+                                block["mimeType"].as_str().unwrap(), block["data"].as_str().unwrap())}})
+                        } else {
+                            block.clone()
+                        }
+                    }).collect();
+                if !parts.is_empty() {
+                    messages.push(json!({"role":"user","content":parts}));
+                }
+            }
+            "assistant" => {
+                let text: String = text_parts(content)
+                    .filter(|text| !text.trim().is_empty())
+                    .collect();
+                let calls: Vec<_> = content
+                    .iter()
+                    .filter(|part| part["type"] == "toolCall")
+                    .map(|part| {
+                        json!({"type":"function","id":part["id"],
+                        "function":{"name":part["name"],"arguments":part["arguments"].to_string()}})
+                    })
+                    .collect();
+                if !text.is_empty() || !calls.is_empty() {
+                    let mut message =
+                        json!({"role":"assistant","content":(!text.is_empty()).then_some(text)});
+                    if !calls.is_empty() {
+                        message["tool_calls"] = json!(calls);
+                    }
+                    messages.push(message);
+                }
+            }
+            "toolResult" => {
+                let text = text_parts(content).collect::<Vec<_>>().join("\n");
+                messages.push(json!({"role":"tool","tool_call_id":message["toolCallId"],
+                    "content":if text.is_empty() { "(no tool output)" } else { &text }}));
+            }
+            _ => {}
+        }
+    }
+    if !instructions.is_empty() {
+        messages.insert(
+            0,
+            json!({"role":if developer { "developer" } else { "system" },
+            "content":instructions.join("\n\n")}),
+        );
+    }
+    messages
+}
+
+fn reasoning<'a>(model: &'a Model, requested: Option<&str>) -> Option<&'a str> {
+    let position = |level: &str| {
+        ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+            .iter()
+            .position(|item| *item == level)
+    };
+    let Some(requested) = requested.and_then(position) else {
+        return model
+            .effort
+            .first()
+            .and_then(|value| value.strip_prefix("off:"));
+    };
+    model
+        .effort
+        .iter()
+        .filter_map(|entry| {
+            let (effort, mapped) = entry.split_once(':')?;
+            let index = position(effort)?;
+            (index != 0).then_some((index, mapped))
+        })
+        .min_by_key(|(index, _)| (*index < requested, index.abs_diff(requested)))
+        .map(|(_, mapped)| mapped)
+}
+
+impl Provider {
+    fn models(&self) -> Value {
+        let models: Vec<_> = self.models.iter().map(|model| {
+            let mut capabilities = vec!["chat","completion","tools"];
+            if model.vision { capabilities.push("vision"); }
+            if !model.effort.is_empty() { capabilities.push("thinking"); }
+            json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
+        }).collect();
+        json!({"models":models,"catalog":true})
+    }
+
+    fn request(&self, body: &Value, model: &Model) -> Api<Value> {
+        let metadata = json!({"api":"openai-completions","provider":self.id,"id":model.id});
+        let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
+        let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
+        let messages = messages(&context, self.developer && !model.effort.is_empty());
+        let available = model
+            .context
+            .saturating_sub(estimated_tokens(&context) + 4096)
+            .max(1);
+        let tokens = options["maxTokens"]
+            .as_u64()
+            .unwrap_or(model.max)
+            .clamp(1, available);
+        let mut wire = json!({"model":model.id,"messages":messages,"stream":true,
+            "stream_options":{"include_usage":true},"max_completion_tokens":tokens});
+        if self.store {
+            wire["store"] = json!(false);
+        }
+        if let Some(temperature) = options.get("temperature") {
+            wire["temperature"] = temperature.clone();
+        }
+        if let Some(effort) = reasoning(model, options["reasoning"].as_str()) {
+            wire["reasoning_effort"] = json!(effort);
+        }
+        if let Some(tools) = context["tools"].as_array() {
+            wire["tools"] = json!(tools.iter().map(|tool| {
+                let mut function = json!({"name":tool["name"],"description":tool["description"],"parameters":tool["parameters"]});
+                if self.strict_tools { function["strict"] = json!(false); }
+                json!({"type":"function","function":function})
+            }).collect::<Vec<_>>());
+        } else if messages
+            .iter()
+            .any(|message| message["role"] == "tool" || !message["tool_calls"].is_null())
+        {
+            wire["tools"] = json!([]);
+        }
+        if let Some(parameters) = options["samplingParams"].as_object() {
+            wire.as_object_mut().unwrap().extend(parameters.clone());
+        }
+        Ok(wire)
+    }
+
+    pub(super) async fn call(
+        &self,
+        gateway: &Gateway,
+        upstream: &Upstream,
+        operation: &str,
+        body: Value,
+    ) -> Api<reqwest::Response> {
+        let key = provider_key(upstream).or_else(|failure| {
+            upstream.provider_credentials["env"][self.env_key.as_str()]
+                .as_str()
+                .filter(|key| !key.is_empty())
+                .ok_or(failure)
+        })?;
+        if operation == "models" {
+            return Ok(native_stream::response(
+                200,
+                "application/json",
+                self.models().to_string(),
+            ));
+        }
+        let model = self
+            .models
+            .iter()
+            .find(|model| body["model"] == model.id)
+            .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
+        let base = if upstream.base_url.is_empty() {
+            &self.base
+        } else {
+            &upstream.base_url
+        };
+        let response = gateway
+            .client
+            .post(format!("{}/chat/completions", base.trim_end_matches('/')))
+            .bearer_auth(key)
+            .timeout(Duration::from_secs(120))
+            .json(&self.request(&body, model)?)
+            .send()
+            .await
+            .map_err(|error| {
+                Failure::new(
+                    if error.is_timeout() { 504 } else { 502 },
+                    "native provider request failed",
+                )
+            })?;
+        native_stream::translate(response, body, decode).await
+    }
+}
+
+fn decode(mut value: Value) -> Result<Value, ()> {
+    if let Some(choice) = value["choices"]
+        .as_array_mut()
+        .and_then(|choices| choices.first_mut())
+    {
+        match choice["finish_reason"].as_str() {
+            Some("end") => choice["finish_reason"] = json!("stop"),
+            Some("function_call") => choice["finish_reason"] = json!("tool_calls"),
+            _ => {}
+        }
+        if let Some(delta) = choice["delta"].as_object_mut() {
+            if !delta.contains_key("reasoning_content") {
+                if let Some(reasoning) = delta
+                    .get("reasoning")
+                    .or_else(|| delta.get("reasoning_text"))
+                    .cloned()
+                {
+                    delta.insert("reasoning_content".to_owned(), reasoning);
+                }
+            }
+        }
+    }
+    if value["usage"].is_null() && value["x_groq"]["usage"].is_object() {
+        value["usage"] = value["x_groq"]["usage"].clone();
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn routes_bearer_credentials_and_protocol_variants_in_rust() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route(
+            "/chat/completions",
+            axum::routing::post(
+                |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                    let groq = body["model"] == "openai/gpt-oss-120b";
+                    assert_eq!(
+                        headers["authorization"],
+                        if groq {
+                            "Bearer groq-fixture"
+                        } else {
+                            "Bearer cerebras-fixture"
+                        }
+                    );
+                    assert_eq!(
+                        body["messages"][0]["role"],
+                        if groq { "developer" } else { "system" }
+                    );
+                    assert_eq!(body.get("store"), groq.then_some(&Value::Bool(false)));
+                    assert_eq!(body["reasoning_effort"], if groq { "high" } else { "none" });
+                    assert_eq!(body["max_completion_tokens"], 32);
+                    assert_eq!(
+                        body["tools"][0]["function"].get("strict"),
+                        groq.then_some(&Value::Bool(false))
+                    );
+                    let mut frames = vec![
+                        json!({"choices":[{"delta":{"reasoning":"analysis"}}]}),
+                        json!({"choices":[{"delta":{"content":"answer"},"finish_reason":"end"}]}),
+                    ];
+                    let usage = json!({"prompt_tokens":4,"completion_tokens":2});
+                    frames.push(if groq {
+                        json!({"x_groq":{"usage":usage}})
+                    } else {
+                        json!({"usage":usage})
+                    });
+                    let body = frames
+                        .iter()
+                        .map(|frame| format!("data: {frame}\n\n"))
+                        .collect::<String>()
+                        + "data: [DONE]\n\n";
+                    ([("content-type", "text/event-stream")], body)
+                },
+            ),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        for (name, id, stream, env_key, key) in [
+            (
+                "groq",
+                "openai/gpt-oss-120b",
+                true,
+                "GROQ_API_KEY",
+                "groq-fixture",
+            ),
+            (
+                "cerebras",
+                "qwen-3.8-27b",
+                false,
+                "CEREBRAS_API_KEY",
+                "cerebras-fixture",
+            ),
+        ] {
+            let upstream = Upstream {
+                provider: name.into(),
+                base_url: base.clone(),
+                provider_credentials: json!({"type":"api_key","env":{(env_key):key}}),
+                ..Default::default()
+            };
+            let body = json!({"model":id,"stream":stream,"stream_options":{"include_usage":true},
+                "reasoning_effort":if stream { "xhigh" } else { "off" },"max_tokens":32,
+                "messages":[{"role":"system","content":"system"},{"role":"user","content":"query"}],
+                "tools":[{"type":"function","function":{"name":"fixture"}}]});
+            let result = super::super::response(&gateway, &upstream, "chat", body)
+                .await
+                .unwrap();
+            assert_eq!(result.status(), 200);
+            let result = result.text().await.unwrap();
+            assert!(
+                result.contains("analysis")
+                    && result.contains("answer")
+                    && result.contains("\"total_tokens\":6")
+            );
+            if stream {
+                assert!(result.ends_with("data: [DONE]\n\n"));
+            }
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

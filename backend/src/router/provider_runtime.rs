@@ -4,6 +4,7 @@ mod anthropic;
 mod deepseek;
 mod google;
 mod native_stream;
+mod openai_compatible;
 
 use super::*;
 use sha2::{Digest, Sha256};
@@ -52,11 +53,45 @@ fn provider_key(upstream: &Upstream) -> Api<&str> {
         })
 }
 
+fn estimated_tokens(context: &Value) -> u64 {
+    let length =
+        |value: &Value| value.as_str().map_or(0, |text| text.encode_utf16().count()) as u64;
+    context["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| {
+            let count = if message["role"] == "system" {
+                length(&message["content"])
+            } else {
+                message["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|block| match block["type"].as_str() {
+                        Some("text") => length(&block["text"]),
+                        Some("thinking") => length(&block["thinking"]),
+                        Some("toolCall") => {
+                            length(&block["name"])
+                                + block["arguments"].to_string().encode_utf16().count() as u64
+                        }
+                        _ => 4_800,
+                    })
+                    .sum()
+            };
+            (count * 2).div_ceil(7)
+        })
+        .sum()
+}
+
 pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->Api<reqwest::Response> {
     validate(&u.provider,&u.provider_credentials)?;
     if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
     if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
     if anthropic::supports(u,operation,&body) { return anthropic::call(g,u,operation,body).await; }
+    if let Some(provider) = openai_compatible::provider(u, operation, &body) {
+        return provider.call(g, u, operation, body).await;
+    }
     let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
     let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");
     let adapter = match std::env::var_os("V_SCHEDULER_ADAPTER_BINARY") {

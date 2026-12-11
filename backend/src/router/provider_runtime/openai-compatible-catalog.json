@@ -1,0 +1,23 @@
+[
+  {
+    "id":"cerebras","base":"https://api.cerebras.ai/v1","env_key":"CEREBRAS_API_KEY",
+    "store":false,"developer":false,"strict_tools":false,
+    "models":[
+      {"id":"gpt-oss-120b","context":131072,"max":40960,"effort":["low:low","medium:medium","high:high"]},
+      {"id":"qwen-3.8-27b","context":131072,"max":40960,"vision":true,"effort":["off:none","low:low","medium:medium","high:high"]}
+    ]
+  },
+  {
+    "id":"groq","base":"https://api.groq.com/openai/v1","env_key":"GROQ_API_KEY",
+    "store":true,"developer":true,"strict_tools":true,
+    "models":[
+      {"id":"llama-3.1-8b-instant","context":131072,"max":131072},
+      {"id":"llama-3.3-70b-versatile","context":131072,"max":32768},
+      {"id":"openai/gpt-oss-120b","context":131072,"max":65536,"effort":["low:low","medium:medium","high:high"]},
+      {"id":"openai/gpt-oss-20b","context":131072,"max":65536,"effort":["low:low","medium:medium","high:high"]},
+      {"id":"openai/gpt-oss-safeguard-20b","context":131072,"max":65536,"effort":["low:low","medium:medium","high:high"]},
+      {"id":"qwen/qwen3.6-27b","context":131072,"max":16384,"vision":true,"effort":["off:none","high:default"]},
+      {"id":"qwen/qwen3.8-27b","context":131042,"max":16384,"vision":true,"effort":["off:none","low:low","medium:medium","high:high"]}
+    ]
+  }
+]

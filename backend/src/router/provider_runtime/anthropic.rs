@@ -95,37 +95,6 @@ fn wire_block(block: &Value) -> Value {
     }
 }
 
-fn estimated_tokens(context: &Value) -> u64 {
-    let length =
-        |value: &Value| value.as_str().map_or(0, |text| text.encode_utf16().count()) as u64;
-    context["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|message| {
-            let count = if message["role"] == "system" {
-                length(&message["content"])
-            } else {
-                message["content"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|block| match block["type"].as_str() {
-                        Some("text") => length(&block["text"]),
-                        Some("thinking") => length(&block["thinking"]),
-                        Some("toolCall") => {
-                            length(&block["name"])
-                                + block["arguments"].to_string().encode_utf16().count() as u64
-                        }
-                        _ => 4_800,
-                    })
-                    .sum()
-            };
-            (count * 2).div_ceil(7)
-        })
-        .sum()
-}
-
 struct Thinking {
     tokens: u64,
     mode: Value,
