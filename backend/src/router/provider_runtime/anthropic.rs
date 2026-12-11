@@ -1,0 +1,358 @@
+use super::*;
+use crate::provider_adapter::{context, options};
+use serde::Deserialize;
+
+const PROVIDER: &str = "anthropic";
+const DEFAULT_BASE: &str = "https://api.anthropic.com";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Model {
+    id: String,
+    max_tokens: u64,
+    #[serde(default)]
+    sdk_only: bool,
+    #[serde(default)]
+    temperature_unsupported: bool,
+}
+
+fn catalog() -> &'static [Model] {
+    static CATALOG: OnceLock<Vec<Model>> = OnceLock::new();
+    CATALOG.get_or_init(|| serde_json::from_str(include_str!("anthropic-catalog.json")).unwrap())
+}
+
+fn model(body: &Value) -> Option<&'static Model> {
+    catalog().iter().find(|model| body["model"] == model.id)
+}
+
+pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
+    if upstream.provider != PROVIDER
+        || upstream.provider_credentials["type"] == "oauth"
+        || upstream.provider_credentials["env"]
+            .as_object()
+            .is_some_and(|env| !env.is_empty())
+        || provider_key(upstream).is_ok_and(|key| key.contains("sk-ant-oat"))
+    {
+        return false;
+    }
+    if operation == "models" {
+        return true;
+    }
+    if model(body).is_none_or(|model| model.sdk_only)
+        || body
+            .get("reasoning_effort")
+            .is_some_and(|effort| effort != "off")
+    {
+        return false;
+    }
+    let mut conversation_started = false;
+    body["messages"].as_array().is_some_and(|messages| {
+        messages.iter().all(|message| {
+            let system = matches!(message["role"].as_str(), Some("system" | "developer"));
+            if system && conversation_started {
+                return false;
+            }
+            conversation_started |= !system;
+            message["reasoning_content"].is_null()
+        })
+    })
+}
+
+fn models() -> Value {
+    let models: Vec<_> = catalog().iter().map(|model| json!({
+        "id":model.id,"kind":"chat","capabilities":["chat","completion","tools","vision","thinking"],
+        "endpoints":["chat_completions"]
+    })).collect();
+    json!({"models":models,"catalog":true})
+}
+
+fn tool_id(value: &Value) -> String {
+    value
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .take(64)
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn wire_block(block: &Value) -> Value {
+    match block["type"].as_str() {
+        Some("image") => json!({"type":"image","source":{
+            "type":"base64","media_type":block["mimeType"],"data":block["data"]
+        }}),
+        Some("toolCall") => json!({"type":"tool_use","id":tool_id(&block["id"]),
+            "name":block["name"],"input":block["arguments"]}),
+        _ => block.clone(),
+    }
+}
+
+fn request(body: &Value, model: &Model) -> Api<Value> {
+    let metadata = json!({"api":"anthropic-messages","provider":PROVIDER,"id":model.id});
+    let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
+    let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
+    let cache = json!({"type":"ephemeral"});
+    let mut system = Vec::new();
+    let mut messages: Vec<Value> = Vec::new();
+    for message in context["messages"].as_array().unwrap() {
+        let role = message["role"].as_str().unwrap();
+        if role == "system" {
+            let text = message["content"].as_str().unwrap();
+            if !text.is_empty() {
+                system.push(text);
+            }
+            continue;
+        }
+        let mut blocks: Vec<_> = message["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|block| block["type"] != "text" || block["text"] != "")
+            .map(wire_block)
+            .collect();
+        let role = if role == "toolResult" {
+            blocks = vec![
+                json!({"type":"tool_result","tool_use_id":tool_id(&message["toolCallId"]),
+                "content":blocks,"is_error":message["isError"]}),
+            ];
+            "user"
+        } else {
+            role
+        };
+        if blocks.is_empty() {
+            continue;
+        }
+        if let Some(last) = messages.last_mut().filter(|last| last["role"] == role) {
+            last["content"].as_array_mut().unwrap().extend(blocks);
+        } else {
+            messages.push(json!({"role":role,"content":blocks}));
+        }
+    }
+    if let Some(last) = messages.last_mut().filter(|last| last["role"] == "user") {
+        last["content"].as_array_mut().unwrap().last_mut().unwrap()["cache_control"] =
+            cache.clone();
+    }
+    let mut request = json!({"model":model.id,"messages":messages,"stream":true,
+        "max_tokens":options["maxTokens"].as_u64().unwrap_or(model.max_tokens).max(1),
+        "thinking":{"type":"disabled"}});
+    if !system.is_empty() {
+        request["system"] =
+            json!([{"type":"text","text":system.join("\n\n"),"cache_control":cache}]);
+    }
+    if let Some(temperature) = options
+        .get("temperature")
+        .filter(|_| !model.temperature_unsupported)
+    {
+        request["temperature"] = temperature.clone();
+    }
+    if let Some(tools) = context["tools"].as_array() {
+        let mut wire: Vec<_> = tools.iter().map(|tool| {
+            let schema = &tool["parameters"];
+            json!({"name":tool["name"],"description":tool["description"],"eager_input_streaming":true,
+                "input_schema":{"type":"object","properties":schema.get("properties").cloned().unwrap_or_else(|| json!({})),
+                    "required":schema.get("required").cloned().unwrap_or_else(|| json!([]))}})
+        }).collect();
+        if let Some(last) = wire.last_mut() {
+            last["cache_control"] = cache;
+        }
+        request["tools"] = json!(wire);
+    }
+    Ok(request)
+}
+
+fn usage(value: &Value) -> Value {
+    let mut usage = json!({});
+    if let Some(output) = value["output_tokens"].as_u64() {
+        usage["completion_tokens"] = json!(output);
+    }
+    if let Some(input) = value["input_tokens"].as_u64() {
+        let cached = value["cache_read_input_tokens"].as_u64().unwrap_or(0);
+        let written = value["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+        usage["prompt_tokens"] = json!(input.saturating_add(cached).saturating_add(written));
+        usage["prompt_tokens_details"] =
+            json!({"cached_tokens":cached,"cache_write_tokens":written});
+    }
+    usage
+}
+
+fn translate(value: Value) -> Result<Value, ()> {
+    let block = &value["content_block"];
+    let delta = &value["delta"];
+    let index = &value["index"];
+    let output = match value["type"].as_str() {
+        Some("message_start") => json!({"usage":usage(&value["message"]["usage"])}),
+        Some("content_block_start") if block["type"] == "tool_use" => {
+            let arguments = block["input"]
+                .as_object()
+                .filter(|input| !input.is_empty())
+                .map(|_| block["input"].to_string())
+                .unwrap_or_default();
+            json!({"choices":[{"delta":{"tool_calls":[{"index":index,"id":block["id"],
+                "function":{"name":block["name"],"arguments":arguments}}]}}]})
+        }
+        Some("content_block_start") if block["type"] == "text" && block["text"] != "" => {
+            json!({"choices":[{"delta":{"content":block["text"]}}]})
+        }
+        Some("content_block_delta") => {
+            let converted = match delta["type"].as_str() {
+                Some("text_delta") => json!({"content":delta["text"]}),
+                Some("thinking_delta") => json!({"reasoning_content":delta["thinking"]}),
+                Some("input_json_delta") => json!({"tool_calls":[{"index":index,
+                    "function":{"arguments":delta["partial_json"]}}]}),
+                _ => json!({}),
+            };
+            json!({"choices":[{"delta":converted}]})
+        }
+        Some("message_delta") => {
+            let finish = match delta["stop_reason"].as_str() {
+                None => Value::Null,
+                Some("end_turn" | "pause_turn" | "stop_sequence") => json!("stop"),
+                Some("max_tokens") => json!("length"),
+                Some("tool_use") => json!("tool_calls"),
+                _ => return Err(()),
+            };
+            json!({"choices":[{"finish_reason":finish}],"usage":usage(&value["usage"])})
+        }
+        Some("message_stop") => json!({"done":true}),
+        Some("error") => return Err(()),
+        _ => json!({}),
+    };
+    Ok(output)
+}
+
+pub(super) async fn call(
+    gateway: &Gateway,
+    upstream: &Upstream,
+    operation: &str,
+    body: Value,
+) -> Api<reqwest::Response> {
+    let key = provider_key(upstream)?;
+    if operation == "models" {
+        return Ok(native_stream::response(
+            200,
+            "application/json",
+            models().to_string(),
+        ));
+    }
+    let model = model(&body)
+        .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
+    let base = if upstream.base_url.is_empty() {
+        DEFAULT_BASE
+    } else {
+        &upstream.base_url
+    };
+    let response = gateway
+        .client
+        .post(format!("{}/v1/messages", base.trim_end_matches('/')))
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+        .timeout(Duration::from_secs(120))
+        .json(&request(&body, model)?)
+        .send()
+        .await
+        .map_err(|error| {
+            Failure::new(
+                if error.is_timeout() { 504 } else { 502 },
+                "native provider request failed",
+            )
+        })?;
+    native_stream::translate(response, body, translate).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn preserves_messages_tools_usage_and_stream_completion() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = Router::new().route("/v1/messages", axum::routing::post(
+            |headers: HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(headers["x-api-key"], "fixture-key");
+                assert_eq!(headers["anthropic-version"], "2023-06-01");
+                assert_eq!(body["system"][0]["text"], "Instruction");
+                assert_eq!(body["thinking"]["type"], "disabled");
+                assert_eq!(body["messages"][0]["content"][1]["source"]["data"], "AA==");
+                assert_eq!(body["tools"][0]["name"], "weather");
+                assert_eq!(body["messages"][1]["content"][0]["id"], "earlier");
+                assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "earlier");
+                let frames = [
+                    json!({"type":"message_start","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":4,"cache_creation_input_tokens":8,"output_tokens":1}}}),
+                    json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking"}}),
+                    json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"next","name":"weather","input":{}}}),
+                    json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"city\":"}}),
+                    json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"Oslo\"}"}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}),
+                    json!({"type":"message_stop"}),
+                ];
+                let body: String = frames.iter().map(|frame| {
+                    format!("event: {}\ndata: {frame}\n\n", frame["type"].as_str().unwrap())
+                }).collect();
+                ([( "content-type", "text/event-stream")], body)
+            },
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, fixture).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {
+            provider: PROVIDER.into(),
+            base_url: base,
+            api_key: "fixture-key".into(),
+            ..Default::default()
+        };
+        let mut body = json!({
+            "model":"claude-sonnet-4-5","messages":[
+                {"role":"system","content":"Instruction"},
+                {"role":"user","content":[
+                    {"type":"text","text":"Weather?"},
+                    {"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}
+                ]},
+                {"role":"assistant","tool_calls":[{"type":"function","id":"earlier","function":{"name":"weather","arguments":"{}"}}]},
+                {"role":"tool","tool_call_id":"earlier","content":"sunny"}
+            ],
+            "tools":[{"type":"function","function":{"name":"weather"}}],
+            "stream_options":{"include_usage":true}
+        });
+        let discovery = super::super::response(&gateway, &upstream, "models", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(discovery.status(), 200);
+        assert!(
+            discovery
+                .text()
+                .await
+                .unwrap()
+                .contains("claude-sonnet-4-5")
+        );
+        for stream in [false, true] {
+            body["stream"] = json!(stream);
+            let response = super::super::response(&gateway, &upstream, "chat", body.clone())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200);
+            let result = response.text().await.unwrap();
+            assert!(result.contains("Checking") && result.contains("Oslo"));
+            assert!(result.contains("\"total_tokens\":17"));
+            assert!(result.contains("\"cached_tokens\":4"));
+            if stream {
+                assert!(result.ends_with("data: [DONE]\n\n"));
+            } else {
+                let result: Value = serde_json::from_str(&result).unwrap();
+                assert_eq!(result["choices"][0]["finish_reason"], "tool_calls");
+                assert_eq!(
+                    result["choices"][0]["message"]["tool_calls"][0]["id"],
+                    "next"
+                );
+            }
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

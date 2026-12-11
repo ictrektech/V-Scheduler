@@ -57,7 +57,8 @@ pub(super) async fn translate(
                 let bytes = upstream.next().await;
                 let result = match bytes {
                     Some(Ok(bytes)) => events.feed(&bytes),
-                    _ => events.eof(),
+                    Some(Err(_)) => Err(()),
+                    None => events.eof(),
                 };
                 match result {
                     Ok(output) if !output.is_empty() => {
@@ -144,8 +145,11 @@ impl Events {
         if !value["error"].is_null() {
             return Err(());
         }
-        if value["usage"].is_object() {
-            self.usage = value["usage"].clone();
+        if let Some(usage) = value["usage"].as_object() {
+            if self.usage.is_null() {
+                self.usage = json!({});
+            }
+            self.usage.as_object_mut().unwrap().extend(usage.clone());
         }
         let choice = &value["choices"][0];
         if let Some(finish) = choice["finish_reason"].as_str() {
@@ -229,7 +233,12 @@ impl Events {
             .or_else(|| self.usage["prompt_cache_hit_tokens"].as_u64())
             .unwrap_or(0)
             .min(prompt);
-        let usage = json!({"input":prompt-cache,"output":self.usage["completion_tokens"],"cacheRead":cache});
+        let cache_write = self.usage["prompt_tokens_details"]["cache_write_tokens"]
+            .as_u64()
+            .unwrap_or(0)
+            .min(prompt - cache);
+        let usage = json!({"input":prompt-cache-cache_write,"output":self.usage["completion_tokens"],
+            "cacheRead":cache,"cacheWrite":cache_write});
         self.emit(json!({"type":"done","reason":reason,"message":{"model":self.model,"content":content,"usage":usage,"stopReason":reason}}),output);
         self.ended = true;
         Ok(())
@@ -267,6 +276,10 @@ impl Events {
                 }
                 let value = (self.decode)(serde_json::from_str(&frame).map_err(|_| ())?)?;
                 self.read(&value, &mut output)?;
+                if value["done"] == true {
+                    self.finish(&mut output)?;
+                    return Ok(output);
+                }
             }
         }
         self.bytes.extend_from_slice(&bytes[consumed..]);

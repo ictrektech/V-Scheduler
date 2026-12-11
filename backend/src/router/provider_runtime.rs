@@ -1,5 +1,6 @@
 //! Opt-in pi-ai boundary. One isolated child per operation keeps provider
 //! credentials out of process arguments and prevents cross-owner SDK env reuse.
+mod anthropic;
 mod deepseek;
 mod google;
 mod native_stream;
@@ -55,6 +56,7 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     validate(&u.provider,&u.provider_credentials)?;
     if deepseek::supports(u) { return deepseek::call(g,u,operation,body).await; }
     if google::supports(u,operation,&body) { return google::call(g,u,operation,body).await; }
+    if anthropic::supports(u,operation,&body) { return anthropic::call(g,u,operation,body).await; }
     let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
     let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");
     let adapter = match std::env::var_os("V_SCHEDULER_ADAPTER_BINARY") {
