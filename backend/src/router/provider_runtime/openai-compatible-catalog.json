@@ -19,5 +19,55 @@
       {"id":"qwen/qwen3.6-27b","context":131072,"max":16384,"vision":true,"effort":["off:none","high:default"]},
       {"id":"qwen/qwen3.8-27b","context":131042,"max":16384,"vision":true,"effort":["off:none","low:low","medium:medium","high:high"]}
     ]
+  },
+  {
+    "id":"nvidia","base":"https://integrate.api.nvidia.com/v1","env_key":"NVIDIA_API_KEY",
+    "store":false,"developer":false,"strict_tools":false,"max_tokens":true,"headers":{"NVCF-POLL-SECONDS":"3600"},
+    "models":[
+      {"id":"deepseek-ai/deepseek-v4.1-flash","context":1000000,"max":384000,"vision":true,"thinking":true,"thinking_format":"deepseek","no_reasoning_effort":true,"effort":["high:high","max:max"]},
+      {"id":"google/diffusiongemma-26b-a4b-it","context":250000,"max":32768,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"google/gemma-3-12b-it","context":131072,"max":16384,"vision":true},
+      {"id":"google/gemma-3-4b-it","context":131072,"max":16384,"vision":true},
+      {"id":"meta/llama-3.2-11b-vision-instruct","context":128000,"max":4096,"vision":true},
+      {"id":"meta/llama-3.2-90b-vision-instruct","context":128000,"max":8192,"vision":true},
+      {"id":"meta/muse-glimmer-30b","context":131072,"max":131072,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"mistralai/mistral-7b-instruct-v0.3","context":65536,"max":65536},
+      {"id":"moonshotai/kimi-k2.6","context":262144,"max":262144,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"moonshotai/kimi-k3","context":1048576,"max":131072,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"nvidia/cosmos-reason2-8b","context":131072,"max":16384,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"nvidia/llama-3.1-nemotron-70b-instruct","context":128000,"max":8192},
+      {"id":"nvidia/llama-3.1-nemotron-ultra-253b-v1","context":128000,"max":16384,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"nvidia/nemotron-3-nano-omni-30b-a3b-reasoning","context":256000,"max":65536,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"nvidia/nemotron-3-super-120b-a12b","context":262144,"max":262144,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"nvidia/nemotron-3-ultra-550b-a55b","context":1000000,"max":65536,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"nvidia/nemotron-3.5-lightning-30b-a3b","context":262144,"max":262144,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"openai/gpt-oss-20b","context":131072,"max":32768,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"poolside/laguna-xs-2.1","context":262144,"max":16384,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"z-ai/glm-5.3","context":1000000,"max":131072,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]},
+      {"id":"z-ai/glm-5.3-flash","context":1000000,"max":131072,"vision":true,"thinking":true,"no_reasoning_effort":true,"effort":["minimal:minimal","low:low","medium:medium","high:high"]}
+    ]
+  },
+  {
+    "id":"together","base":"https://api.together.ai/v1","env_key":"TOGETHER_API_KEY",
+    "store":false,"developer":false,"strict_tools":false,"max_tokens":true,
+    "models":[
+      {"id":"deepseek-ai/DeepSeek-V4-Flash-0731","context":1048576,"max":384000,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"deepseek-ai/DeepSeek-V4-Pro-0813","context":1048576,"max":384000,"thinking":true,"thinking_format":"together","effort":["high:high"]},
+      {"id":"deepseek-ai/DeepSeek-V4.1-Flash","context":1048576,"max":384000,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"meta-llama/Llama-3.3-70B-Instruct-Turbo","context":131072,"max":131072},
+      {"id":"MiniMaxAI/MiniMax-M2.7","context":196608,"max":131072,"thinking":true,"no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"MiniMaxAI/MiniMax-M3","context":524288,"max":250000,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"moonshotai/Kimi-K3","context":1048576,"max":131072,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"nvidia/nemotron-3-ultra-550b-a55b","context":512300,"max":512300,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"openai/gpt-oss-120b","context":131072,"max":131072,"thinking":true,"effort":["low:low","medium:medium","high:high"]},
+      {"id":"Qwen/Qwen2.5-7B-Instruct-Turbo","context":32768,"max":32768},
+      {"id":"Qwen/Qwen3.5-9B","context":262144,"max":65536,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"Qwen/Qwen3.6-Plus","context":1000000,"max":500000,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"Qwen/Qwen3.7-Max","context":1000000,"max":500000},
+      {"id":"thinkingmachines/Inkling","context":524288,"max":131072,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"zai-org/GLM-5.2","context":1048575,"max":164000,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"zai-org/GLM-5.3","context":1048576,"max":262144,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]},
+      {"id":"zai-org/GLM-5.3-Flash","context":1048575,"max":400000,"vision":true,"thinking":true,"thinking_format":"together","no_reasoning_effort":true,"effort":["high:high"]}
+    ]
   }
 ]

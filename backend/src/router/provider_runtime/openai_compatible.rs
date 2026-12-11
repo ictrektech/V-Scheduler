@@ -1,6 +1,16 @@
 use super::*;
 use crate::provider_adapter::{context, options};
 use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum ThinkingFormat {
+    #[default]
+    Openai,
+    Deepseek,
+    Together,
+}
 
 #[derive(Deserialize)]
 struct Model {
@@ -11,6 +21,12 @@ struct Model {
     vision: bool,
     #[serde(default)]
     effort: Vec<String>,
+    #[serde(default)]
+    thinking: bool,
+    #[serde(default)]
+    thinking_format: ThinkingFormat,
+    #[serde(default)]
+    no_reasoning_effort: bool,
 }
 
 #[derive(Deserialize)]
@@ -21,6 +37,10 @@ pub(super) struct Provider {
     store: bool,
     developer: bool,
     strict_tools: bool,
+    #[serde(default)]
+    max_tokens: bool,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
     models: Vec<Model>,
 }
 
@@ -86,7 +106,7 @@ fn text_parts(content: &[Value]) -> impl Iterator<Item = &str> {
         .filter_map(|block| block["text"].as_str())
 }
 
-fn messages(context: &Value, developer: bool) -> Vec<Value> {
+fn messages(context: &Value, developer: bool, needs_reasoning: bool) -> Vec<Value> {
     let mut instructions = Vec::new();
     let mut messages = Vec::new();
     for message in context["messages"].as_array().unwrap() {
@@ -131,6 +151,9 @@ fn messages(context: &Value, developer: bool) -> Vec<Value> {
                         json!({"role":"assistant","content":(!text.is_empty()).then_some(text)});
                     if !calls.is_empty() {
                         message["tool_calls"] = json!(calls);
+                    }
+                    if needs_reasoning {
+                        message["reasoning_content"] = json!("");
                     }
                     messages.push(message);
                 }
@@ -177,12 +200,18 @@ fn reasoning<'a>(model: &'a Model, requested: Option<&str>) -> Option<&'a str> {
         .map(|(_, mapped)| mapped)
 }
 
+impl Model {
+    fn supports_thinking(&self) -> bool {
+        self.thinking || !self.effort.is_empty()
+    }
+}
+
 impl Provider {
     fn models(&self) -> Value {
         let models: Vec<_> = self.models.iter().map(|model| {
             let mut capabilities = vec!["chat","completion","tools"];
             if model.vision { capabilities.push("vision"); }
-            if !model.effort.is_empty() { capabilities.push("thinking"); }
+            if model.supports_thinking() { capabilities.push("thinking"); }
             json!({"id":model.id,"kind":"chat","capabilities":capabilities,"endpoints":["chat_completions"]})
         }).collect();
         json!({"models":models,"catalog":true})
@@ -192,7 +221,11 @@ impl Provider {
         let metadata = json!({"api":"openai-completions","provider":self.id,"id":model.id});
         let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
         let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
-        let messages = messages(&context, self.developer && !model.effort.is_empty());
+        let messages = messages(
+            &context,
+            self.developer && model.supports_thinking(),
+            model.thinking_format == ThinkingFormat::Deepseek,
+        );
         let available = model
             .context
             .saturating_sub(estimated_tokens(&context) + 4096)
@@ -202,15 +235,35 @@ impl Provider {
             .unwrap_or(model.max)
             .clamp(1, available);
         let mut wire = json!({"model":model.id,"messages":messages,"stream":true,
-            "stream_options":{"include_usage":true},"max_completion_tokens":tokens});
+            "stream_options":{"include_usage":true}});
+        let token_field = if self.max_tokens {
+            "max_tokens"
+        } else {
+            "max_completion_tokens"
+        };
+        wire[token_field] = json!(tokens);
         if self.store {
             wire["store"] = json!(false);
         }
         if let Some(temperature) = options.get("temperature") {
             wire["temperature"] = temperature.clone();
         }
-        if let Some(effort) = reasoning(model, options["reasoning"].as_str()) {
-            wire["reasoning_effort"] = json!(effort);
+        if model.supports_thinking() {
+            let requested = options["reasoning"].as_str();
+            let effort = reasoning(model, requested);
+            let enabled = requested.is_some() && effort != Some("none");
+            match model.thinking_format {
+                ThinkingFormat::Deepseek => {
+                    wire["thinking"] = json!({"type":if enabled {"enabled"} else {"disabled"}});
+                }
+                ThinkingFormat::Together => {
+                    wire["reasoning"] = json!({"enabled":enabled});
+                }
+                ThinkingFormat::Openai => {}
+            }
+            if let Some(effort) = effort.filter(|_| !model.no_reasoning_effort) {
+                wire["reasoning_effort"] = json!(effort);
+            }
         }
         if let Some(tools) = context["tools"].as_array() {
             wire["tools"] = json!(tools.iter().map(|tool| {
@@ -255,11 +308,15 @@ impl Provider {
         } else {
             &upstream.base_url
         };
-        let response = gateway
+        let mut request = gateway
             .client
             .post(format!("{}/chat/completions", base.trim_end_matches('/')))
             .bearer_auth(key)
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(120));
+        for (name, value) in &self.headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        let response = request
             .json(&self.request(&body, model)?)
             .send()
             .await
@@ -304,6 +361,46 @@ fn decode(mut value: Value) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn applies_nvidia_and_together_model_compatibility() {
+        let nvidia = catalog()
+            .iter()
+            .find(|provider| provider.id == "nvidia")
+            .unwrap();
+        let model = nvidia
+            .models
+            .iter()
+            .find(|model| model.id == "deepseek-ai/deepseek-v4.1-flash")
+            .unwrap();
+        let mut body = json!({"model":model.id,"max_tokens":32,"reasoning_effort":"low",
+            "messages":[{"role":"system","content":"Instruction"},{"role":"user","content":"Question"},
+                {"role":"assistant","content":"Prior answer"}]});
+        let wire = nvidia.request(&body, model).unwrap();
+        assert_eq!(wire["max_tokens"], 32);
+        assert_eq!(wire["thinking"]["type"], "enabled");
+        assert_eq!(wire["messages"][2]["reasoning_content"], "");
+        assert!(wire.get("reasoning_effort").is_none());
+        assert_eq!(nvidia.headers["NVCF-POLL-SECONDS"], "3600");
+
+        let together = catalog()
+            .iter()
+            .find(|provider| provider.id == "together")
+            .unwrap();
+        let model = together
+            .models
+            .iter()
+            .find(|model| model.id == "deepseek-ai/DeepSeek-V4-Pro-0813")
+            .unwrap();
+        body["model"] = json!(model.id);
+        let wire = together.request(&body, model).unwrap();
+        assert_eq!(wire["reasoning"]["enabled"], true);
+        assert_eq!(wire["reasoning_effort"], "high");
+        body["reasoning_effort"] = json!("off");
+        let wire = together.request(&body, model).unwrap();
+        assert_eq!(wire["reasoning"]["enabled"], false);
+        assert!(wire.get("reasoning_effort").is_none());
+    }
 
     #[tokio::test]
     async fn routes_bearer_credentials_and_protocol_variants_in_rust() {
