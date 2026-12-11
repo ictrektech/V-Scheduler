@@ -160,9 +160,9 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    }
    dispatch({...effect.event,...{ok,value}})
   } catch (error) {
-   const failure=error as {code?:string,status?:number,session?:boolean,message?:string,requestId?:string}
+   const failure=error as {code?:string,status?:number,session?:boolean,message?:string,requestId?:string,data?:unknown}
    const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session,request_id:failure?.requestId,
-    message:options.errorMessage?.(error)??(options.detailErrors?failure?.message:undefined)}
+    message:options.errorMessage?.(error)??(options.detailErrors?failure?.message:undefined),data:options.detailErrors?failure?.data:undefined}
    dispatch({...effect.event,...result,...options.errorFlags?.(error)})
   }
  }

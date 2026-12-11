@@ -1,0 +1,701 @@
+use super::{State, active, editable, missing_nodes, values};
+use crate::{escape_markup as esc, field};
+use serde_json::Value;
+use std::fmt::Write;
+
+type Labels = fn(&str, &str) -> String;
+fn zh(cn: &str, _: &str) -> String {
+    esc(cn)
+}
+fn en(_: &str, en: &str) -> String {
+    esc(en)
+}
+fn lang(context: &Value) -> Labels {
+    if field(&context["locale"]).starts_with("zh") {
+        zh
+    } else {
+        en
+    }
+}
+
+pub(super) fn confirm(context: &Value, action: &str, name: &str) -> String {
+    let cn = field(&context["locale"]).starts_with("zh");
+    let prompt = match (action, cn) {
+        ("delete", true) => "删除部署配置",
+        ("delete", false) => "Delete deployment",
+        ("force_stop", true) => "强制停止部署",
+        ("force_stop", false) => "Force stop deployment",
+        (_, true) => "停止部署",
+        (_, false) => "Stop deployment",
+    };
+    format!("{prompt} {name}?")
+}
+
+fn button(html: &mut String, label: &str, action: &str, value: &str, disabled: bool) {
+    let value = esc(value);
+    let disabled = if disabled { " disabled" } else { "" };
+    write!(html,r#"<button type="button" class="quiet" data-action="{action}" data-value="{value}" data-focus="{action}:{value}"{disabled}>{label}</button>"#).unwrap();
+}
+
+fn state_label(l: Labels, status: &str) -> String {
+    match status {
+        "all" => l("全部状态", "All states"),
+        "running" => l("运行中", "Running"),
+        "starting" => l("启动中", "Starting"),
+        "stopping" => l("停止中", "Stopping"),
+        "stopped" => l("已停止", "Stopped"),
+        "degraded" => l("降级", "Degraded"),
+        "failed" => l("失败", "Failed"),
+        "" => "–".into(),
+        _ => esc(status),
+    }
+}
+
+fn option(html: &mut String, value: &str, label: &str, chosen: bool, disabled: bool) {
+    let selected = if chosen { " selected" } else { "" };
+    let disabled = if disabled { " disabled" } else { "" };
+    write!(
+        html,
+        r#"<option value="{}"{selected}{disabled}>{label}</option>"#,
+        esc(value)
+    )
+    .unwrap();
+}
+
+fn select(
+    html: &mut String,
+    label: &str,
+    action: &str,
+    name: &str,
+    current: &str,
+    items: &[(String, String)],
+) {
+    write!(html,r#"<label>{label}<select aria-label="{label}" data-action="{action}" data-operation="{name}" data-focus="{name}">"#).unwrap();
+    for (key, item) in items {
+        option(html, key, item, key == current, false);
+    }
+    html.push_str("</select></label>");
+}
+
+fn error(html: &mut String, state: &State, l: Labels) {
+    if state.error.is_empty() {
+        return;
+    }
+    let message = match state.error.as_str() {
+        "required" => l(
+            "请填写部署名称、卡片版本及主节点",
+            "Enter a deployment name, card version and head node",
+        ),
+        "weight_required" => l("请选择已下载的模型权重", "Select downloaded model weights"),
+        "invalid_images" => l(
+            "镜像覆盖需要是有效的镜像数组",
+            "Image overrides require a valid image array",
+        ),
+        "invalid_env" => l(
+            "环境变量名称无效或与卡片参数重复",
+            "An environment variable name is invalid or duplicates a card parameter",
+        ),
+        "request_failed" => l("操作失败，请重试", "Operation failed. Please retry."),
+        text => esc(text),
+    };
+    write!(html, r#"<p class="error" role="alert">{message}</p>"#).unwrap();
+}
+
+fn notice(html: &mut String, state: &State, l: Labels) {
+    let text = match state.notice.as_str() {
+        "saved" => l("部署配置已保存", "Deployment saved"),
+        "submitted" => l("操作已提交", "Deployment action submitted"),
+        "missing_nodes" => l(
+            "已移除失效节点，请重新选择执行节点",
+            "Unavailable nodes were removed. Select replacement nodes.",
+        ),
+        "node_limit" => l(
+            "节点已按卡片限制裁剪",
+            "Node selection was trimmed to the card limit",
+        ),
+        _ => return,
+    };
+    write!(html, r#"<p role="status">{text}</p>"#).unwrap();
+}
+
+pub(super) fn page(state: &State, context: &Value) -> String {
+    let l = lang(context);
+    let mut html = format!(
+        r#"<section class="section panel inference-deployments"><div class="section-title"><h2>{}</h2><div class="deployment-actions">"#,
+        l("部署列表", "Deployments")
+    );
+    button(
+        &mut html,
+        &l("新建部署", "New deployment"),
+        "new",
+        "",
+        !state.pending.is_empty(),
+    );
+    button(
+        &mut html,
+        &l("刷新", "Refresh"),
+        "refresh",
+        "",
+        state.reading,
+    );
+    html.push_str("</div></div>");
+    if state.dialog.is_empty() {
+        error(&mut html, state, l);
+        notice(&mut html, state, l);
+    }
+    if state.stats.is_object() {
+        html.push_str(r#"<div class="deployment-stats">"#);
+        for (key, cn, en) in [
+            ("total", "部署总数", "Deployments"),
+            ("running", "运行中", "Running"),
+            ("stopped", "已停止", "Stopped"),
+            ("failed", "失败", "Failed"),
+        ] {
+            write!(
+                html,
+                "<div><span>{}</span> <strong>{}</strong></div>",
+                l(cn, en),
+                state.stats[key].as_u64().unwrap_or_default()
+            )
+            .unwrap();
+        }
+        html.push_str("</div>");
+    }
+    let search = l("搜索部署", "Search deployments");
+    write!(html,r#"<div class="deployment-filters"><label>{search}<input type="search" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="deployment-search"></label>"#,esc(&state.query)).unwrap();
+    let statuses = [
+        "all", "running", "starting", "stopping", "stopped", "degraded", "failed",
+    ]
+    .map(|key| (key.into(), state_label(l, key)));
+    select(
+        &mut html,
+        &l("运行状态", "State"),
+        "filter",
+        "status",
+        &state.status,
+        &statuses,
+    );
+    let sorts = [
+        ("name".into(), l("名称", "Name")),
+        ("recent".into(), l("最近更新", "Recently updated")),
+        ("state".into(), l("运行状态", "State")),
+    ];
+    select(
+        &mut html,
+        &l("排序", "Sort"),
+        "filter",
+        "sort",
+        &state.sort,
+        &sorts,
+    );
+    let mut cards = vec![("all".into(), l("全部卡片", "All model cards"))];
+    for card in &state.cards {
+        let id = field(&card["model_id"]);
+        let name = field(&card["name"]);
+        cards.push((id.into(), esc(if name.is_empty() { id } else { name })));
+    }
+    select(
+        &mut html,
+        &l("模型卡片", "Model card"),
+        "filter",
+        "card",
+        &state.card_filter,
+        &cards,
+    );
+    html.push_str("</div>");
+    if !state.rows.is_empty() {
+        table(&mut html, state, l);
+    } else {
+        write!(
+            html,
+            "<p>{}</p>",
+            if state.reading {
+                l("正在读取部署…", "Loading deployments…")
+            } else {
+                l("没有符合条件的部署", "No matching deployments")
+            }
+        )
+        .unwrap();
+    }
+    html.push_str(r#"<div class="deployment-filters">"#);
+    button(
+        &mut html,
+        &l("上一页", "Previous page"),
+        "page",
+        &state.page.saturating_sub(1).to_string(),
+        state.page <= 1,
+    );
+    write!(
+        html,
+        "<span>{} / {} · {} {}</span>",
+        state.page,
+        state.pages.max(1),
+        state.total,
+        l("个部署", "deployments")
+    )
+    .unwrap();
+    button(
+        &mut html,
+        &l("下一页", "Next page"),
+        "page",
+        &state.page.saturating_add(1).to_string(),
+        state.page >= state.pages,
+    );
+    let sizes = [10, 20, 50, 100].map(|size| (size.to_string(), size.to_string()));
+    select(
+        &mut html,
+        &l("每页数量", "Page size"),
+        "filter",
+        "page_size",
+        &state.page_size.to_string(),
+        &sizes,
+    );
+    html.push_str("</div>");
+    if state.dialog == "form" {
+        form(&mut html, state, context, l);
+    }
+    if state.dialog == "resources" {
+        resources(&mut html, state, l);
+    }
+    html.push_str("</section>");
+    html
+}
+
+fn table(html: &mut String, state: &State, l: Labels) {
+    html.push_str(r#"<div class="deployment-table"><table><thead><tr>"#);
+    for (cn, en) in [
+        ("名称", "Name"),
+        ("模型", "Model"),
+        ("节点", "Nodes"),
+        ("主节点", "Head node"),
+        ("状态", "State"),
+        ("健康", "Health"),
+        ("更新时间", "Updated"),
+        ("操作", "Actions"),
+    ] {
+        write!(html, "<th scope=\"col\">{}</th>", l(cn, en)).unwrap();
+    }
+    html.push_str("</tr></thead><tbody>");
+    for row in &state.rows {
+        let id = field(&row["id"]);
+        let nodes = values(&row["nodes"]);
+        let head = nodes
+            .iter()
+            .find(|node| node["role"] == "head")
+            .or_else(|| nodes.first())
+            .unwrap_or(&Value::Null);
+        let head_name = head["name"]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .or_else(|| head["host"].as_str())
+            .unwrap_or("–");
+        let name = esc(field(&row["name"]));
+        let node_count = values(&row["node_ids"]).len();
+        let timestamp = esc(field(&row["updated_at"]));
+        let health = esc(field(&row["health_status"]));
+        let card = esc(field(&row["card_name"]));
+        let model = esc(field(&row["effective_weight_id"]));
+        let status = state_label(l, field(&row["state"]));
+        html.push_str(r#"<tr><th scope="row">"#);
+        button(html, &name, "detail", id, false);
+        write!(html,r#"</th><td>{card}<small>{model}</small></td><td>{node_count}</td><td>{}</td><td>{status}</td><td>{health}</td><td><time datetime="{timestamp}" data-local-date>{timestamp}</time></td><td><div class="deployment-actions">"#,esc(head_name)).unwrap();
+        let busy = !state.pending.is_empty();
+        if active(row) {
+            button(html, &l("停止", "Stop"), "stop", id, busy);
+            button(html, &l("强制停止", "Force stop"), "force_stop", id, busy);
+        } else {
+            button(
+                html,
+                &l("启动", "Start"),
+                "start",
+                id,
+                busy || missing_nodes(row),
+            );
+        }
+        if editable(row) {
+            button(html, &l("编辑", "Edit"), "edit", id, busy);
+            button(html, &l("删除", "Delete"), "delete", id, busy);
+        }
+        button(html, &l("详情", "Details"), "detail", id, false);
+        if missing_nodes(row) {
+            write!(
+                html,
+                r#"<small>{}</small>"#,
+                l(
+                    "需替换已删除节点",
+                    "Replace unavailable nodes before starting"
+                )
+            )
+            .unwrap();
+        }
+        html.push_str("</div></td></tr>");
+    }
+    html.push_str("</tbody></table></div>");
+}
+
+fn input(
+    html: &mut String,
+    label: &str,
+    action: &str,
+    name: &str,
+    value: &Value,
+    kind: &str,
+    limits: &str,
+) {
+    let checked = if kind == "checkbox" && *value == true {
+        " checked"
+    } else {
+        ""
+    };
+    let extra = if kind == "password" {
+        r#" data-private-field="serve-api-key" autocomplete="off""#
+    } else {
+        ""
+    };
+    let value = if value.is_number() {
+        value.to_string()
+    } else if matches!(kind, "password" | "checkbox") {
+        String::new()
+    } else {
+        esc(field(value))
+    };
+    let event = if kind == "checkbox" {
+        "change"
+    } else {
+        "input"
+    };
+    write!(html,r#"<label>{label}<input type="{kind}" value="{value}" data-action="{action}" data-event="{event}" data-operation="{}" data-focus="{}"{checked}{extra} {limits}></label>"#,esc(name),esc(name)).unwrap();
+}
+
+fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
+    let f = &state.form;
+    let disabled = if state.pending.is_empty() {
+        ""
+    } else {
+        " disabled"
+    };
+    let name = if state.selected.is_empty() {
+        l("新建部署", "New deployment")
+    } else {
+        l("编辑部署", "Edit deployment")
+    };
+    write!(html,r#"<dialog class="inference-dialog" data-modal data-cancel="close" data-scroll="deployment-form" aria-labelledby="inference-form-title"><header><h3 id="inference-form-title">{name}</h3>"#).unwrap();
+    button(
+        html,
+        &l("关闭", "Close"),
+        "close",
+        "",
+        !state.pending.is_empty(),
+    );
+    html.push_str("</header>");
+    error(html, state, l);
+    notice(html, state, l);
+    write!(html, r#"<form data-submit="save"><fieldset{disabled}>"#).unwrap();
+    input(
+        html,
+        &l("部署名称", "Deployment name"),
+        "form",
+        "name",
+        &f["name"],
+        "text",
+        "required",
+    );
+    let mut cards = vec![(String::new(), l("选择卡片", "Select card"))];
+    for card in state.cards.iter().filter(|card| {
+        card["model_id"] == f["card_id"]
+            || values(&card["versions"])
+                .iter()
+                .any(|version| version["state"] == "available")
+    }) {
+        let id = field(&card["model_id"]);
+        let label = card["name"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(id);
+        cards.push((id.into(), esc(label)));
+    }
+    select(
+        html,
+        &l("部署卡片", "Deployment card"),
+        "form",
+        "card_id",
+        field(&f["card_id"]),
+        &cards,
+    );
+    let card = state.card();
+    let versions = values(&card["versions"])
+        .iter()
+        .filter(|version| version["state"] == "available" || version["version"] == f["version"])
+        .map(|version| {
+            let value = field(&version["version"]);
+            (value.into(), esc(value))
+        })
+        .collect::<Vec<_>>();
+    select(
+        html,
+        &l("卡片版本", "Card version"),
+        "form",
+        "version",
+        field(&f["version"]),
+        &versions,
+    );
+    if !field(&card["model"]).is_empty() {
+        let mut variants = vec![(String::new(), l("选择权重来源", "Select weight source"))];
+        variants.extend(state.variants.iter().map(|variant| {
+            let value = field(&variant["source"]);
+            (value.into(), esc(value))
+        }));
+        select(
+            html,
+            &l("权重来源", "Weight source"),
+            "form",
+            "hub_source",
+            field(&f["hub_source"]),
+            &variants,
+        );
+    }
+    let nodes = l("执行节点", "Execution nodes");
+    write!(html,r#"<label>{nodes}<select multiple required aria-label="{nodes}" data-action="form" data-operation="node_ids" data-focus="deployment-nodes">"#).unwrap();
+    let label = |node: &Value| {
+        if node["access_mode"] == "local" {
+            l("主节点（本机）", "Primary node (local)")
+        } else {
+            let name = node["name"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| field(&node["hostname"]));
+            format!("{} · {}", esc(name), esc(field(&node["host"])))
+        }
+    };
+    let chosen = values(&f["node_ids"]);
+    for node in &state.nodes {
+        let id = field(&node["id"]);
+        option(
+            html,
+            id,
+            &label(node),
+            chosen.contains(&node["id"]),
+            node["access_mode"] == "local" && state.primary_access == Some(false),
+        );
+    }
+    html.push_str("</select></label>");
+    let head = state
+        .nodes
+        .iter()
+        .filter(|node| chosen.contains(&node["id"]))
+        .map(|node| (field(&node["id"]).into(), label(node)))
+        .collect::<Vec<_>>();
+    select(
+        html,
+        &l("主执行节点", "Head node"),
+        "form",
+        "head_node_id",
+        field(&f["head_node_id"]),
+        &head,
+    );
+    for (key, cn, en, kind, limits) in [
+        (
+            "serve_model_name",
+            "接入模型名",
+            "Served model name",
+            "text",
+            "",
+        ),
+        (
+            "serve_api_key",
+            "服务 API Key（留空保留）",
+            "Service API key (leave empty to keep)",
+            "password",
+            "",
+        ),
+        (
+            "serve_url_prefix",
+            "请求路径前缀",
+            "Request path prefix",
+            "text",
+            "",
+        ),
+        (
+            "serve_port",
+            "推理端口",
+            "Inference port",
+            "number",
+            "min=\"1\" max=\"65535\"",
+        ),
+        (
+            "local_proxy_enabled",
+            "开启本地反代",
+            "Enable local reverse proxy",
+            "checkbox",
+            "",
+        ),
+        (
+            "local_proxy_port",
+            "反代端口（0 为自动）",
+            "Proxy port (0 for automatic)",
+            "number",
+            "min=\"0\" max=\"65535\"",
+        ),
+    ] {
+        input(html, &l(cn, en), "form", key, &f[key], kind, limits);
+    }
+    let policies = [
+        ("never".into(), l("不重启", "Never")),
+        (
+            "unless-stop".into(),
+            l("除非手动停止", "Unless manually stopped"),
+        ),
+    ];
+    select(
+        html,
+        &l("自动重启策略", "Restart policy"),
+        "form",
+        "auto_restart_policy",
+        field(&f["auto_restart_policy"]),
+        &policies,
+    );
+    input(
+        html,
+        &l("连续探活失败阈值", "Consecutive probe failures"),
+        "form",
+        "auto_restart_fail_count",
+        &f["auto_restart_fail_count"],
+        "number",
+        "min=\"1\" max=\"100\"",
+    );
+    let manifest = state.manifest();
+    write!(
+        html,
+        r#"<details data-disclosure="deployment-card"><summary>{}</summary>"#,
+        l("卡片参数", "Model card parameters")
+    )
+    .unwrap();
+    for spec in values(&manifest["configs"]) {
+        let name = field(&spec["name"]);
+        let locale = field(&context["locale"]);
+        let title = spec["title"]
+            .as_str()
+            .or_else(|| spec["title"].get(locale).and_then(Value::as_str))
+            .unwrap_or(name);
+        let kind = match field(&spec["type"]) {
+            "integer" | "number" => "number",
+            "boolean" => "checkbox",
+            _ => "text",
+        };
+        input(
+            html,
+            &esc(title),
+            "config",
+            name,
+            &f["configs"][name],
+            kind,
+            if spec["type"] == "number" {
+                "step=\"any\""
+            } else {
+                ""
+            },
+        );
+    }
+    html.push_str("</details>");
+    write!(
+        html,
+        r#"<details data-disclosure="deployment-overrides"><summary>{}</summary>"#,
+        l(
+            "权重、镜像与环境覆盖",
+            "Weight, image and environment overrides"
+        )
+    )
+    .unwrap();
+    let mut weights = vec![(String::new(), l("卡片默认权重", "Default card weights"))];
+    for weight in &state.weights {
+        let id = format!(
+            "{}:{}",
+            field(&weight["source"]),
+            field(&weight["model_id"])
+        );
+        weights.push((id.clone(), esc(&id)));
+    }
+    let weight = if f["weight_override"].is_null() {
+        String::new()
+    } else {
+        format!(
+            "{}:{}",
+            field(&f["weight_override"]["source"]),
+            field(&f["weight_override"]["model_id"])
+        )
+    };
+    select(
+        html,
+        &l("权重覆盖", "Weight override"),
+        "form",
+        "weight_override",
+        &weight,
+        &weights,
+    );
+    for (id, cn, en) in [
+        (
+            "image_overrides_text",
+            "镜像覆盖（JSON 数组）",
+            "Image overrides (JSON array)",
+        ),
+        (
+            "extra_environment_text",
+            "额外环境变量（JSON 对象）",
+            "Extra environment variables (JSON object)",
+        ),
+    ] {
+        write!(html,r#"<label>{}<textarea rows="4" data-action="form" data-operation="{id}" data-event="input" data-focus="{id}">{}</textarea></label>"#,l(cn,en),esc(field(&f[id]))).unwrap();
+    }
+    html.push_str("</details>");
+    let saving = if state.references || !state.pending.is_empty() {
+        " disabled"
+    } else {
+        ""
+    };
+    write!(
+        html,
+        r#"<button type="submit"{saving}>{}</button></fieldset></form></dialog>"#,
+        l("保存部署", "Save deployment")
+    )
+    .unwrap();
+}
+
+fn resources(html: &mut String, state: &State, l: Labels) {
+    write!(html,r#"<dialog class="inference-dialog" data-modal data-cancel="close" aria-labelledby="missing-resources-title"><header><h3 id="missing-resources-title">{}</h3>"#,l("启动所需资源","Required startup resources")).unwrap();
+    button(
+        html,
+        &l("关闭", "Close"),
+        "close",
+        "",
+        !state.pending.is_empty(),
+    );
+    html.push_str("</header><ul>");
+    for weight in values(&state.resource_error["weights"]) {
+        write!(
+            html,
+            "<li><code>{}:{}</code></li>",
+            esc(field(&weight["source"])),
+            esc(field(&weight["model_id"]))
+        )
+        .unwrap();
+    }
+    for image in values(&state.resource_error["images"]) {
+        write!(html, "<li><code>{}</code></li>", esc(field(image))).unwrap();
+    }
+    html.push_str("</ul>");
+    button(
+        html,
+        &l("打开 Model Hub", "Open Model Hub"),
+        "weights",
+        "",
+        false,
+    );
+    button(
+        html,
+        &l("重试启动", "Retry start"),
+        "start",
+        &state.selected,
+        !state.pending.is_empty(),
+    );
+    html.push_str("</dialog>");
+}

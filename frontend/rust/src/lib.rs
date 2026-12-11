@@ -27,6 +27,10 @@ mod image_hub;
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_queue;
 #[cfg(any(target_arch = "wasm32", test))]
+mod inference_deployments;
+#[cfg(any(target_arch = "wasm32", test))]
+mod inference_settings;
+#[cfg(any(target_arch = "wasm32", test))]
 mod integration_guide;
 #[cfg(any(target_arch = "wasm32", test))]
 mod managed_nodes;
@@ -214,6 +218,16 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn app_connection() -> u64 {
         run(super::app_connection::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn inference_deployments() -> u64 {
+        run(super::inference_deployments::update)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn inference_settings() -> u64 {
+        run(super::inference_settings::update)
     }
 
     #[unsafe(no_mangle)]

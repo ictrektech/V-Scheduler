@@ -1,0 +1,595 @@
+mod render;
+
+use crate::{encode_path_segment as enc, field};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Deserialize, Serialize)]
+#[serde(default)]
+struct State {
+    rows: Vec<Value>,
+    cards: Vec<Value>,
+    nodes: Vec<Value>,
+    weights: Vec<Value>,
+    variants: Vec<Value>,
+    stats: Value,
+    form: Value,
+    error: String,
+    notice: String,
+    resource_error: Value,
+    dialog: String,
+    selected: String,
+    query: String,
+    status: String,
+    card_filter: String,
+    sort: String,
+    primary_access: Option<bool>,
+    page: u64,
+    page_size: u64,
+    pages: u64,
+    total: u64,
+    list_version: u64,
+    query_version: u64,
+    form_version: u64,
+    variant_version: u64,
+    pending: String,
+    reading: bool,
+    references: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            rows: Vec::new(),
+            cards: Vec::new(),
+            nodes: Vec::new(),
+            weights: Vec::new(),
+            variants: Vec::new(),
+            stats: Value::Null,
+            form: Value::Null,
+            error: String::new(),
+            notice: String::new(),
+            resource_error: Value::Null,
+            dialog: String::new(),
+            selected: String::new(),
+            query: String::new(),
+            status: "all".into(),
+            card_filter: "all".into(),
+            sort: "name".into(),
+            primary_access: None,
+            page: 1,
+            page_size: 20,
+            pages: 0,
+            total: 0,
+            list_version: 0,
+            query_version: 0,
+            form_version: 0,
+            variant_version: 0,
+            pending: String::new(),
+            reading: false,
+            references: false,
+        }
+    }
+}
+
+fn values(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+fn request(path: &str, method: &str, body: Option<Value>, event: Value) -> Value {
+    let mut effect = json!({"kind":"request","path":path,"method":method,"event":event});
+    if let Some(body) = body {
+        effect["body"] = body;
+    }
+    effect
+}
+
+fn active(row: &Value) -> bool {
+    matches!(
+        field(&row["state"]),
+        "starting" | "running" | "stopping" | "degraded"
+    )
+}
+
+fn editable(row: &Value) -> bool {
+    matches!(field(&row["state"]), "stopped" | "failed") && row["desired_state"] != "stopping"
+}
+
+fn missing_nodes(row: &Value) -> bool {
+    values(&row["missing_node_ids"])
+        .iter()
+        .any(Value::is_string)
+        || values(&row["nodes"])
+            .iter()
+            .any(|node| node["status"] == "missing")
+}
+
+impl State {
+    fn list(&mut self, effects: &mut Vec<Value>) {
+        self.reading = true;
+        self.list_version += 1;
+        let path = format!(
+            "deployments?page_num={}&page_size={}&keyword={}&state={}&card_id={}&sort={}",
+            self.page,
+            self.page_size,
+            enc(self.query.trim()),
+            enc(&self.status),
+            enc(&self.card_filter),
+            enc(&self.sort),
+        );
+        effects.push(request(
+            &path,
+            "GET",
+            None,
+            json!({"type":"loaded","version":self.list_version}),
+        ));
+    }
+
+    fn row(&self, id: &str) -> Option<&Value> {
+        self.rows.iter().find(|row| row["id"] == id)
+    }
+
+    fn card(&self) -> &Value {
+        self.cards
+            .iter()
+            .find(|card| card["model_id"] == self.form["card_id"])
+            .unwrap_or(&Value::Null)
+    }
+
+    fn manifest(&self) -> Value {
+        let version = values(&self.card()["versions"])
+            .iter()
+            .find(|version| version["version"] == self.form["version"]);
+        version
+            .and_then(|version| serde_json::from_str(field(&version["manifest_json"])).ok())
+            .unwrap_or_default()
+    }
+
+    fn begin(&mut self, row: Option<Value>, effects: &mut Vec<Value>) {
+        self.form_version += 1;
+        self.variant_version += 1;
+        self.dialog = "form".into();
+        self.error.clear();
+        self.variants.clear();
+        self.references = true;
+        self.selected = row
+            .as_ref()
+            .map(|row| field(&row["id"]).to_owned())
+            .unwrap_or_default();
+        self.form = if let Some(mut row) = row {
+            let (id, version) = field(&row["plaza_model_id"])
+                .split_once('@')
+                .unwrap_or((field(&row["card_id"]), ""));
+            let (id, version) = (id.to_owned(), version.to_owned());
+            row["card_id"] = json!(id);
+            row["version"] = json!(version);
+            row["head_node_id"] = json!(
+                row["head_node_id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| row["node_ids"][0].as_str())
+                    .unwrap_or_default()
+            );
+            row["serve_api_key"] = Value::Null;
+            row["image_overrides_text"] = pretty(&row["images_override"], "[]");
+            row["extra_environment_text"] = pretty(&row["extra_env"], "{}");
+            row
+        } else {
+            json!({"node_ids":[],"configs":{},"local_proxy_enabled":false,"auto_restart_policy":"never",
+                "auto_restart_fail_count":10,"image_overrides_text":"[]","extra_environment_text":"{}"})
+        };
+        effects.push(json!({"kind":"requests","requests":[{"path":"plaza/models?page_size=100"},{"path":"nodes?page_size=100"},
+            {"path":"model-hub/info","optional":true}],"event":{"type":"reference","version":self.form_version}}));
+    }
+
+    fn selected_version(&mut self, effects: &mut Vec<Value>) {
+        let manifest = self.manifest();
+        self.form["configs"] = Value::Object(
+            values(&manifest["configs"])
+                .iter()
+                .filter_map(|spec| {
+                    Some((
+                        spec["name"].as_str()?.to_owned(),
+                        spec.get("default")?.clone(),
+                    ))
+                })
+                .collect(),
+        );
+        self.form["weight_override"] = Value::Null;
+        self.form["image_overrides_text"] = json!("[]");
+        self.form["extra_environment_text"] = json!("{}");
+        self.form["hub_source"] = Value::Null;
+        self.limit_nodes();
+        self.read_variants(effects);
+    }
+
+    fn read_variants(&mut self, effects: &mut Vec<Value>) {
+        self.variants.clear();
+        self.variant_version += 1;
+        let weight = self.card()["model"]
+            .as_str()
+            .filter(|weight| !weight.is_empty())
+            .unwrap_or_else(|| field(&self.form["weight_id"]));
+        if !weight.is_empty() {
+            effects.push(request(
+                &format!("model-hub/match?weight_id={}", enc(weight)),
+                "GET",
+                None,
+                json!({"type":"variants","version":self.variant_version}),
+            ));
+        }
+    }
+
+    fn limit_nodes(&mut self) {
+        let limit = self.manifest()["caps"]["max-nodes"]
+            .as_u64()
+            .unwrap_or_default() as usize;
+        let mut ids = values(&self.form["node_ids"]).to_vec();
+        if limit > 0 && ids.len() > limit {
+            ids.truncate(limit);
+            self.notice = "node_limit".into();
+        }
+        if !ids.contains(&self.form["head_node_id"]) {
+            self.form["head_node_id"] = ids.first().cloned().unwrap_or_default();
+        }
+        self.form["node_ids"] = json!(ids);
+    }
+
+    fn payload(&self) -> Result<Value, &'static str> {
+        let name = field(&self.form["name"]).trim();
+        let card = field(&self.form["card_id"]);
+        let version = field(&self.form["version"]);
+        let mut nodes = values(&self.form["node_ids"]).to_vec();
+        let head = &self.form["head_node_id"];
+        if name.is_empty()
+            || card.is_empty()
+            || version.is_empty()
+            || head.as_str().is_none_or(str::is_empty)
+        {
+            return Err("required");
+        }
+        let Some(index) = nodes.iter().position(|id| id == head) else {
+            return Err("required");
+        };
+        nodes.remove(index);
+        nodes.insert(0, head.clone());
+        let weightless = field(&self.card()["model"]).trim().is_empty()
+            && field(&self.form["weight_id"]).is_empty();
+        let source = if weightless {
+            ""
+        } else {
+            field(&self.form["hub_source"])
+        };
+        let weight = &self.form["weight_override"];
+        if !weightless && source.is_empty() && weight.is_null() {
+            return Err("weight_required");
+        }
+        let images = serde_json::from_str::<Value>(field(&self.form["image_overrides_text"]))
+            .ok()
+            .filter(|images| {
+                images.as_array().is_some_and(|images| {
+                    images.len() <= 32
+                        && images
+                            .iter()
+                            .all(|image| image.is_string() || image["name"].is_string())
+                })
+            })
+            .ok_or("invalid_images")?;
+        let env = serde_json::from_str::<Value>(field(&self.form["extra_environment_text"]))
+            .ok()
+            .filter(|env| {
+                env.as_object().is_some_and(|env| {
+                    env.iter().all(|(key, value)| {
+                        key.bytes()
+                            .next()
+                            .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphabetic())
+                            && key
+                                .bytes()
+                                .all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
+                            && value.is_string()
+                            && self.form["configs"].get(key).is_none()
+                    })
+                })
+            })
+            .ok_or("invalid_env")?;
+        let mut body = json!({"name":name,"plaza_model_id":format!("{card}@{version}"),"hub_source":source,"node_ids":nodes,
+            "configs":self.form["configs"],"weight_override":weight,"images_override":images,"extra_env":env,
+            "local_proxy_enabled":self.form["local_proxy_enabled"]==true,
+            "local_proxy_port":self.form["local_proxy_port"].as_u64().unwrap_or(0),
+            "auto_restart_policy":self.form["auto_restart_policy"].as_str().unwrap_or("never"),
+            "auto_restart_fail_count":self.form["auto_restart_fail_count"].as_u64().unwrap_or(10).clamp(1,100)});
+        for key in [
+            "serve_model_name",
+            "serve_api_key",
+            "serve_url_prefix",
+            "serve_port",
+        ] {
+            let value = &self.form[key];
+            if value.as_str().is_some_and(|text| !text.is_empty())
+                || value.as_u64().is_some_and(|port| port > 0)
+            {
+                body[key] = value.clone();
+            }
+        }
+        Ok(body)
+    }
+}
+
+fn pretty(value: &Value, fallback: &str) -> Value {
+    json!(if value.is_null() {
+        fallback.to_owned()
+    } else {
+        serde_json::to_string_pretty(value).unwrap_or_else(|_| fallback.to_owned())
+    })
+}
+
+fn failure(state: &mut State, event: &Value) {
+    state.error = event["message"]
+        .as_str()
+        .filter(|message| !message.is_empty())
+        .unwrap_or("request_failed")
+        .into();
+}
+
+fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<Value>) {
+    let action = field(&event["type"]);
+    let value = &event["value"];
+    let text = field(value);
+    let field_name = field(&event["action"]);
+    let ok = event["ok"] == true;
+    match action {
+        "load" => {
+            state.list(effects);
+            effects.push(request(
+                "plaza/models?page_size=100",
+                "GET",
+                None,
+                json!({"type":"cards"}),
+            ));
+        }
+        "poll" if !state.reading && state.pending.is_empty() && state.dialog.is_empty() => {
+            state.list(effects)
+        }
+        "refresh" => state.list(effects),
+        "cards" if ok => state.cards = values(&value["data"]).to_vec(),
+        "search" => {
+            state.query = text.to_owned();
+            state.query_version += 1;
+            effects.push(json!({"kind":"delay","milliseconds":300,"event":{"type":"search_ready","version":state.query_version}}));
+        }
+        "search_ready" if event["version"].as_u64() == Some(state.query_version) => {
+            state.page = 1;
+            state.list(effects);
+        }
+        "filter" => {
+            match field_name {
+                "status" => state.status = text.into(),
+                "sort" => state.sort = text.into(),
+                "card" => state.card_filter = text.into(),
+                "page_size" => state.page_size = text.parse::<u64>().unwrap_or(20).clamp(1, 100),
+                _ => return,
+            }
+            state.page = 1;
+            state.list(effects);
+        }
+        "page" => {
+            state.page = text
+                .parse::<u64>()
+                .unwrap_or(1)
+                .clamp(1, state.pages.max(1));
+            state.list(effects);
+        }
+        "loaded" if event["version"].as_u64() == Some(state.list_version) => {
+            state.reading = false;
+            if ok {
+                state.stats = value["stats"].clone();
+                state.pages = value["pages"].as_u64().unwrap_or_default();
+                state.total = value["total"].as_u64().unwrap_or_default();
+                state.rows = values(&value["data"]).to_vec();
+                if state.pages > 0 && state.page > state.pages {
+                    state.page = state.pages;
+                    state.list(effects);
+                }
+            } else {
+                failure(state, event);
+            }
+        }
+        "new" => state.begin(None, effects),
+        "edit" => {
+            if let Some(row) = state.row(text).filter(|row| editable(row)).cloned() {
+                state.begin(Some(row), effects);
+            }
+        }
+        "reference" if event["version"].as_u64() == Some(state.form_version) => {
+            state.references = false;
+            if ok {
+                state.cards = values(&value[0]["data"]).to_vec();
+                state.nodes = values(&value[1]["data"]).to_vec();
+                state.primary_access = value[1]["primary_host_access"].as_bool();
+                state.weights = values(&value[2]["models"]).to_vec();
+                if let Some(id) = value[1]["primary_node_id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    && !state.nodes.iter().any(|node| node["id"] == id)
+                {
+                    effects.push(request(
+                        &format!("nodes/{}", enc(id)),
+                        "GET",
+                        None,
+                        json!({"type":"primary","version":state.form_version}),
+                    ));
+                } else {
+                    references_ready(state, effects);
+                }
+            } else {
+                failure(state, event);
+            }
+        }
+        "primary" if event["version"].as_u64() == Some(state.form_version) => {
+            if ok {
+                state.nodes.insert(0, value.clone());
+            }
+            references_ready(state, effects);
+        }
+        "variants" if event["version"].as_u64() == Some(state.variant_version) => {
+            if ok {
+                state.variants = values(&value["data"]).to_vec();
+                if state.variants.len() == 1 && field(&state.form["hub_source"]).is_empty() {
+                    state.form["hub_source"] = state.variants[0]["source"].clone();
+                }
+            } else {
+                failure(state, event);
+            }
+        }
+        "form" if state.pending.is_empty() => match field_name {
+            "card_id" => {
+                state.form["card_id"] = value.clone();
+                state.form["version"] = values(&state.card()["versions"])
+                    .iter()
+                    .find(|version| version["state"] == "available")
+                    .map(|version| version["version"].clone())
+                    .unwrap_or_default();
+                state.selected_version(effects);
+            }
+            "version" => {
+                state.form["version"] = value.clone();
+                state.selected_version(effects);
+            }
+            "node_ids" => {
+                state.form["node_ids"] = value.clone();
+                state.limit_nodes();
+            }
+            "weight_override" => {
+                state.form["weight_override"] = text
+                    .split_once(':')
+                    .filter(|(source, id)| !source.is_empty() && !id.is_empty())
+                    .map(|(source, id)| json!({"source":source,"model_id":id}))
+                    .unwrap_or_default();
+            }
+            _ => state.form[field_name] = value.clone(),
+        },
+        "config" if state.pending.is_empty() => state.form["configs"][field_name] = value.clone(),
+        "save" if state.pending.is_empty() && !state.references => match state.payload() {
+            Ok(body) => {
+                state.pending = "save".into();
+                state.error.clear();
+                let (path, method) = if state.selected.is_empty() {
+                    ("deployments".into(), "POST")
+                } else {
+                    (format!("deployments/{}", enc(&state.selected)), "PUT")
+                };
+                effects.push(request(
+                    &path,
+                    method,
+                    Some(body),
+                    json!({"type":"mutation","operation":"save"}),
+                ));
+            }
+            Err(message) => state.error = message.into(),
+        },
+        "start" if state.pending.is_empty() => {
+            if let Some(row) = state.row(text)
+                && !active(row)
+                && !missing_nodes(row)
+            {
+                deployment_action(state, "start", text, effects);
+            }
+        }
+        "stop" | "force_stop" | "delete" if state.pending.is_empty() => {
+            if let Some(row) = state.row(text) {
+                let message = render::confirm(context, action, field(&row["name"]));
+                effects.push(json!({"kind":"confirm","text":message,"event":{"type":"confirmed","operation":action,"deployment":text}}));
+            }
+        }
+        "confirmed" if ok && state.pending.is_empty() => {
+            deployment_action(
+                state,
+                field(&event["operation"]),
+                field(&event["deployment"]),
+                effects,
+            );
+        }
+        "mutation" => {
+            state.pending.clear();
+            if ok {
+                state.error.clear();
+                state.notice = if event["operation"] == "save" {
+                    "saved"
+                } else {
+                    "submitted"
+                }
+                .into();
+                state.dialog.clear();
+                state.form = Value::Null;
+                state.list(effects);
+            } else if event["code"] == 20751 && event["data"].is_object() {
+                state.dialog = "resources".into();
+                state.selected = field(&event["deployment"]).into();
+                state.resource_error = event["data"].clone();
+            } else {
+                failure(state, event);
+            }
+        }
+        "close" if state.pending.is_empty() => {
+            state.error.clear();
+            state.dialog.clear();
+            state.form = Value::Null;
+        }
+        "detail" => effects
+            .push(json!({"kind":"notify","name":"route","value":format!("/runs/{}",enc(text))})),
+        "weights" => effects.push(json!({"kind":"notify","name":"weights"})),
+        _ => {}
+    }
+}
+
+fn references_ready(state: &mut State, effects: &mut Vec<Value>) {
+    let mut chosen = values(&state.form["node_ids"]).to_vec();
+    let len = chosen.len();
+    chosen.retain(|id| state.nodes.iter().any(|node| node["id"] == *id));
+    if chosen.len() != len {
+        state.notice = "missing_nodes".into();
+    }
+    state.form["node_ids"] = json!(chosen);
+    state.limit_nodes();
+    state.read_variants(effects);
+}
+
+fn deployment_action(state: &mut State, action: &str, id: &str, effects: &mut Vec<Value>) {
+    let mut path = format!("deployments/{}", enc(id));
+    let method = match action {
+        "start" => {
+            path.push_str("/start");
+            "POST"
+        }
+        "stop" => {
+            path.push_str("/stop");
+            "POST"
+        }
+        "force_stop" => {
+            path.push_str("/stop?force=true");
+            "POST"
+        }
+        "delete" => "DELETE",
+        _ => return,
+    };
+    state.pending = id.to_owned();
+    state.error.clear();
+    effects.push(request(
+        &path,
+        method,
+        None,
+        json!({"type":"mutation","operation":action,"deployment":id}),
+    ));
+}
+
+pub(crate) fn update(input: &[u8]) -> Value {
+    let input: Value = serde_json::from_slice(input).unwrap_or_default();
+    if input["event"]["type"] == "labels" {
+        return json!([]);
+    }
+    let mut state = serde_json::from_value(input["state"].clone()).unwrap_or_default();
+    let mut effects = Vec::new();
+    change(&mut state, &input["event"], &input["context"], &mut effects);
+    let html = render::page(&state, &input["context"]);
+    json!({"html":html,"state":state,"effects":effects,"privateFields":{"serve-api-key":state.form["serve_api_key"]}})
+}

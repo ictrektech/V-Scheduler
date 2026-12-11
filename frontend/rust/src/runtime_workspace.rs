@@ -144,6 +144,16 @@ pub(crate) fn update(input: &[u8]) -> Value {
         }
         "images" if !registry => effects.push(notify("images", Value::Null)),
         "nodes" if !registry => effects.push(notify("nodes", Value::Null)),
+        "open" if !registry => {
+            let route = field(&event["value"]);
+            if let Some(id) = route
+                .strip_prefix("/runs/")
+                .filter(|id| !id.is_empty() && !id.contains('/'))
+            {
+                state.route = format!("/runs/{id}");
+                effects.push(notify("navigate", json!(state.route)));
+            }
+        }
         "frame-route" => {
             let route = field(&event["value"]);
             state.route = if route.is_empty() { views[0].0 } else { route }.to_owned();

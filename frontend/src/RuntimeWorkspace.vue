@@ -2,6 +2,7 @@
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {mountRustView} from './rust-view'
 import EmbeddedImageHub from './EmbeddedImageHub.vue'
+import EmbeddedInferenceView from './EmbeddedInferenceView.vue'
 import {getVOSBearerToken,clearCachedVOSBearerToken,isRuntimeAuthError,type SchedulerRuntimeFrame} from './vos-auth'
 
 const props=defineProps<{
@@ -13,11 +14,18 @@ const props=defineProps<{
  t:(value:string)=>string
 }>()
 const emit=defineEmits<{weights:[];nodes:[];images:[];runtime:[]}>()
-type RuntimeState={health:'loading'|'ready'|'session'|'unavailable',started:boolean,initial_route:string}
+type RuntimeState={health:'loading'|'ready'|'session'|'unavailable',started:boolean,initial_route:string,route:string}
 const host=ref<HTMLElement>()
 const registry=ref<InstanceType<typeof EmbeddedImageHub>>()
+const inference=ref<InstanceType<typeof EmbeddedInferenceView>>()
 const state=ref<RuntimeState>()
 const failed=ref(false)
+function rustOperation(route?:string){
+ if(route==='/settings')return 'inference_settings'
+ if(route==='/runs')return 'inference_deployments'
+ return ''
+}
+const inferenceOperation=computed(()=>rustOperation(state.value?.route))
 const title=computed(()=>props.kind==='inference'?'推理部署':'镜像仓库')
 const src=computed(()=>new URL(`./${props.kind}/#${state.value?.initial_route??''}`,location.href).href)
 let view:ReturnType<typeof mountRustView>|undefined
@@ -37,14 +45,14 @@ function notify(name:string,value:unknown){
   case 'nodes':emit('nodes');break
   case 'images':emit('images');break
   case 'runtime':emit('runtime');break
-  case 'navigate':if(child&&typeof value==='string')child.location.hash=value;break
-  case 'session-restored':child?.dispatchEvent(new Event('scheduler:session-restored'));registry.value?.refresh();break
+  case 'navigate':if(child&&typeof value==='string'&&!rustOperation(value))child.location.hash=value;break
+  case 'session-restored':child?.dispatchEvent(new Event('scheduler:session-restored'));registry.value?.refresh();inference.value?.refresh();break
   case 'locale':child?.dispatchEvent(new Event('scheduler:locale'));break
  }
 }
 
 function readRoute(){
- if(child)view?.dispatch({type:'frame-route',value:child.location.hash.slice(1)})
+ if(child&&!inferenceOperation.value)view?.dispatch({type:'frame-route',value:child.location.hash.slice(1)})
 }
 function unbindChild(){
  child?.removeEventListener('hashchange',readRoute)
@@ -94,7 +102,11 @@ watch(()=>props.locale,()=>view?.localize())
   <EmbeddedImageHub v-if="kind==='image-hub'&&state?.started" ref="registry"
     v-show="state.health==='ready'||state.health==='session'"
     :locale="locale" :t="t" @authentication="view?.dispatch({type:'authentication'})"/>
-  <iframe v-if="kind==='inference'&&state?.started" v-show="!images&&(state.health==='ready'||state.health==='session')"
+  <EmbeddedInferenceView v-if="kind==='inference'&&state?.started&&inferenceOperation" :key="inferenceOperation" ref="inference"
+    v-show="!images&&(state.health==='ready'||state.health==='session')"
+    :operation="inferenceOperation" :locale="locale" :t="t" @authentication="view?.dispatch({type:'authentication'})"
+    @navigate="view?.dispatch({type:'open',value:$event})" @weights="emit('weights')"/>
+  <iframe v-if="kind==='inference'&&state?.started" v-show="!images&&!inferenceOperation&&(state.health==='ready'||state.health==='session')"
     :ref="setFrame" :src="src" :title="t(title)" @load="onLoad"/>
  </section>
 </template>
