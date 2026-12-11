@@ -3,6 +3,8 @@ import {browserOperation,loadBrowserRust} from './gateway/playground-stream.js'
 type ViewEvent = {type:string, value?:unknown, image?:string, action?:string}
 type Effect = {event:ViewEvent} & (
  {kind:'request',path:string,body?:unknown,method?:string} | {kind:'copy'|'confirm',text:string} | {kind:'focus',target:string}
+) | (
+ {kind:'notify',name:string,value?:unknown}
 )
 type ViewReply = {html:string, state:unknown, effects:Effect[]}
 
@@ -10,6 +12,9 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  request: (path:string,body?:unknown,method?:string)=>Promise<unknown>
  translate: (label:string)=>string
  context?: ()=>unknown
+ receive?: (state:unknown)=>void
+ notify?: (name:string,value:unknown)=>void
+ detailErrors?: boolean
  pollMs?: number
  failed: ()=>void
 }) {
@@ -33,6 +38,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
       .find(element=>element.dataset.focus===focus)?.focus({preventScroll:true})
     }
    }
+   options.receive?.(state)
    for (const effect of reply.effects) void perform(effect)
   } catch {
    options.failed()
@@ -40,6 +46,10 @@ export function mountRustView(host: HTMLElement, name: string, options: {
  }
 
  async function perform(effect: Effect) {
+  if (effect.kind==='notify') {
+   options.notify?.(effect.name,effect.value)
+   return
+  }
   try {
    let value: unknown
    let ok=true
@@ -53,8 +63,9 @@ export function mountRustView(host: HTMLElement, name: string, options: {
    }
    dispatch({...effect.event,...{ok,value}})
   } catch (error) {
-   const failure=error as {code?:string,status?:number,session?:boolean}
-   const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session}
+   const failure=error as {code?:string,status?:number,session?:boolean,message?:string}
+   const result={ok:false,code:failure?.code,status:failure?.status,session:failure?.session,
+    message:options.detailErrors?failure?.message:undefined}
    dispatch({...effect.event,...result})
   }
  }
@@ -82,6 +93,7 @@ export function mountRustView(host: HTMLElement, name: string, options: {
   dispatch({type:'load'})
  }).catch(()=>{if(!disposed)options.failed()})
  return {
+  dispatch,
   localize:()=>dispatch({type:'localize'}),
   refresh:()=>dispatch({type:'refresh'}),
   dispose() {

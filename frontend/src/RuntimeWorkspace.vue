@@ -1,141 +1,101 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { getVOSBearerToken, clearCachedVOSBearerToken, isRuntimeAuthError, type SchedulerRuntimeFrame } from './vos-auth'
+import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {mountRustView} from './rust-view'
+import {getVOSBearerToken,clearCachedVOSBearerToken,isRuntimeAuthError,type SchedulerRuntimeFrame} from './vos-auth'
 
-const props = defineProps<{
- kind: 'inference' | 'image-hub'
- images?: boolean
- sessionRecovering?: boolean
- locale: string
- request: (path: string) => Promise<unknown>
- t: (value: string) => string
+const props=defineProps<{
+ kind:'inference'|'image-hub'
+ images?:boolean
+ sessionRecovering?:boolean
+ locale:string
+ request:(path:string)=>Promise<unknown>
+ t:(value:string)=>string
 }>()
-const emit = defineEmits<{ weights: []; nodes: []; images: []; runtime: [] }>()
+const emit=defineEmits<{weights:[];nodes:[];images:[];runtime:[]}>()
+type RuntimeState={health:'loading'|'ready'|'session'|'unavailable',started:boolean,initial_route:string}
+const host=ref<HTMLElement>()
+const state=ref<RuntimeState>()
+const failed=ref(false)
+const title=computed(()=>props.kind==='inference'?'推理部署':'镜像仓库')
+const src=computed(()=>new URL(`./${props.kind}/#${state.value?.initial_route??''}`,location.href).href)
+let view:ReturnType<typeof mountRustView>|undefined
+let frame:SchedulerRuntimeFrame|null=null
+let child:Window|null=null
 
-const title = computed(() => ({ inference: '推理部署', 'image-hub': '镜像仓库' })[props.kind])
-const views = computed(() => props.kind === 'inference' ? [
- { route: '/runs', label: '部署列表' },
- { route: '/cards', label: '模型卡片' },
- { route: '/plaza', label: '模型广场' },
- { route: '/nodes', label: '节点监控' },
- { route: '/settings', label: '推理设置' },
-] : [{ route: '/images', label: '镜像仓库' }])
-const route = ref(views.value[0].route)
-const initialRoute = ref(route.value)
-const src = computed(() => new URL(`./${props.kind}/#${initialRoute.value}`, location.href).href)
-const health = ref<'loading' | 'ready' | 'session' | 'unavailable'>('loading')
-const frameStarted = ref(false)
-const checking = ref(false)
-const failureDetail = ref('')
-let frame: SchedulerRuntimeFrame | null = null
-let child: Window | null = null
-let timer: ReturnType<typeof setInterval> | undefined
-
-async function check() {
- if (checking.value) return
- checking.value = true
- try {
-  const result = await props.request(props.kind + '/runtime/health') as { enabled?: boolean; ready?: boolean; registry_reachable?: boolean } | null
-  const ready = props.kind === 'image-hub' ? result?.registry_reachable : result?.ready
-  const sessionRestored = ready && health.value === 'session'
-  health.value = ready ? 'ready' : 'unavailable'
-  if (ready) frameStarted.value = true
-  if (sessionRestored) child?.dispatchEvent(new Event('scheduler:session-restored'))
-  failureDetail.value = ready ? '' : result?.enabled === false
-   ? props.t('正在等待 VOS 确认旧版 ModelInfer 状态。若旧应用仅已停用，请先导入旧部署，或在 VOS 应用配置中开启接管。')
-   : props.t(props.kind === 'image-hub' ? '镜像仓库尚未就绪。' : '推理运行时尚未就绪。')
- } catch (error) {
-  if (isRuntimeAuthError(error)) {
-   health.value = 'session'
-   failureDetail.value = ''
-  } else {
-   health.value = 'unavailable'
-   failureDetail.value = error instanceof Error ? error.message : ''
-  }
- } finally {
-  checking.value = false
+async function request(path:string){
+ try{return await props.request(path)}
+ catch(error){
+  if(isRuntimeAuthError(error))throw {session:true}
+  throw error
  }
 }
 
-function setFrame(element: unknown) {
- frame = element as SchedulerRuntimeFrame | null
- if (frame) {
-  frame.schedulerRuntime = {
-   token: getVOSBearerToken,
-   rejectToken: clearCachedVOSBearerToken,
-   authenticationRequired: () => {
-    health.value = 'session'
-    failureDetail.value = ''
-   },
-   locale: () => props.locale,
-   openWeights: () => emit('weights'),
-  }
- } else {
-  child?.removeEventListener('hashchange', readRoute)
-  child = null
+function notify(name:string,value:unknown){
+ switch(name){
+  case 'nodes':emit('nodes');break
+  case 'images':emit('images');break
+  case 'runtime':emit('runtime');break
+  case 'navigate':if(child&&typeof value==='string')child.location.hash=value;break
+  case 'session-restored':child?.dispatchEvent(new Event('scheduler:session-restored'));break
+  case 'locale':child?.dispatchEvent(new Event('scheduler:locale'));break
  }
 }
 
-function readRoute() {
- if (child) route.value = child.location.hash.slice(1) || views.value[0].route
+function readRoute(){
+ if(child)view?.dispatch({type:'frame-route',value:child.location.hash.slice(1)})
 }
-
-function onLoad() {
- child?.removeEventListener('hashchange', readRoute)
- child = frame?.contentWindow ?? null
- child?.addEventListener('hashchange', readRoute)
+function unbindChild(){
+ child?.removeEventListener('hashchange',readRoute)
+ child=null
+}
+function setFrame(element:unknown){
+ frame=element as SchedulerRuntimeFrame|null
+ if(!frame){unbindChild();return}
+ frame.schedulerRuntime={
+  token:getVOSBearerToken,
+  rejectToken:clearCachedVOSBearerToken,
+  authenticationRequired:()=>view?.dispatch({type:'authentication'}),
+  locale:()=>props.locale,
+  openWeights:()=>emit('weights'),
+ }
+}
+function onLoad(){
+ unbindChild()
+ child=frame?.contentWindow??null
+ child?.addEventListener('hashchange',readRoute)
  readRoute()
 }
 
-function select(next: string) {
- if (props.images) emit('runtime')
- route.value = next
- if (child) child.location.hash = next
- else initialRoute.value = next
+function start(){
+ if(!host.value)return
+ view?.dispose()
+ failed.value=false
+ view=mountRustView(host.value,'runtime_workspace',{
+  request,notify,detailErrors:true,pollMs:5000,
+  translate:props.t,
+  context:()=>({kind:props.kind,images:props.images,recovering:props.sessionRecovering}),
+  receive:value=>{state.value=value as RuntimeState},
+  failed:()=>{failed.value=true},
+ })
 }
-
-watch(() => props.sessionRecovering, recovering => {
- if (recovering) {
-  health.value = 'session'
-  failureDetail.value = ''
- }
-}, {immediate:true})
-watch(() => props.locale, () => {
- child?.dispatchEvent(new Event('scheduler:locale'))
-})
-onMounted(() => { void check(); timer=setInterval(() => {if(health.value==='unavailable'||health.value==='session')void check()}, 5000) })
-onBeforeUnmount(() => {clearInterval(timer);child?.removeEventListener('hashchange', readRoute)})
+onMounted(start)
+onBeforeUnmount(()=>{view?.dispose();unbindChild()})
+watch(()=>[props.sessionRecovering,props.images],()=>view?.dispatch({type:'context'}))
+watch(()=>props.locale,()=>view?.localize())
 </script>
 
 <template>
  <section class="runtime-workspace">
-  <div v-if="kind!=='image-hub'" class="documentation-tabs" :aria-label="t(title)">
-   <button v-for="view in views" :key="view.route" type="button"
-    :class="{current:!images&&(route===view.route||route.startsWith(view.route+'/'))}"
-    :aria-current="!images&&(route===view.route||route.startsWith(view.route+'/'))?'page':undefined"
-    @click="select(view.route)">{{t(view.label)}}</button>
-   <button v-if="kind==='inference'" type="button" :class="{current:images}" :aria-current="images?'page':undefined" @click="emit('images')">{{t('推理镜像')}}</button>
-  </div>
+  <p v-if="failed" role="alert">{{t('加载失败')}} <button class="quiet" type="button" @click="start">{{t('重试')}}</button></p>
+  <div ref="host"/>
   <slot v-if="images" name="images"/>
- <section v-if="!images&&health!=='ready'" class="section panel" aria-live="polite">
-  <p v-if="health==='loading'">{{t('正在处理')}}</p>
-  <template v-else-if="health==='session'">
-   <p>{{t('正在恢复 VOS 会话，已加载的数据仍可查看。')}}</p>
-   <button type="button" class="quiet" :disabled="checking" @click="check">{{t('重试连接')}}</button>
-  </template>
-  <template v-else>
-   <p>{{t('运行时暂不可用。应用正在自动重试，请检查 VOS 应用配置和服务状态。')}}</p>
-   <p v-if="failureDetail">{{failureDetail}}</p>
-   <button type="button" class="quiet" :disabled="checking" @click="check">{{t('重试连接')}}</button>
-   <button v-if="kind==='inference'" type="button" class="quiet" @click="emit('nodes')">{{t('节点管理')}}</button>
-  </template>
- </section>
- <iframe v-if="frameStarted" v-show="!images&&(health==='ready'||health==='session')" :ref="setFrame" :src="src" :title="t(title)" @load="onLoad"/>
+  <iframe v-if="state?.started" v-show="!images&&(state.health==='ready'||state.health==='session')"
+    :ref="setFrame" :src="src" :title="t(title)" @load="onLoad"/>
  </section>
 </template>
 
 <style scoped>
 .runtime-workspace {min-width:0}
-.runtime-workspace .documentation-tabs {margin-bottom:16px;flex-wrap:wrap}
+.runtime-workspace :deep(.documentation-tabs) {margin-bottom:16px;flex-wrap:wrap}
 iframe {display:block;width:100%;height:max(430px,calc(100dvh - 184px));border:0;background:transparent}
 </style>
