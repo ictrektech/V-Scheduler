@@ -175,11 +175,14 @@ mod tests {
             "network-failure",
             "push-failure",
         ] {
-            let build = std::env::var_os("TMPDIR").unwrap_or_else(|| {
-                Path::new(&std::env::var_os("HOME").expect("HOME or TMPDIR"))
-                    .join("dev/build/V-Scheduler")
-                    .into_os_string()
-            });
+            let build = std::env::var_os("TMPDIR")
+                .or_else(|| std::env::var_os("RUNNER_TEMP"))
+                .unwrap_or_else(|| {
+                    Path::new(&std::env::var_os("HOME").expect("HOME, TMPDIR or RUNNER_TEMP"))
+                        .join("dev/build/V-Scheduler")
+                        .into_os_string()
+                });
+            fs::create_dir_all(&build).unwrap();
             let app = tempfile::tempdir_in(build).unwrap();
             let version = app.path().join("VERSION");
             fs::write(&version, "0.0.0\n").unwrap();
