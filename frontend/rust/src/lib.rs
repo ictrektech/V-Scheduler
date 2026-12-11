@@ -9,6 +9,8 @@ mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
 #[cfg(any(target_arch = "wasm32", test))]
+mod inference_queue;
+#[cfg(any(target_arch = "wasm32", test))]
 mod node_identity;
 #[cfg(target_arch = "wasm32")]
 mod speed;
@@ -146,6 +148,11 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn about() -> u64 {
         run(super::about::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn inference_queue() -> u64 {
+        run(super::inference_queue::render)
     }
 }
 
