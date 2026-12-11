@@ -22,7 +22,7 @@ import ImageRegistryApiDocs from './ImageRegistryApiDocs.vue'
 import ManagedComputeNodes from './ManagedComputeNodes.vue'
 import ApplicationBackends from './ApplicationBackends.vue'
 import RemoteOllamaNodes from './RemoteOllamaNodes.vue'
-import BackendDeploymentExamples from './BackendDeploymentExamples.vue'
+import {mountDeploymentExamples} from './deployment-examples'
 import {nodeIdentity} from './node-identity'
 import SchedulingActivity from './SchedulingActivity.vue'
 import {createLocaleController,localeOptions,type Locale,type Preference} from './locale'
@@ -104,6 +104,10 @@ async function signInRemotely() {
 const spec=ref<any>(null),operationKey=ref('GET /discovery'),exampleTab=ref('curl'),discoveryResult=ref<unknown>(null)
 const transferOperationKey=ref('POST /backend-deployments/{id}/transfers')
 const transferDocs=computed(()=>docMode.value==='weight-transfer')
+const deploymentExampleHost = ref<HTMLElement | null>(null)
+watch([deploymentExampleHost, locale, transferDocs], ([host, , onlyTransfer], _, onCleanup) => {
+ if (host) onCleanup(mountDeploymentExamples(host, t, onlyTransfer))
+}, {flush:'post'})
 const operations=computed(()=>Object.entries(spec.value?.paths||{}).flatMap(([path,methods])=>Object.entries(methods as any).filter(([method])=>['get','post','put','patch','delete'].includes(method)).map(([method,op])=>({path,method,key:method.toUpperCase()+' '+path,...op as any}))))
 const transferOperations=computed(()=>operations.value.filter(op=>
  /^\/backend-deployments\/\{id\}\/(model-hub|transfers|models)(?:\/|$)/.test(op.path)
@@ -362,7 +366,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
     </template>
    </template>
    <template v-if="page==='api'&&(docMode==='scheduler'||transferDocs)">
-    <BackendDeploymentExamples v-if="transferDocs" :t="t" transfer-only/>
+    <div v-if="transferDocs" ref="deploymentExampleHost"></div>
     <section v-else class="api-intro"><div><Icon name="code"/><h2>V-Scheduler API <span>v1</span></h2><p>{{t('仅展示当前已实现接口；完整设计中的后续能力不在此处宣称可用。')}}</p><p>{{t('云端模型不预约本地资源；网关的本机/纳管远端 HTTP、SSE、WebSocket 和异步创建先准入。delegated 须核验任务、用户、节点及父预算；未知停止保留预约。系统保留 RAM、CPU 与显存余量，模型须批准输入和资源参数上限。')}}</p></div><a class="quiet button" :href="apiBase+'openapi.json'" target="_blank">{{t('获取 OpenAPI')}}</a></section>
     <section class="panel integration-guide"><h3>{{t('正式 host alias : 内部端口')}}</h3><p><code>http://v-scheduler:38120/api/v1</code></p><p>{{t('兼容别名')}}：<code>v-scheduler-backend:38120</code> · <code>v-scheduler-frontend:38120</code></p><p>{{t('网关代理')}}：<code>http://v-scheduler:8080/scheduler/api/v1</code></p><p>{{t('兼容')}}：<code>http://v-scheduler-gateway:8080/scheduler/api/v1</code> · <code>http://v-router:8080/scheduler/api/v1</code> · <code>http://v-router-backend:8080/scheduler/api/v1</code></p></section>
     <p v-if="specLoading&&!spec" role="status">{{t('正在加载接口文档')}}</p>
@@ -371,7 +375,7 @@ onUnmounted(()=>{clearInterval(timer);language.dispose();window.removeEventListe
      <button class="quiet" type="button" :disabled="specLoading" @click="loadSpec">{{t('重试读取')}}</button>
     </div>
     <div v-if="spec" class="api-layout"><div class="api-index"><section v-for="group in groups" :key="group.name"><h3>{{t(group.name)}}</h3><button v-for="op in group.items" :key="op.key" :class="{active:operation?.key===op.key}" @click="selectOperation(op.key)"><span class="method" :class="op.method">{{op.method.toUpperCase()}}</span><code>{{op.path}}</code></button></section></div><div class="api-content" v-if="operation"><div class="endpoint-title"><span class="method" :class="operation.method">{{operation.method.toUpperCase()}}</span><code>{{operation.path}}</code></div><h2>{{docTitle}}</h2><p>{{docDescription}}</p><section class="doc-section"><h3>{{t('认证')}}</h3><p>{{t(operation.security?.length?'使用服务身份的 Bearer token。工作节点使用独立身份，管理员令牌只用于管理操作。':'此接口公开，无需访问令牌。')}}</p><div class="auth-line"><Icon name="shield"/><code>{{operation['x-required-scope']||operation['x-role']||(operation.security?.length?'bearerAuth':'public')}}</code></div></section><section v-if="fields.length" class="doc-section"><h3>{{t('请求参数')}}</h3><table class="fields"><thead><tr><th>{{t('字段')}}</th><th>{{t('类型')}}</th><th></th></tr></thead><tbody><tr v-for="field in fields"><td><code>{{field.name}}</code></td><td>{{field.type||'object'}}</td><td><span :class="{required:field.required}">{{t(field.required?'必填':'可选')}}</span></td></tr></tbody></table></section><section class="doc-section"><div class="section-head"><h3>{{t('请求示例')}}</h3><button class="quiet small" @click="copy(code)"><Icon name="copy"/>{{t(copied?'已复制':'复制')}}</button></div><div class="code-tabs"><button :class="{active:exampleTab==='curl'}" @click="exampleTab='curl'">cURL</button><button :class="{active:exampleTab==='json'}" @click="exampleTab='json'">JSON</button></div><pre class="code-block">{{code}}</pre><p v-if="operation.parameters?.some((p:any)=>p.name==='Idempotency-Key')" class="doc-note">{{t('每个提交使用稳定的 Idempotency-Key；超时后保留原键重试。')}}</p></section><section class="doc-section"><h3>{{t('响应')}}</h3><p v-if="!transferOperations.includes(operation)&&operation.path.startsWith('/backend-deployments')">{{t('部署操作异步执行。请查询状态，实例运行后使用 endpoint。')}}</p><p v-else-if="!operation.path.startsWith('/backend-deploy')">{{t('成功受理不代表计算完成。取消受理后，须等待停止确认。')}}</p><div class="response-codes"><code v-for="(value,status) in operation.responses" :key="status">{{status}}</code></div><div v-html="operationContract" /><button v-if="operation.path==='/discovery'" class="quiet" @click="tryDiscovery"><Icon name="play"/>{{t('试调用发现接口')}}</button><pre v-if="discoveryResult" class="code-block">{{JSON.stringify(discoveryResult,null,2)}}</pre></section></div></div>
-    <BackendDeploymentExamples v-if="!transferDocs&&operation?.path.startsWith('/backend-deploy')" :t="t"/>
+    <div v-if="!transferDocs&&operation?.path.startsWith('/backend-deploy')" ref="deploymentExampleHost"></div>
    </template>
   </main>
   <TaskDetails v-if="selected" :key="selected.task_id" :task="selected" :action-busy="pendingTasks.has(selected.task_id)" :request="api" :demo="demo" :labels="labels" :t="t" :node-name="nodeName" :locale="locale" @close="selected=null" @cancel="cancel" @retry="retry" @delete="deleting=$event"/>

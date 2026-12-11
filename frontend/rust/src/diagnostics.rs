@@ -1,23 +1,9 @@
+use crate::escape_markup;
 use serde_json::{Value, json};
 use std::fmt::Write;
 
-fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(ch),
-        }
-    }
-    escaped
-}
-
 fn field(value: &Value) -> String {
-    escape(value.as_str().unwrap_or_default())
+    escape_markup(value.as_str().unwrap_or_default())
 }
 
 pub(crate) fn render(bytes: &[u8]) -> Value {
