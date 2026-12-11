@@ -27,6 +27,6 @@ Go 全量测试含 race、vet 通过。ARM Docker 构建也执行全量 Go 测�
 
 本轮修正的调度问题：以全局累计请求数打破平局，会让指定调用及其他模型范围的历史影响新候选分配。现在先比较上游全局进行中负载，再在请求模型/接口范围内做平滑加权轮换；真实同名模型分配及独立回归均已覆盖。
 
-可重复运行的真实模型验收位于 `gateway/testdata/live_sdk_check.py`：配置 `V_ROUTER_TEST_BASE`（不含 /v1）、`V_ROUTER_TEST_KEY`、`V_ROUTER_TEST_CHAT_MODEL` 和 `V_ROUTER_TEST_EMBED_MODEL`，在已安装 openai/anthropic SDK 的环境执行。工具参数和协议结束事件的确定性验收由 `protocol_sdk_check.py` 与 Go 测试覆盖。
+真实模型验收通过 `cargo test --manifest-path backend/Cargo.toml --locked --test gateway_protocol -- live_gateway_acceptance --exact --ignored --nocapture` 执行。配置 `V_ROUTER_TEST_BASE`（不含 `/v1`）、`V_ROUTER_TEST_KEY`、`V_ROUTER_TEST_CHAT_MODEL` 和 `V_ROUTER_TEST_EMBED_MODEL`。Rust 客户端调用实际模型，验证三种聊天协议的 JSON 和 SSE，以及向量输出。确定性的工具参数、用量和协议结束事件通过 `gateway_wire_acceptance` 验证。需要浏览器联调时，可配置 `SCHEDULER_TEST_UI_DIR` 和 `KEEP_TEST_SERVICES=1`。
 
 附加循环本机 HTTP 性能检查（不含模型推理，GOMAXPROCS=4，1 KiB 输入、32 并发）通过：Responses SSE 约 3262 请求/秒，Messages SSE 约 3647 请求/秒；相对 Chat SSE 的 P95 增量分别约 5.31 ms 和 4.53 ms。此结果仅用于网关开销对照，不代表真实模型吞吐。

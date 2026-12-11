@@ -65,4 +65,4 @@ native = Anthropic(base_url='http://<vos-host>:22888', api_key=key,
 models = native.models.list()
 ```
 
-官方 SDK fixture 检查位于 `gateway/testdata/protocol_sdk_check.py`，所有生成请求都发往测试模型服务；它不验证真实模型质量，也不声称所有 SDK 可选字段均能映射。
+Rust 协议验收使用 `gateway_wire_acceptance`，检查 OpenAI Responses 和 Anthropic Messages 的 JSON、SSE、工具参数及用量。所有请求进入独立的测试模型服务。运行 `cargo test --manifest-path backend/Cargo.toml --locked --test gateway_protocol -- gateway_wire_acceptance --exact --ignored --nocapture`，并设置 `SCHEDULER_TEST_RUNTIME`。
