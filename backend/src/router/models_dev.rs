@@ -269,16 +269,13 @@ pub(crate) fn sync_snapshot(root: &Path, snapshot: &Path) -> anyhow::Result<()> 
         "providers": catalog.providers.len(),
         "models": catalog.providers.values().map(|provider| provider.models.len()).sum::<usize>()
     });
-    let fallback = format!(
-        "// Generated from the bundled Models.dev snapshot; refreshed from the Rust API.\nexport const MODELS_DEV_PROVIDERS = {};\n",
-        serde_json::to_string_pretty(&providers)?
-    );
+    let fallback = format!("{}\n", serde_json::to_string_pretty(&providers)?);
     let folder = root.join("providers/models-dev");
     let frontend = root.join("frontend/src/gateway");
     anyhow::ensure!(folder.is_dir() && frontend.is_dir(), "expected the V-Scheduler source root");
     std::fs::write(folder.join("snapshot.json.gz"), compressed)?;
     std::fs::write(folder.join("snapshot-source.json"), format!("{}\n", serde_json::to_string_pretty(&metadata)?))?;
-    std::fs::write(frontend.join("models-dev-providers.js"), fallback)?;
+    std::fs::write(frontend.join("models-dev-providers.json"), fallback)?;
     println!("Updated {} providers", catalog.providers.len());
     Ok(())
 }

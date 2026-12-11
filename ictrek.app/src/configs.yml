@@ -11,8 +11,8 @@ configs:
     type: string
     title: {zh-CN: 镜像仓库监听地址, en: Image Registry Listen Address}
     description:
-      zh-CN: 默认仅本机可访问。要供其他节点拉取，请填写受信部署网络上的宿主机 IP。
-      en: Defaults to host-only access. To allow other nodes to pull, set the host IP on a trusted deployment network.
+      zh-CN: 默认仅本机可访问。推理与节点监控通过节点管理连接分发镜像。其他设备需要直连仓库时，可填写受信网络上的宿主机 IP。
+      en: Defaults to host-only access. Inference and monitoring distribute images through Node Management. For direct registry access from another device, enter a host IP on a trusted network.
     default: "127.0.0.1"
 
   - name: MODELINFER_MONITOR_DOCKER_MIRROR

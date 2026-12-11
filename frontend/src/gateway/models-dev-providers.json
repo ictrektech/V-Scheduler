@@ -1,0 +1,2548 @@
+[
+  {
+    "base": "https://api.302.ai/v1",
+    "env": [
+      "302AI_API_KEY"
+    ],
+    "id": "302ai",
+    "models_count": 125,
+    "name": "302.AI",
+    "registrationBase": "https://api.302.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://routellm.abacus.ai/v1",
+    "env": [
+      "ABACUS_API_KEY"
+    ],
+    "id": "abacus",
+    "models_count": 108,
+    "name": "Abacus",
+    "registrationBase": "https://routellm.abacus.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.abliteration.ai/v1",
+    "env": [
+      "ABLIT_KEY"
+    ],
+    "id": "abliteration-ai",
+    "models_count": 3,
+    "name": "abliteration.ai",
+    "registrationBase": "https://api.abliteration.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.above.dev/v1",
+    "env": [
+      "ABOVE_API_KEY"
+    ],
+    "id": "above",
+    "models_count": 10,
+    "name": "above.dev",
+    "registrationBase": "https://api.above.dev/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://agentrouter.org/v1",
+    "env": [
+      "AGENTROUTER_API_KEY"
+    ],
+    "id": "agentrouter",
+    "models_count": 5,
+    "name": "AgentRouter",
+    "registrationBase": "https://agentrouter.org/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://apihub.agnes-ai.com/v1",
+    "env": [
+      "AGNES_API_KEY"
+    ],
+    "id": "agnes",
+    "models_count": 4,
+    "name": "Agnes AI",
+    "registrationBase": "https://apihub.agnes-ai.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.aiand.com/v1",
+    "env": [
+      "AIAND_API_KEY"
+    ],
+    "id": "aiand",
+    "models_count": 10,
+    "name": "ai&",
+    "registrationBase": "https://api.aiand.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.ai-router.dev/v1",
+    "env": [
+      "AI_ROUTER_API_KEY"
+    ],
+    "id": "ai-router",
+    "models_count": 5,
+    "name": "AI-ROUTER",
+    "registrationBase": "https://api.ai-router.dev/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.aimlapi.com/v1",
+    "env": [
+      "AIMLAPI_API_KEY"
+    ],
+    "id": "aimlapi",
+    "models_count": 172,
+    "name": "AI/ML API",
+    "registrationBase": "https://api.aimlapi.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.ai21.com/studio/v1",
+    "env": [
+      "AI21_API_KEY"
+    ],
+    "id": "ai21",
+    "models_count": 2,
+    "name": "AI21 Labs",
+    "registrationBase": "https://api.ai21.com/studio/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://aihubmix.com/v1",
+    "env": [
+      "AIHUBMIX_API_KEY"
+    ],
+    "id": "aihubmix",
+    "models_count": 154,
+    "name": "AIHubMix",
+    "registrationBase": "https://aihubmix.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://microquickjs.com/v1",
+    "env": [
+      "AINETCAFE_API_KEY"
+    ],
+    "id": "ainetcafe",
+    "models_count": 1,
+    "name": "ainetcafe",
+    "registrationBase": "https://microquickjs.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.aixy-gateway.com/v1",
+    "env": [
+      "AIXY_API_KEY"
+    ],
+    "id": "aixy",
+    "models_count": 13,
+    "name": "Aixy",
+    "registrationBase": "https://api.aixy-gateway.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://aki.io/v1",
+    "env": [
+      "AKI_IO_API_KEY"
+    ],
+    "id": "aki-io",
+    "models_count": 7,
+    "name": "AKI.IO",
+    "registrationBase": "https://aki.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "env": [
+      "DASHSCOPE_API_KEY"
+    ],
+    "id": "alibaba",
+    "models_count": 63,
+    "name": "Alibaba",
+    "registrationBase": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "env": [
+      "DASHSCOPE_API_KEY"
+    ],
+    "id": "alibaba-cn",
+    "models_count": 87,
+    "name": "Alibaba (China)",
+    "registrationBase": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://coding-intl.dashscope.aliyuncs.com/v1",
+    "env": [
+      "ALIBABA_CODING_PLAN_API_KEY"
+    ],
+    "id": "alibaba-coding-plan",
+    "models_count": 10,
+    "name": "Alibaba Coding Plan",
+    "registrationBase": "https://coding-intl.dashscope.aliyuncs.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://coding.dashscope.aliyuncs.com/v1",
+    "env": [
+      "ALIBABA_CODING_PLAN_API_KEY"
+    ],
+    "id": "alibaba-coding-plan-cn",
+    "models_count": 10,
+    "name": "Alibaba Coding Plan (China)",
+    "registrationBase": "https://coding.dashscope.aliyuncs.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    "env": [
+      "ALIBABA_TOKEN_PLAN_API_KEY"
+    ],
+    "id": "alibaba-token-plan",
+    "models_count": 27,
+    "name": "Alibaba Token Plan",
+    "registrationBase": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "env": [
+      "ALIBABA_TOKEN_PLAN_API_KEY"
+    ],
+    "id": "alibaba-token-plan-cn",
+    "models_count": 27,
+    "name": "Alibaba Token Plan (China)",
+    "registrationBase": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://bedrock-runtime.${AWS_REGION}.amazonaws.com",
+    "env": [
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "AWS_REGION",
+      "AWS_BEARER_TOKEN_BEDROCK"
+    ],
+    "id": "amazon-bedrock",
+    "models_count": 200,
+    "name": "Amazon Bedrock",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://api.ambient.xyz/v1",
+    "env": [
+      "AMBIENT_API_KEY"
+    ],
+    "id": "ambient",
+    "models_count": 10,
+    "name": "Ambient",
+    "registrationBase": "https://api.ambient.xyz/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://developer.amd.com.cn/radeon/api/v1",
+    "env": [
+      "AMD_API_KEY"
+    ],
+    "id": "amd",
+    "models_count": 14,
+    "name": "AMD",
+    "registrationBase": "https://developer.amd.com.cn/radeon/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.anthropic.com/v1",
+    "env": [
+      "ANTHROPIC_API_KEY"
+    ],
+    "id": "anthropic",
+    "models_count": 17,
+    "name": "Anthropic",
+    "registrationBase": "https://api.anthropic.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.anyapi.ai/v1",
+    "env": [
+      "ANYAPI_API_KEY"
+    ],
+    "id": "anyapi",
+    "models_count": 30,
+    "name": "AnyAPI",
+    "registrationBase": "https://api.anyapi.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.arcee.ai/api/v1",
+    "env": [
+      "ARCEE_API_KEY"
+    ],
+    "id": "arcee",
+    "models_count": 11,
+    "name": "Arcee",
+    "registrationBase": "https://api.arcee.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "http://127.0.0.1:1337/v1",
+    "env": [
+      "ATOMIC_CHAT_API_KEY"
+    ],
+    "id": "atomic-chat",
+    "models_count": 5,
+    "name": "Atomic Chat",
+    "registrationBase": "http://127.0.0.1:1337/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.auriko.ai/v1",
+    "env": [
+      "AURIKO_API_KEY"
+    ],
+    "id": "auriko",
+    "models_count": 15,
+    "name": "Auriko",
+    "registrationBase": "https://api.auriko.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://${AZURE_RESOURCE_NAME}.openai.azure.com/openai/v1",
+    "env": [
+      "AZURE_RESOURCE_NAME",
+      "AZURE_API_KEY"
+    ],
+    "id": "azure",
+    "models_count": 90,
+    "name": "Azure",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://api.tbox.cn/api/llm/v1",
+    "env": [
+      "BAILING_API_TOKEN"
+    ],
+    "id": "bailing",
+    "models_count": 2,
+    "name": "Bailing",
+    "registrationBase": "https://api.tbox.cn/api/llm/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.baseten.co/v1",
+    "env": [
+      "BASETEN_API_KEY"
+    ],
+    "id": "baseten",
+    "models_count": 16,
+    "name": "Baseten",
+    "registrationBase": "https://inference.baseten.co/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.bee.heossi.com/bee",
+    "env": [
+      "BEE_API_KEY"
+    ],
+    "id": "bee",
+    "models_count": 6,
+    "name": "Bee by HEOSSI",
+    "registrationBase": "https://api.bee.heossi.com/bee",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.berget.ai/v1",
+    "env": [
+      "BERGET_API_KEY"
+    ],
+    "id": "berget",
+    "models_count": 6,
+    "name": "Berget.AI",
+    "registrationBase": "https://api.berget.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://openai.blueclaw.network/v1",
+    "env": [
+      "BLUECLAW_API_KEY"
+    ],
+    "id": "blueclaw",
+    "models_count": 1,
+    "name": "Blue Claw",
+    "registrationBase": "https://openai.blueclaw.network/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://openai.bothub.ru/v1",
+    "env": [
+      "BOTHUB_API_KEY"
+    ],
+    "id": "bothub",
+    "models_count": 8,
+    "name": "Bothub",
+    "registrationBase": "https://openai.bothub.ru/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.inference.boundless.network/v1",
+    "env": [
+      "BOUNDLESS_API_KEY"
+    ],
+    "id": "boundless",
+    "models_count": 20,
+    "name": "Boundless",
+    "registrationBase": "https://api.inference.boundless.network/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.cerebras.ai/v1",
+    "env": [
+      "CEREBRAS_API_KEY"
+    ],
+    "id": "cerebras",
+    "models_count": 2,
+    "name": "Cerebras",
+    "registrationBase": "https://api.cerebras.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://hyper.charm.land/v1",
+    "env": [
+      "HYPER_API_KEY"
+    ],
+    "id": "hyper",
+    "models_count": 23,
+    "name": "Charm Hyper",
+    "registrationBase": "https://hyper.charm.land/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://llm.chutes.ai/v1",
+    "env": [
+      "CHUTES_API_KEY"
+    ],
+    "id": "chutes",
+    "models_count": 17,
+    "name": "Chutes",
+    "registrationBase": "https://llm.chutes.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.clarifai.com/v2/ext/openai/v1",
+    "env": [
+      "CLARIFAI_PAT"
+    ],
+    "id": "clarifai",
+    "models_count": 12,
+    "name": "Clarifai",
+    "registrationBase": "https://api.clarifai.com/v2/ext/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.claudin.io/v1",
+    "env": [
+      "CLAUDINIO_API_KEY"
+    ],
+    "id": "claudinio",
+    "models_count": 2,
+    "name": "Claudinio",
+    "registrationBase": "https://api.claudin.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.cline.bot/api/v1",
+    "env": [
+      "CLINE_API_KEY"
+    ],
+    "id": "cline-pass",
+    "models_count": 18,
+    "name": "ClinePass",
+    "registrationBase": "https://api.cline.bot/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api-sherlock.cloudferro.com/openai/v1",
+    "env": [
+      "CLOUDFERRO_SHERLOCK_API_KEY"
+    ],
+    "id": "cloudferro-sherlock",
+    "models_count": 5,
+    "name": "CloudFerro Sherlock",
+    "registrationBase": "https://api-sherlock.cloudferro.com/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+    "env": [
+      "CLOUDFLARE_API_TOKEN",
+      "CLOUDFLARE_ACCOUNT_ID",
+      "CLOUDFLARE_GATEWAY_ID"
+    ],
+    "id": "cloudflare-ai-gateway",
+    "models_count": 115,
+    "name": "Cloudflare AI Gateway",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+    "env": [
+      "CLOUDFLARE_ACCOUNT_ID",
+      "CLOUDFLARE_API_KEY"
+    ],
+    "id": "cloudflare-workers-ai",
+    "models_count": 40,
+    "name": "Cloudflare Workers AI",
+    "registrationBase": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.cohere.com/v2",
+    "env": [
+      "COHERE_API_KEY"
+    ],
+    "id": "cohere",
+    "models_count": 17,
+    "name": "Cohere",
+    "registrationBase": "https://api.cohere.ai/compatibility/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.commandcode.ai/provider/v1",
+    "env": [
+      "CMD_API_KEY"
+    ],
+    "id": "commandcode",
+    "models_count": 72,
+    "name": "CommandCode",
+    "registrationBase": "https://api.commandcode.ai/provider/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.coralbricks.ai/v1",
+    "env": [
+      "CORAL_API_KEY"
+    ],
+    "id": "coralbricks",
+    "models_count": 1,
+    "name": "CoralBricks",
+    "registrationBase": "https://inference.coralbricks.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.inference.wandb.ai/v1",
+    "env": [
+      "WANDB_API_KEY"
+    ],
+    "id": "wandb",
+    "models_count": 23,
+    "name": "CoreWeave",
+    "registrationBase": "https://api.inference.wandb.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.cortecs.ai/v1",
+    "env": [
+      "CORTECS_API_KEY"
+    ],
+    "id": "cortecs",
+    "models_count": 107,
+    "name": "Cortecs",
+    "registrationBase": "https://api.cortecs.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.crossmodel.ai/v1",
+    "env": [
+      "CROSSMODEL_API_KEY"
+    ],
+    "id": "crossmodel",
+    "models_count": 68,
+    "name": "CrossModel",
+    "registrationBase": "https://api.crossmodel.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.inference.crusoecloud.com/v1",
+    "env": [
+      "CRUSOE_API_KEY"
+    ],
+    "id": "crusoe",
+    "models_count": 11,
+    "name": "Crusoe",
+    "registrationBase": "https://api.inference.crusoecloud.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://chat.d.run/v1",
+    "env": [
+      "DRUN_API_KEY"
+    ],
+    "id": "drun",
+    "models_count": 3,
+    "name": "D.Run (China)",
+    "registrationBase": "https://chat.d.run/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://daoxe.com/v1",
+    "env": [
+      "DAOXE_API_KEY"
+    ],
+    "id": "daoxe",
+    "models_count": 9,
+    "name": "DaoXE",
+    "registrationBase": "https://daoxe.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://${DATABRICKS_HOST}/ai-gateway/mlflow/v1",
+    "env": [
+      "DATABRICKS_HOST",
+      "DATABRICKS_TOKEN"
+    ],
+    "id": "databricks",
+    "models_count": 31,
+    "name": "Databricks",
+    "registrationBase": "https://${DATABRICKS_HOST}/ai-gateway/mlflow/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.deepinfra.com/v1/openai",
+    "env": [
+      "DEEPINFRA_API_KEY"
+    ],
+    "id": "deepinfra",
+    "models_count": 77,
+    "name": "Deep Infra",
+    "registrationBase": "https://api.deepinfra.com/v1/openai",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.deepseek.com/anthropic/v1",
+    "env": [
+      "DEEPSEEK_API_KEY"
+    ],
+    "id": "deepseek",
+    "models_count": 4,
+    "name": "DeepSeek",
+    "registrationBase": "https://api.deepseek.com",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.llmgateway.io/v1",
+    "env": [
+      "LLMGATEWAY_API_KEY"
+    ],
+    "id": "llmgateway",
+    "models_count": 206,
+    "name": "DevPass (LLM Gateway)",
+    "registrationBase": "https://api.llmgateway.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.do-ai.run/v1",
+    "env": [
+      "DIGITALOCEAN_ACCESS_TOKEN"
+    ],
+    "id": "digitalocean",
+    "models_count": 73,
+    "name": "DigitalOcean",
+    "registrationBase": "https://inference.do-ai.run/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.dinference.com/v1",
+    "env": [
+      "DINFERENCE_API_KEY"
+    ],
+    "id": "dinference",
+    "models_count": 6,
+    "name": "DInference",
+    "registrationBase": "https://api.dinference.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://maas-api.ebcloud.com/v1",
+    "env": [
+      "EBCLOUD_API_KEY"
+    ],
+    "id": "ebcloud",
+    "models_count": 4,
+    "name": "EBCloud",
+    "registrationBase": "https://maas-api.ebcloud.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://echo.tracerml.ai/v1",
+    "env": [
+      "ECHO_API_KEY"
+    ],
+    "id": "echo",
+    "models_count": 1,
+    "name": "Echo",
+    "registrationBase": "https://echo.tracerml.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.edenai.run/v3",
+    "env": [
+      "EDENAI_API_KEY"
+    ],
+    "id": "edenai",
+    "models_count": 370,
+    "name": "Eden AI",
+    "registrationBase": "https://api.edenai.run/v3",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.empiriolabs.ai/v1",
+    "env": [
+      "EMPIRIOLABS_API_KEY"
+    ],
+    "id": "empiriolabs",
+    "models_count": 63,
+    "name": "EmpirioLabs AI",
+    "registrationBase": "https://api.empiriolabs.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.engy.ai/v1",
+    "env": [
+      "ENGY_API_KEY"
+    ],
+    "id": "engy",
+    "models_count": 9,
+    "name": "engy",
+    "registrationBase": "https://api.engy.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://models.think.evroc.com/v1",
+    "env": [
+      "EVROC_API_KEY"
+    ],
+    "id": "evroc",
+    "models_count": 9,
+    "name": "evroc",
+    "registrationBase": "https://models.think.evroc.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://go.fastrouter.ai/api/v1",
+    "env": [
+      "FASTROUTER_API_KEY"
+    ],
+    "id": "fastrouter",
+    "models_count": 34,
+    "name": "FastRouter",
+    "registrationBase": "https://go.fastrouter.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.fireworks.ai/inference/v1",
+    "env": [
+      "FIREWORKS_API_KEY"
+    ],
+    "id": "fireworks-ai",
+    "models_count": 29,
+    "name": "Fireworks AI",
+    "registrationBase": "https://api.fireworks.ai/inference/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://cc.freemodel.dev/v1",
+    "env": [
+      "FREEMODEL_API_KEY"
+    ],
+    "id": "freemodel",
+    "models_count": 10,
+    "name": "FreeModel",
+    "registrationBase": "https://api.freemodel.dev/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.friendli.ai/serverless/v1",
+    "env": [
+      "FRIENDLI_TOKEN"
+    ],
+    "id": "friendli",
+    "models_count": 5,
+    "name": "Friendli",
+    "registrationBase": "https://api.friendli.ai/serverless/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://app.frogbot.ai/api/v1",
+    "env": [
+      "FROGBOT_API_KEY"
+    ],
+    "id": "frogbot",
+    "models_count": 26,
+    "name": "FrogBot",
+    "registrationBase": "https://app.frogbot.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.githubcopilot.com",
+    "env": [
+      "GITHUB_TOKEN"
+    ],
+    "id": "github-copilot",
+    "models_count": 36,
+    "name": "GitHub Copilot",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://gitlab.com/api/v4",
+    "env": [
+      "GITLAB_TOKEN"
+    ],
+    "id": "gitlab",
+    "models_count": 31,
+    "name": "GitLab Duo",
+    "registrationBase": "https://gitlab.com/api/v4",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.gmi-serving.com/v1",
+    "env": [
+      "GMICLOUD_API_KEY"
+    ],
+    "id": "gmicloud",
+    "models_count": 17,
+    "name": "GMI Cloud",
+    "registrationBase": "https://api.gmi-serving.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://generativelanguage.googleapis.com/v1beta",
+    "env": [
+      "GOOGLE_API_KEY",
+      "GOOGLE_GENERATIVE_AI_API_KEY",
+      "GEMINI_API_KEY"
+    ],
+    "id": "google",
+    "models_count": 30,
+    "name": "Google",
+    "registrationBase": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.greenpt.ai/v1",
+    "env": [
+      "GREENPT_API_KEY"
+    ],
+    "id": "greenpt",
+    "models_count": 39,
+    "name": "GreenPT",
+    "registrationBase": "https://api.greenpt.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.groq.com/openai/v1",
+    "env": [
+      "GROQ_API_KEY"
+    ],
+    "id": "groq",
+    "models_count": 10,
+    "name": "Groq",
+    "registrationBase": "https://api.groq.com/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ai-gateway.helicone.ai/v1",
+    "env": [
+      "HELICONE_API_KEY"
+    ],
+    "id": "helicone",
+    "models_count": 90,
+    "name": "Helicone",
+    "registrationBase": "https://ai-gateway.helicone.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.hetzner.com/api/v1",
+    "env": [
+      "HETZNER_API_KEY"
+    ],
+    "id": "hetzner",
+    "models_count": 2,
+    "name": "Hetzner",
+    "registrationBase": "https://inference.hetzner.com/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.hpc-ai.com/inference/v1",
+    "env": [
+      "HPC_AI_API_KEY"
+    ],
+    "id": "hpc-ai",
+    "models_count": 9,
+    "name": "HPC-AI",
+    "registrationBase": "https://api.hpc-ai.com/inference/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://router.huggingface.co/v1",
+    "env": [
+      "HF_TOKEN"
+    ],
+    "id": "huggingface",
+    "models_count": 80,
+    "name": "Hugging Face",
+    "registrationBase": "https://router.huggingface.co/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.impossibl.com/v1",
+    "env": [
+      "IMPOSSIBL_API_KEY"
+    ],
+    "id": "impossibl",
+    "models_count": 76,
+    "name": "Impossibl",
+    "registrationBase": "https://api.impossibl.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.inceptionlabs.ai/v1",
+    "env": [
+      "INCEPTION_API_KEY"
+    ],
+    "id": "inception",
+    "models_count": 5,
+    "name": "Inception",
+    "registrationBase": "https://api.inceptionlabs.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.inceptron.io/v1",
+    "env": [
+      "INCEPTRON_API_KEY"
+    ],
+    "id": "inceptron",
+    "models_count": 6,
+    "name": "Inceptron",
+    "registrationBase": "https://api.inceptron.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.inco.ai/v1",
+    "env": [
+      "INCO_API_KEY"
+    ],
+    "id": "inco",
+    "models_count": 7,
+    "name": "Inco",
+    "registrationBase": "https://api.inco.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://infer.flow7.org/v1",
+    "env": [
+      "INFER_API_KEY"
+    ],
+    "id": "infer",
+    "models_count": 2,
+    "name": "Infer by Flow7",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://inference.net/v1",
+    "env": [
+      "INFERENCE_API_KEY"
+    ],
+    "id": "inference",
+    "models_count": 8,
+    "name": "Inference",
+    "registrationBase": "https://inference.net/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://model.inferx.net/endpoints/v1",
+    "env": [
+      "INFERX_API_KEY"
+    ],
+    "id": "inferx",
+    "models_count": 11,
+    "name": "InferX",
+    "registrationBase": "https://model.inferx.net/endpoints/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.infomaniak.com/2/ai/${INFOMANIAK_PRODUCT_ID}/openai/v1",
+    "env": [
+      "INFOMANIAK_API_KEY",
+      "INFOMANIAK_PRODUCT_ID"
+    ],
+    "id": "infomaniak",
+    "models_count": 8,
+    "name": "Infomaniak",
+    "registrationBase": "https://api.infomaniak.com/2/ai/${INFOMANIAK_PRODUCT_ID}/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.intelligence.io.solutions/api/v1",
+    "env": [
+      "IOINTELLIGENCE_API_KEY"
+    ],
+    "id": "io-net",
+    "models_count": 17,
+    "name": "IO.NET",
+    "registrationBase": "https://api.intelligence.io.solutions/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.iteracompute.com/v1",
+    "env": [
+      "ITERACOMPUTE_API_KEY"
+    ],
+    "id": "iteracompute",
+    "models_count": 10,
+    "name": "IteraCompute",
+    "registrationBase": "https://api.iteracompute.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.jalapeno-cloud.ai/v1",
+    "env": [
+      "JALAPENO_API_KEY"
+    ],
+    "id": "jalapeno",
+    "models_count": 17,
+    "name": "Jalapeno Cloud",
+    "registrationBase": "https://api.jalapeno-cloud.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.jiekou.ai/openai",
+    "env": [
+      "JIEKOU_API_KEY"
+    ],
+    "id": "jiekou",
+    "models_count": 61,
+    "name": "Jiekou.AI",
+    "registrationBase": "https://api.jiekou.ai/openai",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://kenari.id/v1",
+    "env": [
+      "KENARI_API_KEY"
+    ],
+    "id": "kenari",
+    "models_count": 62,
+    "name": "Kenari",
+    "registrationBase": "https://kenari.id/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.kilo.ai/api/gateway",
+    "env": [
+      "KILO_API_KEY"
+    ],
+    "id": "kilo",
+    "models_count": 395,
+    "name": "Kilo Gateway",
+    "registrationBase": "https://api.kilo.ai/api/gateway",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.kimi.ai/coding/v1",
+    "env": [
+      "KIMI_API_KEY"
+    ],
+    "id": "kimi-code-plan-global",
+    "models_count": 6,
+    "name": "Kimi For Coding (kimi.ai)",
+    "registrationBase": "https://api.kimi.ai/coding/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.kimi.com/coding/v1",
+    "env": [
+      "KIMI_API_KEY"
+    ],
+    "id": "kimi-code-plan-cn",
+    "models_count": 6,
+    "name": "Kimi For Coding (kimi.com)",
+    "registrationBase": "https://api.kimi.com/coding/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api-gw.klok.ipaas.se/proxy/kloker-key/v1",
+    "env": [
+      "KLOKINTEGRATION_API_KEY"
+    ],
+    "id": "klokintegration",
+    "models_count": 3,
+    "name": "klokintegration.se",
+    "registrationBase": "https://api-gw.klok.ipaas.se/proxy/kloker-key/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.koscompute.com/v1",
+    "env": [
+      "KOSMIK_API_KEY"
+    ],
+    "id": "kosmik",
+    "models_count": 1,
+    "name": "Kosmik Compute",
+    "registrationBase": "https://api.koscompute.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://coding-plan-endpoint.kuaecloud.net/v1",
+    "env": [
+      "KUAE_API_KEY"
+    ],
+    "id": "kuae-cloud-coding-plan",
+    "models_count": 1,
+    "name": "KUAE Cloud Coding Plan",
+    "registrationBase": "https://coding-plan-endpoint.kuaecloud.net/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.getlilac.com/v1",
+    "env": [
+      "LILAC_API_KEY"
+    ],
+    "id": "lilac",
+    "models_count": 4,
+    "name": "Lilac",
+    "registrationBase": "https://api.getlilac.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://router.inference.ai.exchange/v1",
+    "env": [
+      "LIQUID_API_KEY"
+    ],
+    "id": "liquid",
+    "models_count": 1,
+    "name": "Liquid Inference",
+    "registrationBase": "https://router.inference.ai.exchange/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.llmgateway.io/v1",
+    "env": [
+      "LLMGATEWAY_API_KEY"
+    ],
+    "id": "llmgateway-providers",
+    "models_count": 430,
+    "name": "LLM Gateway",
+    "registrationBase": "https://api.llmgateway.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.llmtech.eu/v1",
+    "env": [
+      "LLMTECH_API_KEY"
+    ],
+    "id": "llmtech",
+    "models_count": 1,
+    "name": "LLM Tech",
+    "registrationBase": "https://api.llmtech.eu/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://llmtr.com/v1",
+    "env": [
+      "LLMTR_API_KEY"
+    ],
+    "id": "llmtr",
+    "models_count": 32,
+    "name": "LLMTR",
+    "registrationBase": "https://llmtr.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "http://127.0.0.1:1234/v1",
+    "env": [
+      "LMSTUDIO_API_KEY"
+    ],
+    "id": "lmstudio",
+    "models_count": 3,
+    "name": "LMStudio",
+    "registrationBase": "http://127.0.0.1:1234/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.longcat.chat/openai/v1",
+    "env": [
+      "LONGCAT_API_KEY"
+    ],
+    "id": "longcat",
+    "models_count": 2,
+    "name": "LongCat",
+    "registrationBase": "https://api.longcat.chat/openai",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.lowrouter.ai/v1",
+    "env": [
+      "LOWROUTER_API_KEY"
+    ],
+    "id": "lowrouter",
+    "models_count": 32,
+    "name": "LowRouter",
+    "registrationBase": "https://api.lowrouter.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.lucidquery.com/v1",
+    "env": [
+      "LUCIDQUERY_API_KEY"
+    ],
+    "id": "lucidquery",
+    "models_count": 4,
+    "name": "LucidQuery",
+    "registrationBase": "https://api.lucidquery.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "http://127.0.0.1:8081/v1",
+    "env": [
+      "LYNKR_API_KEY"
+    ],
+    "id": "lynkr",
+    "models_count": 1,
+    "name": "Lynkr",
+    "registrationBase": "http://127.0.0.1:8081/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.meganova.ai/v1",
+    "env": [
+      "MEGANOVA_API_KEY"
+    ],
+    "id": "meganova",
+    "models_count": 19,
+    "name": "Meganova",
+    "registrationBase": "https://api.meganova.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.melious.ai/v1",
+    "env": [
+      "MELIOUS_API_KEY"
+    ],
+    "id": "melious",
+    "models_count": 15,
+    "name": "Melious",
+    "registrationBase": "https://api.melious.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api-gateway.merge.dev/v1/ai-sdk",
+    "env": [
+      "MERGE_GATEWAY_API_KEY"
+    ],
+    "id": "merge-gateway",
+    "models_count": 199,
+    "name": "Merge Gateway",
+    "registrationBase": "https://api-gateway.merge.dev/v1/ai-sdk",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.meta.ai/v1",
+    "env": [
+      "META_MODEL_API_KEY"
+    ],
+    "id": "meta",
+    "models_count": 6,
+    "name": "Meta",
+    "registrationBase": "https://api.meta.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.minimax.cn/v1",
+    "env": [
+      "MINIMAX_API_KEY"
+    ],
+    "id": "minimax-cn",
+    "models_count": 8,
+    "name": "MiniMax (minimax.cn)",
+    "registrationBase": "https://api.minimax.cn/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.minimax.io/v1",
+    "env": [
+      "MINIMAX_API_KEY"
+    ],
+    "id": "minimax",
+    "models_count": 8,
+    "name": "MiniMax (minimax.io)",
+    "registrationBase": "https://api.minimax.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.minimax.cn/v1",
+    "env": [
+      "MINIMAX_API_KEY"
+    ],
+    "id": "minimax-cn-coding-plan",
+    "models_count": 9,
+    "name": "MiniMax Token Plan (minimax.cn)",
+    "registrationBase": "https://api.minimax.cn/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.minimax.io/v1",
+    "env": [
+      "MINIMAX_API_KEY"
+    ],
+    "id": "minimax-coding-plan",
+    "models_count": 9,
+    "name": "MiniMax Token Plan (minimax.io)",
+    "registrationBase": "https://api.minimax.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.mistral.ai/v1",
+    "env": [
+      "MISTRAL_API_KEY"
+    ],
+    "id": "mistral",
+    "models_count": 34,
+    "name": "Mistral",
+    "registrationBase": "https://api.mistral.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://models.mixlayer.ai/v1",
+    "env": [
+      "MIXLAYER_API_KEY"
+    ],
+    "id": "mixlayer",
+    "models_count": 5,
+    "name": "Mixlayer",
+    "registrationBase": "https://models.mixlayer.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://moark.com/v1",
+    "env": [
+      "MOARK_API_KEY"
+    ],
+    "id": "moark",
+    "models_count": 10,
+    "name": "Moark",
+    "registrationBase": "https://moark.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.us-west.modal.direct/v1",
+    "env": [
+      "MODAL_PROXY_TOKEN"
+    ],
+    "id": "modal",
+    "models_count": 8,
+    "name": "Modal",
+    "registrationBase": "https://inference.us-west.modal.direct/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.modeloracle.com/api/v1",
+    "env": [
+      "MODEL_ORACLE_API_KEY"
+    ],
+    "id": "model-oracle-ai",
+    "models_count": 15,
+    "name": "Model Oracle AI",
+    "registrationBase": "https://api.modeloracle.com/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://modelishub.com/v1",
+    "env": [
+      "MODELIS_API_KEY"
+    ],
+    "id": "modelis",
+    "models_count": 9,
+    "name": "Modelis",
+    "registrationBase": "https://modelishub.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api-inference.modelscope.cn/v1",
+    "env": [
+      "MODELSCOPE_API_KEY"
+    ],
+    "id": "modelscope",
+    "models_count": 7,
+    "name": "ModelScope",
+    "registrationBase": "https://api-inference.modelscope.cn/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.moonshot.ai/v1",
+    "env": [
+      "MOONSHOT_API_KEY"
+    ],
+    "id": "moonshotai",
+    "models_count": 6,
+    "name": "Moonshot AI",
+    "registrationBase": "https://api.moonshot.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.moonshot.cn/v1",
+    "env": [
+      "MOONSHOT_API_KEY"
+    ],
+    "id": "moonshotai-cn",
+    "models_count": 6,
+    "name": "Moonshot AI (China)",
+    "registrationBase": "https://api.moonshot.cn/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.morphllm.com/v1",
+    "env": [
+      "MORPH_API_KEY"
+    ],
+    "id": "morph",
+    "models_count": 11,
+    "name": "Morph",
+    "registrationBase": "https://api.morphllm.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.munito.ai/inference/v1",
+    "env": [
+      "MUNITO_API_KEY"
+    ],
+    "id": "munito",
+    "models_count": 5,
+    "name": "Munito AI",
+    "registrationBase": "https://api.munito.ai/inference/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.eu.munito.ai/inference/v1",
+    "env": [
+      "MUNITO_API_KEY"
+    ],
+    "id": "munito-eu",
+    "models_count": 4,
+    "name": "Munito AI (EU)",
+    "registrationBase": "https://api.eu.munito.ai/inference/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.nan.builders/v1",
+    "env": [
+      "NAN_API_KEY"
+    ],
+    "id": "nan",
+    "models_count": 8,
+    "name": "NaN",
+    "registrationBase": "https://api.nan.builders/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://nano-gpt.com/api/v1",
+    "env": [
+      "NANO_GPT_API_KEY"
+    ],
+    "id": "nano-gpt",
+    "models_count": 654,
+    "name": "NanoGPT",
+    "registrationBase": "https://nano-gpt.com/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://cloud-api.near.ai/v1",
+    "env": [
+      "NEARAI_API_KEY"
+    ],
+    "id": "nearai",
+    "models_count": 56,
+    "name": "NEAR AI Cloud",
+    "registrationBase": "https://cloud-api.near.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.tokenfactory.nebius.com/v1",
+    "env": [
+      "NEBIUS_API_KEY"
+    ],
+    "id": "nebius",
+    "models_count": 25,
+    "name": "Nebius Token Factory",
+    "registrationBase": "https://api.tokenfactory.nebius.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "${NEON_AI_GATEWAY_BASE_URL}/v1",
+    "env": [
+      "NEON_AI_GATEWAY_BASE_URL",
+      "NEON_AI_GATEWAY_TOKEN"
+    ],
+    "id": "neon",
+    "models_count": 58,
+    "name": "Neon",
+    "registrationBase": "${NEON_AI_GATEWAY_BASE_URL}/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://router.neosmith.ai/v1",
+    "env": [
+      "NEOSMITH_API_KEY"
+    ],
+    "id": "neosmith",
+    "models_count": 4,
+    "name": "NeoSmith",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://api.neuralwatt.com/v1",
+    "env": [
+      "NEURALWATT_API_KEY"
+    ],
+    "id": "neuralwatt",
+    "models_count": 23,
+    "name": "Neuralwatt",
+    "registrationBase": "https://api.neuralwatt.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.nova.amazon.com/v1",
+    "env": [
+      "NOVA_API_KEY"
+    ],
+    "id": "nova",
+    "models_count": 2,
+    "name": "Nova",
+    "registrationBase": "https://api.nova.amazon.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.novita.ai/openai",
+    "env": [
+      "NOVITA_API_KEY"
+    ],
+    "id": "novita-ai",
+    "models_count": 85,
+    "name": "Novita AI",
+    "registrationBase": "https://api.novita.ai/openai",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://integrate.api.nvidia.com/v1",
+    "env": [
+      "NVIDIA_API_KEY"
+    ],
+    "id": "nvidia",
+    "models_count": 46,
+    "name": "Nvidia",
+    "registrationBase": "https://integrate.api.nvidia.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1",
+    "env": [
+      "OCI_GENAI_API_KEY"
+    ],
+    "id": "oci",
+    "models_count": 9,
+    "name": "OCI Generative AI",
+    "registrationBase": "https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.ofox.ai/v1",
+    "env": [
+      "OFOX_API_KEY"
+    ],
+    "id": "ofox",
+    "models_count": 148,
+    "name": "Ofox",
+    "registrationBase": "https://api.ofox.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ollama.com/v1",
+    "env": [
+      "OLLAMA_API_KEY"
+    ],
+    "id": "ollama-cloud",
+    "models_count": 24,
+    "name": "Ollama Cloud",
+    "registrationBase": "https://ollama.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.openai.com/v1",
+    "env": [
+      "OPENAI_API_KEY"
+    ],
+    "id": "openai",
+    "models_count": 57,
+    "name": "OpenAI",
+    "registrationBase": "https://api.openai.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://opencode.ai/inference/openai/v1",
+    "env": [
+      "OPENCODE_API_KEY"
+    ],
+    "id": "opencode",
+    "models_count": 132,
+    "name": "OpenCode",
+    "registrationBase": "https://opencode.ai/inference/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://opencode.ai/inference/go/openai/v1",
+    "env": [
+      "OPENCODE_API_KEY"
+    ],
+    "id": "opencode-go",
+    "models_count": 37,
+    "name": "OpenCode Go",
+    "registrationBase": "https://opencode.ai/inference/go/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.openreason.app/v1",
+    "env": [
+      "OPENREASON_API_KEY"
+    ],
+    "id": "openreason",
+    "models_count": 3,
+    "name": "OpenReason",
+    "registrationBase": "https://api.openreason.app/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://openrouter.ai/api/v1",
+    "env": [
+      "OPENROUTER_API_KEY"
+    ],
+    "id": "openrouter",
+    "models_count": 469,
+    "name": "OpenRouter",
+    "registrationBase": "https://openrouter.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.opper.ai/v3/compat",
+    "env": [
+      "OPPER_API_KEY"
+    ],
+    "id": "opper",
+    "models_count": 55,
+    "name": "Opper",
+    "registrationBase": "https://api.opper.ai/v3/compat",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.orcarouter.ai/v1",
+    "env": [
+      "ORCAROUTER_API_KEY"
+    ],
+    "id": "orcarouter",
+    "models_count": 117,
+    "name": "OrcaRouter",
+    "registrationBase": "https://api.orcarouter.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    "env": [
+      "OVHCLOUD_API_KEY"
+    ],
+    "id": "ovhcloud",
+    "models_count": 12,
+    "name": "OVHcloud AI Endpoints",
+    "registrationBase": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.paretoinference.com/v1",
+    "env": [
+      "PARETO_API_KEY"
+    ],
+    "id": "pareto",
+    "models_count": 1,
+    "name": "Pareto Inference",
+    "registrationBase": "https://api.paretoinference.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.pendra.ai/api/v1",
+    "env": [
+      "PENDRA_API_KEY"
+    ],
+    "id": "pendra",
+    "models_count": 6,
+    "name": "Pendra",
+    "registrationBase": "https://api.pendra.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.perplexity.ai",
+    "env": [
+      "PERPLEXITY_API_KEY"
+    ],
+    "id": "perplexity",
+    "models_count": 4,
+    "name": "Perplexity",
+    "registrationBase": "https://api.perplexity.ai",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.perplexity.ai/v1",
+    "env": [
+      "PERPLEXITY_API_KEY"
+    ],
+    "id": "perplexity-agent",
+    "models_count": 47,
+    "name": "Perplexity Agent",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://api.fastino.ai/v1",
+    "env": [
+      "PIONEER_API_KEY"
+    ],
+    "id": "pioneer",
+    "models_count": 25,
+    "name": "Pioneer",
+    "registrationBase": "https://api.fastino.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.poe.com/v1",
+    "env": [
+      "POE_API_KEY"
+    ],
+    "id": "poe",
+    "models_count": 124,
+    "name": "Poe",
+    "registrationBase": "https://api.poe.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://inference.poolside.ai/v1",
+    "env": [
+      "POOLSIDE_API_KEY"
+    ],
+    "id": "poolside",
+    "models_count": 3,
+    "name": "Poolside",
+    "registrationBase": "https://inference.poolside.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.pinference.ai/api/v1",
+    "env": [
+      "PRIME_API_KEY"
+    ],
+    "id": "prime",
+    "models_count": 70,
+    "name": "Prime Inference",
+    "registrationBase": "https://api.pinference.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "http://localhost:8080/v1",
+    "env": [
+      "PRIVATEMODE_API_KEY"
+    ],
+    "id": "privatemode-ai",
+    "models_count": 8,
+    "name": "Privatemode AI",
+    "registrationBase": "http://localhost:8080/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.qhaigc.net/v1",
+    "env": [
+      "QIHANG_API_KEY"
+    ],
+    "id": "qihang-ai",
+    "models_count": 9,
+    "name": "QiHang",
+    "registrationBase": "https://api.qhaigc.net/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.qnaigc.com/v1",
+    "env": [
+      "QINIU_API_KEY"
+    ],
+    "id": "qiniu-ai",
+    "models_count": 86,
+    "name": "Qiniu",
+    "registrationBase": "https://api.qnaigc.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "http://127.0.0.1:11434/v1",
+    "env": [
+      "QVAC_API_KEY"
+    ],
+    "id": "qvac",
+    "models_count": 9,
+    "name": "QVAC",
+    "registrationBase": "http://127.0.0.1:11434/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.reflection.ai/openai/v1",
+    "env": [
+      "REFLECTION_API_KEY"
+    ],
+    "id": "reflection",
+    "models_count": 1,
+    "name": "Reflection",
+    "registrationBase": "https://api.reflection.ai/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.regolo.ai/v1",
+    "env": [
+      "REGOLO_API_KEY"
+    ],
+    "id": "regolo-ai",
+    "models_count": 15,
+    "name": "Regolo AI",
+    "registrationBase": "https://api.regolo.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://router.requesty.ai/v1",
+    "env": [
+      "REQUESTY_API_KEY"
+    ],
+    "id": "requesty",
+    "models_count": 185,
+    "name": "Requesty",
+    "registrationBase": "https://router.requesty.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.routing.run/v1",
+    "env": [
+      "ROUTING_RUN_API_KEY"
+    ],
+    "id": "routing-run",
+    "models_count": 15,
+    "name": "routing.run",
+    "registrationBase": "https://api.routing.run/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.runinfra.ai/v1",
+    "env": [
+      "RUNINFRA_GATEWAY_KEY"
+    ],
+    "id": "runinfra",
+    "models_count": 8,
+    "name": "RunInfra",
+    "registrationBase": "https://api.runinfra.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.sakana.ai/v1",
+    "env": [
+      "SAKANA_API_KEY"
+    ],
+    "id": "sakana",
+    "models_count": 4,
+    "name": "Sakana AI",
+    "registrationBase": "https://api.sakana.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ai.salad.cloud/v1",
+    "env": [
+      "SALAD_CLOUD_API_KEY"
+    ],
+    "id": "salad-cloud",
+    "models_count": 1,
+    "name": "SaladCloud AI Gateway",
+    "registrationBase": "https://ai.salad.cloud/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.sambanova.ai/v1",
+    "env": [
+      "SAMBANOVA_API_KEY"
+    ],
+    "id": "sambanova",
+    "models_count": 6,
+    "name": "SambaNova",
+    "registrationBase": "https://api.sambanova.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "${AICORE_DEPLOYMENT_URL}",
+    "env": [
+      "AICORE_SERVICE_KEY"
+    ],
+    "id": "sap-ai-core",
+    "models_count": 46,
+    "name": "SAP AI Core",
+    "registrationBase": "${AICORE_DEPLOYMENT_URL}",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.sarvam.ai/v1",
+    "env": [
+      "SARVAM_API_KEY"
+    ],
+    "id": "sarvam",
+    "models_count": 2,
+    "name": "Sarvam AI",
+    "registrationBase": "https://api.sarvam.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.scaleway.ai/v1",
+    "env": [
+      "SCALEWAY_API_KEY"
+    ],
+    "id": "scaleway",
+    "models_count": 14,
+    "name": "Scaleway",
+    "registrationBase": "https://api.scaleway.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.scnet.cn/api/llm/v1",
+    "env": [
+      "SCNET_API_KEY"
+    ],
+    "id": "scnet-token-plan",
+    "models_count": 19,
+    "name": "SCNet Token Plan",
+    "registrationBase": "https://api.scnet.cn/api/llm/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.scx.ai/v1",
+    "env": [
+      "SCX_API_KEY"
+    ],
+    "id": "scx-ai",
+    "models_count": 4,
+    "name": "SCX.ai",
+    "registrationBase": "https://api.scx.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://token.sensenova.cn/v1",
+    "env": [
+      "SENSENOVA_API_KEY"
+    ],
+    "id": "sensenova",
+    "models_count": 6,
+    "name": "SenseNova (China)",
+    "registrationBase": "https://token.sensenova.cn/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.siliconflow.com/v1",
+    "env": [
+      "SILICONFLOW_API_KEY"
+    ],
+    "id": "siliconflow",
+    "models_count": 57,
+    "name": "SiliconFlow",
+    "registrationBase": "https://api.siliconflow.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.siliconflow.cn/v1",
+    "env": [
+      "SILICONFLOW_CN_API_KEY"
+    ],
+    "id": "siliconflow-cn",
+    "models_count": 40,
+    "name": "SiliconFlow (China)",
+    "registrationBase": "https://api.siliconflow.cn/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://${SNOWFLAKE_ACCOUNT}.snowflakecomputing.com/api/v2/cortex/v1",
+    "env": [
+      "SNOWFLAKE_ACCOUNT",
+      "SNOWFLAKE_CORTEX_PAT"
+    ],
+    "id": "snowflake-cortex",
+    "models_count": 25,
+    "name": "Snowflake Cortex",
+    "registrationBase": "https://${SNOWFLAKE_ACCOUNT}.snowflakecomputing.com/api/v2/cortex/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1",
+    "env": [
+      "STACKIT_API_KEY"
+    ],
+    "id": "stackit",
+    "models_count": 6,
+    "name": "STACKIT",
+    "registrationBase": "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.stdcmpt.com/v1",
+    "env": [
+      "STANDARDCOMPUTE_API_KEY"
+    ],
+    "id": "standardcompute",
+    "models_count": 40,
+    "name": "Standard Compute",
+    "registrationBase": "https://api.stdcmpt.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.stepfun.com/v1",
+    "env": [
+      "STEPFUN_API_KEY"
+    ],
+    "id": "stepfun",
+    "models_count": 4,
+    "name": "StepFun (China)",
+    "registrationBase": "https://api.stepfun.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.stepfun.ai/v1",
+    "env": [
+      "STEPFUN_API_KEY"
+    ],
+    "id": "stepfun-ai",
+    "models_count": 4,
+    "name": "StepFun (Global)",
+    "registrationBase": "https://api.stepfun.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.stepfun.com/step_plan/v1",
+    "env": [
+      "STEPFUN_API_KEY"
+    ],
+    "id": "stepfun-step-plan",
+    "models_count": 5,
+    "name": "StepFun Step Plan (China)",
+    "registrationBase": "https://api.stepfun.com/step_plan/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.stepfun.ai/step_plan/v1",
+    "env": [
+      "STEPFUN_API_KEY"
+    ],
+    "id": "stepfun-ai-step-plan",
+    "models_count": 4,
+    "name": "StepFun Step Plan (Global)",
+    "registrationBase": "https://api.stepfun.ai/step_plan/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.subconscious.dev/v1",
+    "env": [
+      "SUBCONSCIOUS_API_KEY"
+    ],
+    "id": "subconscious",
+    "models_count": 2,
+    "name": "Subconscious",
+    "registrationBase": "https://api.subconscious.dev/v1",
+    "registrationProtocol": "anthropic"
+  },
+  {
+    "base": "https://llm.submodel.ai/v1",
+    "env": [
+      "SUBMODEL_INSTAGEN_ACCESS_KEY"
+    ],
+    "id": "submodel",
+    "models_count": 9,
+    "name": "submodel",
+    "registrationBase": "https://llm.submodel.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.synthetic.new/openai/v1",
+    "env": [
+      "SYNTHETIC_API_KEY"
+    ],
+    "id": "synthetic",
+    "models_count": 12,
+    "name": "Synthetic",
+    "registrationBase": "https://api.synthetic.new/openai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.temprhq.io/v1",
+    "env": [
+      "TEMPR_API_KEY"
+    ],
+    "id": "tempr",
+    "models_count": 79,
+    "name": "Tempr Gateway",
+    "registrationBase": "https://api.temprhq.io/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.lkeap.cloud.tencent.com/coding/v3",
+    "env": [
+      "TENCENT_CODING_PLAN_API_KEY"
+    ],
+    "id": "tencent-coding-plan",
+    "models_count": 8,
+    "name": "Tencent Coding Plan (China)",
+    "registrationBase": "https://api.lkeap.cloud.tencent.com/coding/v3",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.lkeap.cloud.tencent.com/plan/v3",
+    "env": [
+      "TENCENT_TOKEN_PLAN_API_KEY"
+    ],
+    "id": "tencent-token-plan",
+    "models_count": 2,
+    "name": "Tencent Token Plan",
+    "registrationBase": "https://api.lkeap.cloud.tencent.com/plan/v3",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://tokenhub.tencentmaas.com/v1",
+    "env": [
+      "TENCENT_TOKENHUB_API_KEY"
+    ],
+    "id": "tencent-tokenhub",
+    "models_count": 3,
+    "name": "Tencent TokenHub",
+    "registrationBase": "https://tokenhub.tencentmaas.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.tensorx.ai/v1",
+    "env": [
+      "TENSORX_API_KEY"
+    ],
+    "id": "tensorx",
+    "models_count": 25,
+    "name": "TensorX",
+    "registrationBase": "https://api.tensorx.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.thegrid.ai/v1",
+    "env": [
+      "THEGRID_API_KEY"
+    ],
+    "id": "the-grid-ai",
+    "models_count": 17,
+    "name": "The Grid AI",
+    "registrationBase": "https://api.thegrid.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api/v1",
+    "env": [
+      "TINKER_API_KEY"
+    ],
+    "id": "thinkingmachines",
+    "models_count": 38,
+    "name": "Thinking Machines",
+    "registrationBase": "https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api/v1",
+    "registrationProtocol": "anthropic"
+  },
+  {
+    "base": "https://inference.tinfoil.sh/v1",
+    "env": [
+      "TINFOIL_API_KEY"
+    ],
+    "id": "tinfoil",
+    "models_count": 8,
+    "name": "Tinfoil",
+    "registrationBase": "https://inference.tinfoil.sh/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.together.xyz/v1",
+    "env": [
+      "TOGETHER_API_KEY"
+    ],
+    "id": "togetherai",
+    "models_count": 32,
+    "name": "Together AI",
+    "registrationBase": "https://api.together.xyz/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.tokengo.com/v1",
+    "env": [
+      "TOKENGO_API_KEY"
+    ],
+    "id": "tokengo",
+    "models_count": 13,
+    "name": "TokenGo",
+    "registrationBase": "https://api.tokengo.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.tokenrouter.com/v1",
+    "env": [
+      "TOKENROUTER_API_KEY"
+    ],
+    "id": "tokenrouter",
+    "models_count": 1,
+    "name": "TokenRouter",
+    "registrationBase": "https://api.tokenrouter.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.trustedrouter.com/v1",
+    "env": [
+      "TRUSTEDROUTER_API_KEY"
+    ],
+    "id": "trustedrouter",
+    "models_count": 7,
+    "name": "TrustedRouter",
+    "registrationBase": "https://api.trustedrouter.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.code.umans.ai/v1",
+    "env": [
+      "UMANS_AI_API_KEY"
+    ],
+    "id": "umans-ai",
+    "models_count": 8,
+    "name": "Umans AI",
+    "registrationBase": "https://api.code.umans.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.code.umans.ai/v1",
+    "env": [
+      "UMANS_AI_CODING_PLAN_API_KEY"
+    ],
+    "id": "umans-ai-coding-plan",
+    "models_count": 9,
+    "name": "Umans AI Coding Plan",
+    "registrationBase": "https://api.code.umans.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.unorouter.com/v1",
+    "env": [
+      "UNOROUTER_API_KEY"
+    ],
+    "id": "unorouter",
+    "models_count": 23,
+    "name": "UnoRouter",
+    "registrationBase": "https://api.unorouter.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.upstage.ai/v1/solar",
+    "env": [
+      "UPSTAGE_API_KEY"
+    ],
+    "id": "upstage",
+    "models_count": 5,
+    "name": "Upstage",
+    "registrationBase": "https://api.upstage.ai/v1/solar",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://vancine.com/v1",
+    "env": [
+      "VANCINE_API_KEY"
+    ],
+    "id": "vancine",
+    "models_count": 8,
+    "name": "Vancine",
+    "registrationBase": "https://vancine.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.venice.ai/api/v1",
+    "env": [
+      "VENICE_API_KEY"
+    ],
+    "id": "venice",
+    "models_count": 129,
+    "name": "Venice AI",
+    "registrationBase": "https://api.venice.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ai-gateway.vercel.sh/v1",
+    "env": [
+      "AI_GATEWAY_API_KEY"
+    ],
+    "id": "vercel",
+    "models_count": 321,
+    "name": "Vercel AI Gateway",
+    "registrationBase": "https://ai-gateway.vercel.sh/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://${GOOGLE_VERTEX_ENDPOINT}/v1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}/endpoints/openapi",
+    "env": [
+      "GOOGLE_VERTEX_PROJECT",
+      "GOOGLE_VERTEX_LOCATION",
+      "GOOGLE_APPLICATION_CREDENTIALS"
+    ],
+    "id": "google-vertex",
+    "models_count": 58,
+    "name": "Vertex",
+    "registrationBase": "",
+    "registrationProtocol": ""
+  },
+  {
+    "base": "https://api.lab.vispark.in/v1",
+    "env": [
+      "VISPARK_LAB_API_KEY"
+    ],
+    "id": "vispark",
+    "models_count": 3,
+    "name": "Vispark",
+    "registrationBase": "https://api.lab.vispark.in/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.vivgrid.com/v1",
+    "env": [
+      "VIVGRID_API_KEY"
+    ],
+    "id": "vivgrid",
+    "models_count": 38,
+    "name": "Vivgrid",
+    "registrationBase": "https://api.vivgrid.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ark.cn-beijing.volces.com/api/v3",
+    "env": [
+      "ARK_API_KEY"
+    ],
+    "id": "volcengine",
+    "models_count": 16,
+    "name": "Volcengine Ark",
+    "registrationBase": "https://ark.cn-beijing.volces.com/api/v3",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ark.cn-beijing.volces.com/api/coding/v3",
+    "env": [
+      "ARK_CODING_PLAN_API_KEY"
+    ],
+    "id": "volcengine-coding-plan",
+    "models_count": 10,
+    "name": "Volcengine Ark Coding Plan",
+    "registrationBase": "https://ark.cn-beijing.volces.com/api/coding/v3",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.vultrinference.com/v1",
+    "env": [
+      "VULTR_API_KEY"
+    ],
+    "id": "vultr",
+    "models_count": 15,
+    "name": "Vultr",
+    "registrationBase": "https://api.vultrinference.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://pass.wafer.ai/v1",
+    "env": [
+      "WAFER_API_KEY"
+    ],
+    "id": "wafer.ai",
+    "models_count": 5,
+    "name": "Wafer",
+    "registrationBase": "https://pass.wafer.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.wallabytoken.com/v1",
+    "env": [
+      "WALLABY_API_KEY"
+    ],
+    "id": "wallaby",
+    "models_count": 1,
+    "name": "Wallaby",
+    "registrationBase": "https://api.wallabytoken.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://${WATSONX_REGION}.ml.cloud.ibm.com",
+    "env": [
+      "WATSONX_AI_APIKEY",
+      "WATSONX_AI_PROJECT_ID"
+    ],
+    "id": "watsonx",
+    "models_count": 5,
+    "name": "watsonx.ai",
+    "registrationBase": "https://${WATSONX_REGION}.ml.cloud.ibm.com",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.x.ai/v1",
+    "env": [
+      "XAI_API_KEY"
+    ],
+    "id": "xai",
+    "models_count": 11,
+    "name": "xAI",
+    "registrationBase": "https://api.x.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.xiaomimimo.com/v1",
+    "env": [
+      "XIAOMI_API_KEY"
+    ],
+    "id": "xiaomi",
+    "models_count": 6,
+    "name": "Xiaomi",
+    "registrationBase": "https://api.xiaomimimo.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://token-plan-cn.xiaomimimo.com/v1",
+    "env": [
+      "XIAOMI_API_KEY"
+    ],
+    "id": "xiaomi-token-plan-cn",
+    "models_count": 4,
+    "name": "Xiaomi Token Plan (China)",
+    "registrationBase": "https://token-plan-cn.xiaomimimo.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://token-plan-ams.xiaomimimo.com/v1",
+    "env": [
+      "XIAOMI_API_KEY"
+    ],
+    "id": "xiaomi-token-plan-ams",
+    "models_count": 4,
+    "name": "Xiaomi Token Plan (Europe)",
+    "registrationBase": "https://token-plan-ams.xiaomimimo.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://token-plan-sgp.xiaomimimo.com/v1",
+    "env": [
+      "XIAOMI_API_KEY"
+    ],
+    "id": "xiaomi-token-plan-sgp",
+    "models_count": 4,
+    "name": "Xiaomi Token Plan (Singapore)",
+    "registrationBase": "https://token-plan-sgp.xiaomimimo.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://www.xpersona.co/v1",
+    "env": [
+      "XPERSONA_API_KEY"
+    ],
+    "id": "xpersona",
+    "models_count": 13,
+    "name": "Xpersona",
+    "registrationBase": "https://www.xpersona.co/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.z.ai/api/paas/v4",
+    "env": [
+      "ZHIPU_API_KEY"
+    ],
+    "id": "zai",
+    "models_count": 22,
+    "name": "Z.AI",
+    "registrationBase": "https://api.z.ai/api/paas/v4",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.z.ai/api/coding/paas/v4",
+    "env": [
+      "ZHIPU_API_KEY"
+    ],
+    "id": "zai-coding-plan",
+    "models_count": 7,
+    "name": "Z.AI Coding Plan",
+    "registrationBase": "https://api.z.ai/api/coding/paas/v4",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://api.zeldoc.ai/v1",
+    "env": [
+      "ZELDOC_API_KEY"
+    ],
+    "id": "zeldoc",
+    "models_count": 1,
+    "name": "Zeldoc",
+    "registrationBase": "https://api.zeldoc.ai/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://ai.zenifra.com/v1",
+    "env": [
+      "ZENIFRA_AI_KEY"
+    ],
+    "id": "zenifra",
+    "models_count": 1,
+    "name": "Zenifra",
+    "registrationBase": "https://ai.zenifra.com/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://zenmux.ai/api/v1",
+    "env": [
+      "ZENMUX_API_KEY"
+    ],
+    "id": "zenmux",
+    "models_count": 108,
+    "name": "ZenMux",
+    "registrationBase": "https://zenmux.ai/api/v1",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://open.bigmodel.cn/api/paas/v4",
+    "env": [
+      "ZHIPU_API_KEY"
+    ],
+    "id": "zhipuai",
+    "models_count": 20,
+    "name": "Zhipu AI",
+    "registrationBase": "https://open.bigmodel.cn/api/paas/v4",
+    "registrationProtocol": "chat_completions"
+  },
+  {
+    "base": "https://open.bigmodel.cn/api/coding/paas/v4",
+    "env": [
+      "ZHIPU_API_KEY"
+    ],
+    "id": "zhipuai-coding-plan",
+    "models_count": 4,
+    "name": "Zhipu AI Coding Plan",
+    "registrationBase": "https://open.bigmodel.cn/api/coding/paas/v4",
+    "registrationProtocol": "chat_completions"
+  }
+]

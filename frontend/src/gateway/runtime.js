@@ -1,6 +1,6 @@
 import { bindSpeedTooltips, speedSeries } from './model-speed.js';
 import {renderOperationContract} from '../api-contract.js';
-import {NATIVE_PROVIDERS} from './native-providers.js';
+import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
 import { catalogNodeName, catalogNodes, groupCatalog, sourceLabel } from './model-catalog.js';
 import {apiError,authenticatedFetch,isTemporaryReadFailure,lanBaseURL} from '../http-client.js';
 import {vosAccessPrefix} from '../vos-path.js';

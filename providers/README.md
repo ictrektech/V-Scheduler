@@ -6,7 +6,8 @@ and emits OpenAI JSON or SSE from SDK events. Rust also reads and atomically
 persists OAuth refresh results in files with mode `0600`.
 Other compatible providers reuse the existing gateway proxy protocols.
 
-`catalog.json`, `presets.json` and the native frontend selector describe the SDK
-identities and URL defaults. `models-dev-providers.js` is generated public catalog
-metadata, not an executable provider registry. No SDK is installed from remote
-metadata. Protocol fixtures remain under `tests/`.
+`catalog.json` and `presets.json` describe the SDK identities and URL defaults.
+The browser and provider worker share `presets.json`. The Rust
+`sync-provider-catalog` command writes the offline browser catalog to
+`frontend/src/gateway/models-dev-providers.json`. Protocol fixtures live under
+`tests/`.

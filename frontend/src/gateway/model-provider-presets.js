@@ -1,5 +1,5 @@
-import {NATIVE_PROVIDERS} from './native-providers.js';
-import {MODELS_DEV_PROVIDERS} from './models-dev-providers.js';
+import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
+import MODELS_DEV_PROVIDERS from './models-dev-providers.json' with {type:'json'};
 // These are identity aliases, not new provider implementations. Product/region
 // URLs remain separate. SDK defaults preserve its own URL construction and auth.
 const SDK_ALIASES = {

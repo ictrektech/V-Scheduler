@@ -7,6 +7,7 @@ RUN npm ci
 COPY frontend/ ./
 COPY assets/ /build/assets/
 COPY docs/model-weight-transfer.md /build/docs/model-weight-transfer.md
+COPY providers/presets.json /build/providers/presets.json
 RUN npm run build
 
 FROM node:24-bookworm-slim AS inference-ui
