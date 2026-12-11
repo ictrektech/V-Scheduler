@@ -523,7 +523,7 @@ Auto 路由方式可选本地规则（默认）、请求类型、上下文大小
 
 原生凭据可用已有 API Key，或在高级连接配置中填写 provider 专属 `provider_credentials` JSON（含 `env` 或已授权 OAuth 凭据）。运行时自动刷新 OAuth，按所有者和连接凭据隔离，私有文件权限为 0600，管理 API 不回显；本版不提供网页登录授权向导。原生模式的模型来自 SDK 目录及其动态发现，目录不等于账号已授权；可选轻量调用验证权限。自定义模型 ID、远程图片 URL 或原样扩展参数请继续使用透明代理。完整字段、限制、provider 配置及例子见[统一接入指南](docs/application-integration.md#native-provider-runtime)。
 
-推理试用的流式解析使用 Rust WebAssembly。镜像和发版工作流会生成前端资源。单独在构建机运行前端测试时，先安装 Rust 的 `wasm32-unknown-unknown` 目标，使用 `cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml` 构建到 `~/dev/build`，再将生成的 `scheduler_ui.wasm` 放到测试副本的 `frontend/src/gateway/playground-stream.wasm`。
+推理试用的流式解析、节点名称选择、许可统计和 API 契约渲染使用 Rust WebAssembly。镜像和发版工作流会生成前端资源。单独在构建机运行前端测试时，先安装 Rust 的 `wasm32-unknown-unknown` 目标，使用 `cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml` 构建到 `~/dev/build`，再将生成的 `scheduler_ui.wasm` 放到测试副本的 `frontend/src/gateway/playground-stream.wasm`。
 
 开发验证：远端同步源码后在 `frontend/` 执行 `npm test && npm run build`，在 `providers/` 执行 `npm ci --ignore-scripts && npm test`，在 `backend/` 执行 `cargo test --locked`。原生 Rust 全链路测试需设置 `V_SCHEDULER_PROVIDER_NODE` 为 Node 24 可执行文件、`V_SCHEDULER_PROVIDER_RUNTIME` 为 `providers/worker.mjs` 绝对路径，再运行 `cargo test --locked native_provider_end_to_end -- --ignored`。生产镜像已内置两者，不需要安装 App 外组件。
 

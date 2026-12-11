@@ -1,9 +1,13 @@
 #[cfg(target_arch = "wasm32")]
+mod activity;
+#[cfg(target_arch = "wasm32")]
 mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
 mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
+#[cfg(any(target_arch = "wasm32", test))]
+mod node_identity;
 #[cfg(target_arch = "wasm32")]
 mod speed;
 
@@ -125,6 +129,16 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn api_contract() -> u64 {
         run(super::api_contract::render)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn activity() -> u64 {
+        run(super::activity::calculate)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn node_identity() -> u64 {
+        run(super::node_identity::display)
     }
 }
 

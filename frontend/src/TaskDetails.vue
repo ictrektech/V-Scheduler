@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import {onMounted,onUnmounted,ref,watch} from 'vue'
 import Icon from './Icon.vue'
-import {duration} from './activity'
+import {loadActivityRenderer} from './activity'
 import {mergeEvents,waitLabel,waitReasons,type Task,type Attempt,type TaskEvent} from './task-experience'
 const props=defineProps<{task:Task,actionBusy:boolean,request:(path:string)=>Promise<any>,demo:boolean,labels:Record<string,string>,t:(text:string)=>string,nodeName:(id:string)=>string,locale:string}>()
 const emit=defineEmits<{close:[],cancel:[task:Task],retry:[task:Task],delete:[task:Task]}>()
 const detail=ref(props.task),attempts=ref<Attempt[]>([]),events=ref<TaskEvent[]>([]),tab=ref('overview'),loading=ref(false),failed=ref(false),nextCursor=ref<string|null>(null),olderBusy=ref(false),olderFailed=ref(false),now=ref(Date.now())
 let alive=true,timer:ReturnType<typeof setInterval>,loadedHistory=false
+const activity=ref<Awaited<ReturnType<typeof loadActivityRenderer>>|null>(null)
 async function refresh(){
  if(props.demo||loading.value)return
  loading.value=true
@@ -31,11 +32,14 @@ async function older(){
  catch{if(alive)olderFailed.value=true}finally{if(alive)olderBusy.value=false}
 }
 function time(value:string){const ms=Date.parse(value);return Number.isFinite(ms)?new Intl.DateTimeFormat(props.locale,{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(ms):'—'}
-function elapsed(start:string,end?:string|null){const from=Date.parse(start),to=end?Date.parse(end):now.value;return duration(Number.isFinite(from)&&Number.isFinite(to)&&to>=from?to-from:null)}
+function elapsed(start:string,end?:string|null){return activity.value?.elapsed({state:end?'released':'active',created_at:start,released_at:end},now.value)??'—'}
 function occupancy(attempt:Attempt){return attempt.stopped_at?elapsed(attempt.created_at,attempt.stopped_at):['assigned','running','cancelling','recovering','unknown'].includes(attempt.status)?elapsed(attempt.created_at):'—'}
 function onKey(event:KeyboardEvent){if(event.key==='Escape')emit('close')}
 watch(()=>props.task.version,()=>{if(props.demo||props.task.version>detail.value.version)detail.value=props.task;if(!props.demo)void refresh()})
-onMounted(()=>{void refresh();timer=setInterval(()=>{now.value=Date.now();void refresh()},2500);window.addEventListener('keydown',onKey)})
+onMounted(()=>{
+ void loadActivityRenderer().then(value=>{if(alive)activity.value=value}).catch(()=>{})
+ void refresh();timer=setInterval(()=>{now.value=Date.now();void refresh()},2500);window.addEventListener('keydown',onKey)
+})
 onUnmounted(()=>{alive=false;clearInterval(timer);window.removeEventListener('keydown',onKey)})
 </script>
 <template>
