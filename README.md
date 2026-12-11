@@ -399,7 +399,7 @@ If an older task references an executor missing from the configuration after an 
 
 “模型”页为每个模型显示当前预算来源（自动估算、人工校准、直接放行或服务直通）和数值。管理员可手动校准 CPU、内存、GPU 槽位/显存及上下文、线程、批量、输出上限，校准对话框会显示自动默认预算并据此预填字段，内置模型的对话框还显示当前节点容量；保存前会提示人工预算将覆盖自动估算，校准过的模型可在对话框内或列表里一键恢复默认预算；应用托管的模型（Image Studio、V-Voice、ML Server、V-Sub）按上游 URL 和原生模型名保存准入资源覆盖，不改动应用自己的执行器，其自动默认预算取自执行器注册的资源。选择“不做限制（直接放行）”后，该模型核对上游后直接转发，不申请许可、不排队、不做资源准入；应用模型也可通过“直接放行”单独放行，便于测试。在“模型与上游”展开上游，点击“放行与路由”，勾选“直接放行”后保存。通过 API 操作时，将上游 ID 作为单个 URL 路径段编码，例如 `v-scheduler%2Follama-qa`。在上游页把某个上游设为直接放行时，该上游下的所有模型会自动继承直接放行，不再逐模型校准，模型页会标明“直接放行（上游）”；托管上游的该设置仅管理员可开启。字段、默认值和审计事件见[控制器契约](docs/api-contract.md#模型预算校准与单模型放行)。
 
-自动纳管回归测试：在已同步并完成构建的 Linux 测试机执行 `python3 scripts/e2e-builtin-ollama.py`。测试使用独立 PostgreSQL、内部 Docker 网络与模拟后端，覆盖自动登记、私有凭据、三类路由、流式输出、资源等待、许可释放和重启恢复；真实设备验证仍需单独完成。
+在已同步源码的 Linux 构建机执行 `cargo test --locked --manifest-path backend/Cargo.toml --test builtin_ollama -- builtin_ollama_acceptance --exact --ignored`，验证 Ollama 自动登记、私有凭据、聊天与流式输出、向量、重排、停止确认和重启恢复。测试使用独立 PostgreSQL、内部 Docker 网络和模拟模型端点。用 `SCHEDULER_TEST_RUNTIME` 指定本地兼容的 Scheduler 镜像，按需用 `SCHEDULER_TEST_PG_IMAGE` 指定预载的 PostgreSQL 镜像。
 
 192 的已实测 CPU 小模型预设使用固定的本地 Ollama 标签，保留原模型与全局默认值：Qwen2.5 0.5B q2（896 MiB）与 all-minilm 22m（512 MiB），每次计算预算 4.5 核、GPU 为 0，上下文 512、输入最多 16 KiB、生成最多 128 tokens。它们通过同一模型仓库卡片、统一网关和真实 Scheduler 许可管理，取消后须取得原生停止证明；不把该实测预算套用到其他权重、硬件或并发设置。详见[统一接入指南](docs/application-integration.md#calibrated-local-models)。
 
