@@ -12,6 +12,8 @@ use std::{
 const USAGE: &str = "Usage: docker/build_image.sh --sheet AMD_with_cuda|ARM_with_cuda [--application-only <published-scheduler-image> [--with-node-manager|--with-modelinfer|--frontend-only|--catalog-only]] [--dry-run]";
 const BUILDER: &str = "swr.cn-southwest-2.myhuaweicloud.com/ictrek/v-scheduler-rust-builder";
 const MAX_LAYERS: u32 = 120;
+const CLIENT_PLATFORMS: [&str; 4] = ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"];
+const IMAGE_HUB_PUBLIC: &str = "backend/platform/components/image-hub/frontend/public";
 const FILES: [&str; 5] = [
     "/opt/v-scheduler/ui/index.html",
     "/opt/v-scheduler/ui/oauth-callback.html",
@@ -190,6 +192,37 @@ fn stage(repo: &Path, destination: &Path) -> Result<()> {
     extract
 }
 
+fn stage_image_hub_clients(artifacts: &Path, public: &Path, bootstrap: &Path) -> Result<()> {
+    let clients = public.join("clients");
+    fs::create_dir_all(&clients)?;
+    for platform in CLIENT_PLATFORMS {
+        let name = format!("image-hub-client-{platform}");
+        let checksum_name = format!("{name}.sha256");
+        let binary = artifacts.join(&name);
+        let checksum = artifacts.join(&checksum_name);
+        let declared = fs::read_to_string(&checksum)
+            .with_context(|| format!("missing {checksum_name} from the Image Hub client build"))?;
+        let expected = declared.split_whitespace().collect::<Vec<_>>();
+        ensure!(
+            expected.len() == 2 && expected[1] == name && expected[0].len() == 64
+                && expected[0].bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
+            "malformed checksum for {name}"
+        );
+        let digest = capture(
+            Command::new("sha256sum").arg(&binary),
+            "hash the Image Hub client binary",
+        )?;
+        ensure!(
+            digest.split_whitespace().next() == Some(expected[0]),
+            "checksum mismatch for {name}"
+        );
+        fs::copy(binary, clients.join(name))?;
+        fs::copy(checksum, clients.join(checksum_name))?;
+    }
+    fs::copy(bootstrap, public.join("image-hub.sh"))?;
+    Ok(())
+}
+
 fn inspect(image: &str, format: &str) -> Result<String> {
     capture(
         docker().args(["image", "inspect", "--format", format, image]),
@@ -312,6 +345,15 @@ pub(super) fn publish(repo: &Path, arguments: &[OsString], gateway: bool) -> Res
         .prefix("context.")
         .tempdir_in(&build)?;
     stage(repo, context.path())?;
+    if options.target != "scheduler-catalog-only" {
+        let artifacts = setting("SCHEDULER_IMAGE_HUB_CLIENT_DIR")
+            .context("set SCHEDULER_IMAGE_HUB_CLIENT_DIR to the four verified client artifacts")?;
+        stage_image_hub_clients(
+            Path::new(&artifacts),
+            &context.path().join(IMAGE_HUB_PUBLIC),
+            &context.path().join("docker/image-hub-client-bootstrap.sh"),
+        )?;
+    }
     let builder = setting("SCHEDULER_RUST_BUILD_IMAGE");
     let default_offline = builder.is_none();
     let builder = builder.unwrap_or_else(|| {
@@ -413,6 +455,29 @@ pub(super) fn publish(repo: &Path, arguments: &[OsString], gateway: bool) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stages_verified_client_artifacts_under_the_embedded_image_hub() {
+        let temporary = tempfile::tempdir().unwrap();
+        let artifacts = temporary.path().join("artifacts");
+        let public = temporary.path().join("public");
+        let bootstrap = temporary.path().join("bootstrap.sh");
+        fs::create_dir(&artifacts).unwrap();
+        fs::write(&bootstrap, "fixture bootstrap").unwrap();
+        for platform in CLIENT_PLATFORMS {
+            let name = format!("image-hub-client-{platform}");
+            let file = artifacts.join(&name);
+            fs::write(&file, platform).unwrap();
+            let output = Command::new("sha256sum").arg(file).output().unwrap();
+            let digest = std::str::from_utf8(&output.stdout).unwrap().split_whitespace().next().unwrap();
+            fs::write(artifacts.join(format!("{name}.sha256")), format!("{digest}  {name}\n")).unwrap();
+        }
+        stage_image_hub_clients(&artifacts, &public, &bootstrap).unwrap();
+        assert_eq!(fs::read_to_string(public.join("image-hub.sh")).unwrap(), "fixture bootstrap");
+        assert_eq!(fs::read_to_string(public.join("clients/image-hub-client-darwin-arm64")).unwrap(), "darwin-arm64");
+        fs::write(artifacts.join("image-hub-client-linux-arm64"), "different bytes").unwrap();
+        assert!(stage_image_hub_clients(&artifacts, &public, &bootstrap).is_err());
+    }
 
     #[test]
     fn gateway_compatibility_and_architecture_guards() {

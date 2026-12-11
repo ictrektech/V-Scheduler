@@ -8,6 +8,7 @@ mod identity;
 mod keepalived_runtime;
 mod inference_runtime;
 mod image_hub_runtime;
+mod image_hub_client;
 mod pgv_handoff;
 mod provider_adapter;
 mod local;

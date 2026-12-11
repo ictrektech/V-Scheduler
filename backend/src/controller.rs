@@ -602,9 +602,15 @@ pub async fn serve(
         if crate::image_hub_runtime::enabled()
             && let Some(parent) = path.parent()
         {
+            let directory = parent.join("image-hub-ui");
+            let script = directory.join("image-hub.sh");
+            router = router.route("/image-hub/image-hub.sh", get(move |uri, headers| {
+                let script = script.clone();
+                async move { crate::image_hub_client::bootstrap(&script, uri, headers).await }
+            }));
             router = router.nest_service(
                 "/image-hub/",
-                ServeDir::new(parent.join("image-hub-ui")).append_index_html_on_directories(true),
+                ServeDir::new(directory).append_index_html_on_directories(true),
             );
         }
         router = router.fallback_service(ServeDir::new(path));
