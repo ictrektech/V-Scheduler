@@ -798,11 +798,11 @@ OpenRouter 的 `pi` 连接沿用 `openrouter` 供应商 ID 和原有 API Key 或
 
 | 字段 | 说明 |
 | --- | --- |
-| `protocol` | SDK 原生连接用 `pi`；普通兼容连接继续使用 `openai`、`chat_completions` 或 `anthropic`；Ollama、Jev 及业务协议保持原义 |
+| `protocol` | 原生供应商连接用 `pi`；普通兼容连接继续使用 `openai`、`chat_completions` 或 `anthropic`；Ollama、Jev 及业务协议保持原义 |
 | `provider` | `pi` 模式使用现有 pi-ai Provider ID；兼容模式可选填 Models.dev ID，作为模型能力的元数据来源 |
 | `api_key` | 原有服务密钥；编辑留空保留，不回显 |
-| `provider_credentials` | 仅供原生 SDK 模式的私有 JSON：`api_key` 或已授权的 `oauth`；省略/null 保留原凭据，切换目标须显式重填 |
-| `base_url` | 界面原生 SDK 预设保留原有默认地址，兼容模式使用供应商兼容 API URL；显式自定义地址不迁移 |
+| `provider_credentials` | 仅供原生供应商模式的私有 JSON：`api_key` 或已授权的 `oauth`；省略/null 保留原凭据，切换目标须显式重填 |
+| `base_url` | 界面原生供应商预设保留原有默认地址，兼容模式使用供应商兼容 API URL；显式自定义地址不迁移 |
 | 模型及能力字段 | 沿用 `models`、`model_capabilities`、`model_endpoints`；手工设置和上游明确声明优先 |
 
 普通兼容供应商例子：
@@ -819,7 +819,7 @@ OpenRouter 的 `pi` 连接沿用 `openrouter` 供应商 ID 和原有 API Key 或
 }
 ```
 
-原生 SDK 例子：`{"name":"DeepSeek Native","kind":"cloud","protocol":"pi","provider":"deepseek","base_url":"https://api.deepseek.com","api_key":"<provider-key>"}`。OAuth 继续使用已授权的 `{"type":"oauth","access":"...","refresh":"...","expires":<Unix毫秒>,...}`；pi-ai 执行供应商刷新，原来的私有缓存、凭据作用域和 0600 权限保留。初次授权仍由供应商支持的客户端完成，应用不新增登录向导。Bedrock/Vertex/Azure/Cloudflare 的区域、项目和账号配置沿用原 `provider_credentials.env`，不继承其他连接的凭据。
+原生供应商例子：`{"name":"DeepSeek Native","kind":"cloud","protocol":"pi","provider":"deepseek","base_url":"https://api.deepseek.com","api_key":"<provider-key>"}`。OAuth 继续使用已授权的 `{"type":"oauth","access":"...","refresh":"...","expires":<Unix毫秒>,...}`；Scheduler 的 Rust 运行时执行供应商刷新，原来的私有缓存、凭据作用域和 0600 权限保留。初次授权仍由供应商支持的客户端完成，应用不新增登录向导。Bedrock/Vertex/Azure/Cloudflare 的区域、项目和账号配置沿用原 `provider_credentials.env`，不继承其他连接的凭据。
 
 添加 OpenCode 时，在「模型与上游」选择 OpenCode Zen（`provider: "opencode"`）或 OpenCode Go（`provider: "opencode-go"`）。两者均使用连接自己的 `api_key`，也可在高级配置中填写 `provider_credentials.env.OPENCODE_API_KEY`。探测会返回所选产品的聊天目录，实际可调用范围由 OpenCode 账号决定。通过 Scheduler 的 `POST /v1/chat/completions` 使用模型时，Scheduler 按模型选用上游协议，原有管理和调用字段保持兼容。
 
@@ -853,6 +853,10 @@ Kimi Code（`provider: "kimi-coding"`）继续支持 API Key 和已授权的 OAu
 
 Kimi Code (`provider: "kimi-coding"`) accepts an API key or previously authorized OAuth credentials. Enter the OAuth `type`, `access`, `refresh`, and `expires` fields under `provider_credentials`. Scheduler renews expired credentials for the connection and retains the same model ID when calling the chat API.
 
+OpenAI、xAI 和 Meta 订阅连接继续使用已有 `provider_credentials`。OpenAI 的 `clientId` 是原授权签发的动态客户端 ID，授权范围需包含 `chatgpt.tokens.use.direct`。xAI 刷新响应省略 `refresh_token` 时保留原令牌。Meta 使用已授权的身份令牌重新签发推理 Key。凭据失效时，在供应商支持的客户端重新授权并更新连接，调用仍用 `POST /v1/chat/completions`。
+
+OpenAI, xAI, and Meta subscription connections keep their existing `provider_credentials`. OpenAI uses the issued `clientId` and requires the `chatgpt.tokens.use.direct` scope. xAI retains the stored refresh token if a refresh response omits its replacement. Meta uses the previously authorized identity token to mint a new inference key. If authorization expires, reconnect with the provider's supported client and update the connection. Inference continues through `POST /v1/chat/completions`.
+
 Rust 网关统一处理原生模式的身份、路由、资源许可、队列与停止确认。DeepSeek、Gemini 和 Claude 的 API Key 请求由 Rust 直接发送。可从连接配置的 `provider_credentials.env` 读取 `DEEPSEEK_API_KEY`、`GEMINI_API_KEY` 或 `ANTHROPIC_API_KEY`，以及 Anthropic 的 Bearer 配置 `ANTHROPIC_AUTH_TOKEN`。Gemini 和 Claude 的文本、内嵌图片、函数工具调用和受支持的 `reasoning_effort` 继续使用相同的 Chat Completions 请求格式。原生模式无需额外的容器或公开端口，取消请求会关闭对应上游连接。
 
 Claude 工作负载身份沿用 `protocol: "pi"`、`provider: "anthropic"`。在「模型与上游」的高级配置中，通过 `provider_credentials.env` 填写 `ANTHROPIC_FEDERATION_RULE_ID`、`ANTHROPIC_ORGANIZATION_ID` 和运行环境内的 `ANTHROPIC_IDENTITY_TOKEN_FILE` 路径。按规则要求提供 `ANTHROPIC_WORKSPACE_ID`，也可提供 `ANTHROPIC_SERVICE_ACCOUNT_ID`。该路径需指向身份提供商投递到运行环境的 JWT 文件。已有 API Key 或 Bearer 连接优先使用显式凭据。网关使用 HTTPS 交换短期令牌，并在令牌将过期时重新读取文件。调用仍走 `POST /v1/chat/completions`。收到 401 时，检查文件是否已轮换、规则与工作区是否匹配，以及 Claude Console 的认证记录。 [Claude 工作负载身份字段和错误参考](https://platform.claude.com/docs/en/manage-claude/wif-reference)
@@ -871,11 +875,11 @@ OpenAI 原生模式使用商用 API Key 或 `provider_credentials.env.OPENAI_API
 
 ### 能力与验证边界
 
-上游明确返回的元数据及 `metadata_override=true` 优先。没有声明时，所选 Models.dev 供应商可补充已知聊天模型的有限能力；原生 SDK 中的模型也可从目录补充能力，但调用仍由原 SDK 负责。兼容服务仅在 `/models` 明确不支持（404/405/501）时使用目录回退，401/403 和网络失败不会被目录隐藏。目录就绪不等于账号已授权；可选的 `test_model` 才发送轻量实际请求。
+上游明确返回的元数据及 `metadata_override=true` 优先。没有声明时，所选 Models.dev 供应商可补充已知聊天模型的有限能力；Rust 原生调用可从目录补充模型能力。兼容服务仅在 `/models` 明确不支持（404/405/501）时使用目录回退，401/403 和网络失败不会被目录隐藏。目录就绪不等于账号已授权；可选的 `test_model` 才发送轻量实际请求。
 
 新增供应商优先复用已有兼容协议；目前没有现成运行时的专用协议不会伪装成已支持，界面要求显式提供兼容网关。目录包含的图像/决策类型也不自动变成聊天模型。Ollama 的 embedding/rerank、Jev、图像/语音与异步业务适配继续使用既有入口。
 
-开发验证以已有协议和 SDK 的模拟 HTTP 测试覆盖工具、图片、流式/非流式、取消、OAuth 旋转和错误脱敏，另对有授权凭据的代表性服务做真实调用；无需逐家收集 API Key，也不会把整个目录称为已逐家实测。参见 [Models.dev](https://github.com/anomalyco/models.dev) 与 [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai)。
+开发验证以原生 Rust 协议的模拟 HTTP 测试覆盖工具、图片、流式/非流式、取消、OAuth 旋转和错误脱敏，另对有授权凭据的代表性服务做真实调用；无需逐家收集 API Key，也不会把整个目录称为已逐家实测。参见 [Models.dev](https://github.com/anomalyco/models.dev) 与 [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai)。
 
 ### 服务心跳、下线与恢复
 

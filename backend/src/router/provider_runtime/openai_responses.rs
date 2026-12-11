@@ -58,7 +58,7 @@ fn model_for(provider: &str, body: &Value) -> Option<&'static Model> {
 }
 
 pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bool {
-    let Some((base, env_key)) = settings(&upstream.provider) else {
+    let Some((_, env_key)) = settings(&upstream.provider) else {
         return false;
     };
     let keys = [env_key];
@@ -71,32 +71,18 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         codex::ID => codex::supports(upstream),
         copilot::ID => copilot::supports(upstream),
         _ => {
-            upstream.provider_credentials["type"] != "oauth"
+            (upstream.provider_credentials["type"] != "oauth"
+                || responses_oauth::Provider::for_upstream(upstream).is_some())
                 && credential_environment_supported(upstream, env)
         }
     };
-    if !compatible_auth
-        || (upstream.provider == PROVIDER
-            && (upstream.base_url.is_empty() || upstream.base_url.trim_end_matches('/') == base)
-            && provider_key_from_env(upstream, &[env_key]).is_ok_and(|key| !key.starts_with("sk-")))
-    {
+    if !compatible_auth {
         return false;
     }
     if operation == "models" {
         return upstream.provider != copilot::ID;
     }
-    let Some(model) = model_for(&upstream.provider, body) else {
-        return false;
-    };
-    body["messages"].as_array().is_some_and(|messages| {
-        messages.iter().all(|message| {
-            let role = message["role"].as_str().unwrap_or_default();
-            let image = message["content"]
-                .as_array()
-                .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            !image || model.vision && role == "user"
-        })
-    })
+    model_for(&upstream.provider, body).is_some()
 }
 
 pub(super) fn model_rows(provider: &str) -> Vec<Value> {
@@ -146,7 +132,12 @@ fn call_id(id: &Value) -> (String, Option<String>) {
     }
 }
 
-fn input(context: &Value, developer: bool, include_system: bool, mid_conversation: bool) -> Vec<Value> {
+fn input(
+    context: &Value,
+    developer: bool,
+    include_system: bool,
+    mid_conversation: bool,
+) -> Vec<Value> {
     let mut messages = Vec::new();
     let mut instructions = Vec::new();
     let mut conversation_started = false;
@@ -208,13 +199,30 @@ fn input(context: &Value, developer: bool, include_system: bool, mid_conversatio
                 }
             }
             "toolResult" => {
-                let output = blocks
+                let text = blocks
                     .iter()
                     .filter_map(|block| block["text"].as_str())
                     .collect::<Vec<_>>()
                     .join("\n");
+                let output = if blocks.iter().any(|block| block["type"] == "image") {
+                    let mut output = Vec::new();
+                    if !text.is_empty() {
+                        output.push(json!({"type":"input_text","text":text}));
+                    }
+                    output.extend(blocks.iter().filter(|block| block["type"] == "image").map(|block| {
+                        json!({"type":"input_image","detail":"auto","image_url":format!("data:{};base64,{}",
+                            block["mimeType"].as_str().unwrap(),block["data"].as_str().unwrap())})
+                    }));
+                    json!(output)
+                } else {
+                    json!(if text.is_empty() {
+                        "(no tool output)"
+                    } else {
+                        &text
+                    })
+                };
                 messages.push(json!({"type":"function_call_output","call_id":call_id(&message["toolCallId"]).0,
-                    "output":if output.is_empty() { "(no tool output)" } else { &output }}));
+                    "output":output}));
             }
             _ => {}
         }
@@ -253,7 +261,7 @@ fn reasoning(model: &Model, requested: Option<&str>) -> Option<(String, bool)> {
 fn request(body: &Value, model: &Model) -> Api<Value> {
     let codex = model.provider() == codex::ID;
     let metadata = json!({"api":if codex {"openai-codex-responses"} else {"openai-responses"},
-        "provider":model.provider(),"id":model.id});
+        "provider":model.provider(),"id":model.id,"vision":model.vision});
     let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let available = model
@@ -295,11 +303,15 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
     if codex {
         let messages = context["messages"].as_array().unwrap();
         let lead_end = if model.mid_conversation_system {
-            messages.iter().position(|message| message["role"] != "system").unwrap_or(messages.len())
+            messages
+                .iter()
+                .position(|message| message["role"] != "system")
+                .unwrap_or(messages.len())
         } else {
             messages.len()
         };
-        let system = messages[..lead_end].iter()
+        let system = messages[..lead_end]
+            .iter()
             .filter(|message| message["role"] == "system")
             .filter_map(|message| message["content"].as_str().filter(|text| !text.is_empty()))
             .collect::<Vec<_>>()
@@ -392,9 +404,13 @@ pub(super) async fn call(
         None
     };
     let key = if codex.is_none() && copilot.is_none() {
-        provider_key_from_env(upstream, &[env_key])?
+        if let Some(provider) = responses_oauth::Provider::for_upstream(upstream) {
+            provider.access(gateway, upstream).await?
+        } else {
+            provider_key_from_env(upstream, &[env_key])?.to_owned()
+        }
     } else {
-        ""
+        String::new()
     };
     if operation == "models" {
         return Ok(native_stream::response(
@@ -411,6 +427,20 @@ pub(super) async fn call(
         &upstream.base_url
     };
     let mut wire = request(&body, model)?;
+    if upstream.provider == PROVIDER
+        && base.trim_end_matches('/') == default_base
+        && !key.starts_with("sk-")
+    {
+        let wire = wire.as_object_mut().unwrap();
+        for option in [
+            "max_output_tokens",
+            "temperature",
+            "prompt_cache_retention",
+            "prompt_cache_options",
+        ] {
+            wire.remove(option);
+        }
+    }
     let request = if let Some(access) = codex {
         access.request(gateway, upstream)
     } else if let Some(access) = copilot {
@@ -462,6 +492,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn includes_inline_tool_images_in_the_responses_function_output() {
+        let body = json!({"model":"gpt-4o-mini","messages":[
+            {"role":"assistant","tool_calls":[{"id":"rendered","type":"function",
+                "function":{"name":"render","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"rendered","content":[{"type":"text","text":"Preview"},
+                {"type":"image_url","image_url":{"url":"data:image/png;base64,YQ=="}}]}
+        ]});
+        let model = model_for(PROVIDER, &body).unwrap();
+        let wire = request(&body, model).unwrap();
+        let output = &wire["input"][1]["output"];
+        assert_eq!(output[0]["text"], "Preview");
+        assert_eq!(output[1]["image_url"], "data:image/png;base64,YQ==");
+    }
+
+    #[test]
     fn keeps_later_instructions_in_transcript_for_models_that_accept_them() {
         let mut body = json!({"model":"gpt-5.5","messages":[
             {"role":"system","content":"Initial"},
@@ -469,16 +514,22 @@ mod tests {
             {"role":"developer","content":"Update"},
             {"role":"user","content":"Followup"}
         ]});
-        let openai = request(&body,model_for(PROVIDER,&body).unwrap()).unwrap();
-        assert_eq!(openai["input"][0]["content"],"Initial");
-        assert_eq!(openai["input"][2],json!({"role":"developer","content":"Update"}));
-        let codex = request(&body,model_for(codex::ID,&body).unwrap()).unwrap();
-        assert_eq!(codex["instructions"],"Initial");
-        assert_eq!(codex["input"][1],json!({"role":"developer","content":"Update"}));
+        let openai = request(&body, model_for(PROVIDER, &body).unwrap()).unwrap();
+        assert_eq!(openai["input"][0]["content"], "Initial");
+        assert_eq!(
+            openai["input"][2],
+            json!({"role":"developer","content":"Update"})
+        );
+        let codex = request(&body, model_for(codex::ID, &body).unwrap()).unwrap();
+        assert_eq!(codex["instructions"], "Initial");
+        assert_eq!(
+            codex["input"][1],
+            json!({"role":"developer","content":"Update"})
+        );
         body["model"] = json!("gpt-4.1");
-        let older = request(&body,model_for(PROVIDER,&body).unwrap()).unwrap();
-        assert_eq!(older["input"][0]["content"],"Initial\n\nUpdate");
-        assert_eq!(older["input"].as_array().unwrap().len(),3);
+        let older = request(&body, model_for(PROVIDER, &body).unwrap()).unwrap();
+        assert_eq!(older["input"][0]["content"], "Initial\n\nUpdate");
+        assert_eq!(older["input"].as_array().unwrap().len(), 3);
     }
 
     #[tokio::test]

@@ -37,24 +37,7 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return true;
     }
-    let Some(model) = model(body) else {
-        return false;
-    };
-    let mut history_started = false;
-    body["messages"].as_array().is_some_and(|messages| {
-        messages.iter().all(|message| {
-            let role = message["role"].as_str().unwrap_or_default();
-            let system = matches!(role, "system" | "developer");
-            if system && history_started {
-                return false;
-            }
-            history_started |= !system;
-            let image = message["content"]
-                .as_array()
-                .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            !image || model.vision && matches!(role, "user" | "tool")
-        })
-    })
+    model(body).is_some()
 }
 
 fn short_id(id: &str, attempt: usize) -> String {
@@ -93,12 +76,11 @@ fn messages(context: &Value) -> Vec<Value> {
         json!({"type":"image_url","image_url":format!("data:{};base64,{}",
         part["mimeType"].as_str().unwrap_or_default(),part["data"].as_str().unwrap_or_default())})
     };
-    let mut system = Vec::new();
     let mut messages = Vec::new();
     for message in context["messages"].as_array().unwrap() {
         if message["role"] == "system" {
             if let Some(text) = message["content"].as_str().filter(|text| !text.is_empty()) {
-                system.push(text);
+                messages.push(json!({"role":"system","content":text}));
             }
             continue;
         }
@@ -165,14 +147,12 @@ fn messages(context: &Value) -> Vec<Value> {
             _ => {}
         }
     }
-    if !system.is_empty() {
-        messages.insert(0, json!({"role":"system","content":system.join("\n\n")}));
-    }
     messages
 }
 
 fn request(body: &Value, model: &Model) -> Api<Value> {
-    let info = json!({"api":"mistral-conversations","provider":ID,"id":model.id});
+    let info =
+        json!({"api":"mistral-conversations","provider":ID,"id":model.id,"vision":model.vision});
     let context = context(body, &info).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &info).map_err(|error| Failure::new(400, &error))?;
     let max = model

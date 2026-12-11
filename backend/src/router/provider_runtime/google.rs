@@ -63,21 +63,17 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
         return matches!(upstream.provider.as_str(), PROVIDER | VERTEX);
     }
     let id = body["model"].as_str().unwrap_or_default();
-    let Some(model) = model_for(&upstream.provider, id) else {
+    if model_for(&upstream.provider, id).is_none() {
         return false;
-    };
-    let vision = model.input.iter().any(|input| input == "image");
+    }
     body["messages"].as_array().is_some_and(|messages| {
         messages.iter().all(|message| {
             let role = message["role"].as_str();
             let content = &message["content"];
             let blocks = content.as_array().is_some_and(|blocks| {
-                blocks.iter().all(|block| {
-                    block["type"] == "text"
-                        || (vision
-                            && matches!(role, Some("user" | "tool"))
-                            && block["type"] == "image_url")
-                })
+                blocks
+                    .iter()
+                    .all(|block| block["type"] == "text" || block["type"] == "image_url")
             });
             matches!(
                 role,
@@ -225,7 +221,7 @@ fn config_thinking(model: &GoogleModel, requested: &Value) -> Value {
 }
 
 fn request(body: &Value, model: &GoogleModel) -> Api<Value> {
-    let metadata = json!({"api":model.api,"provider":model.provider(),"id":model.id});
+    let metadata = json!({"api":model.api,"provider":model.provider(),"id":model.id,"vision":model.input.iter().any(|part| part=="image")});
     let context = crate::provider_adapter::context(body, &metadata)
         .map_err(|error| Failure::new(400, &error))?;
     let options = crate::provider_adapter::options(body, &metadata)

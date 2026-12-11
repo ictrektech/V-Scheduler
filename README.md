@@ -530,15 +530,15 @@ Auto 路由方式可选本地规则（默认）、请求类型、上下文大小
 
 一处配置后，VOS 内应用通过 `http://v-scheduler:8080/v1` 按原身份、可见范围和调度策略共享模型。厂商预设对照 dsh 去重补齐，同地址同鉴权的别名合并，独立地区或计费产品保留。自定义地址与已有上游配置不会被自动修改。
 
-新增可选 `protocol=pi`，复用 dsh 所用的 **pi-ai 1.1.0** provider 层。运行时在同一 Scheduler 容器的隔离 Node 子进程内执行，不增加容器或公开端口；Rust 仍先完成身份、路由、并发、资源许可与队列，随后转换原生 provider 的对话、工具调用、推理和流式结果。请求取消会终止子进程及其上游连接。旧 OpenAI/Anthropic/Ollama、Jev、图像/语音和异步业务适配继续使用原有路径，不强制迁移。
+`protocol=pi` 沿用原有供应商、地址和凭据字段。Scheduler 使用 Rust 完成原生供应商鉴权、协议转换和上游请求，采用目录中各模型支持的工具、图片、推理和流式能力。网关身份、路由、并发和资源许可仍适用，请求取消时会关闭上游连接。
 
-原生凭据可用已有 API Key，或在高级连接配置中填写 provider 专属 `provider_credentials` JSON（含 `env` 或已授权 OAuth 凭据）。运行时自动刷新 OAuth，按所有者和连接凭据隔离，私有文件权限为 0600，管理 API 不回显；本版不提供网页登录授权向导。原生模式的模型来自 SDK 目录及其动态发现，目录不等于账号已授权；可选轻量调用验证权限。自定义模型 ID、远程图片 URL 或原样扩展参数请继续使用透明代理。完整字段、限制、provider 配置及例子见[统一接入指南](docs/application-integration.md#native-provider-runtime)。
+原生凭据可用已有 API Key，或在高级连接配置中填写 provider 专属 `provider_credentials` JSON（含 `env` 或已授权 OAuth 凭据）。运行时自动刷新 OAuth，按所有者和连接凭据隔离，私有文件权限为 0600，管理 API 不回显；本版不提供网页登录授权向导。原生模式使用内置目录及供应商支持的动态发现，目录不等于账号已授权；可选轻量调用验证权限。自定义模型 ID、远程图片 URL 或原样扩展参数请继续使用透明代理。完整字段、限制、provider 配置及例子见[统一接入指南](docs/application-integration.md#native-provider-runtime)。
 
 Bedrock 的代理在该连接的 `provider_credentials.env` 中设置。`HTTP_PROXY` 和 `HTTPS_PROXY` 按上游地址的协议选用，`ALL_PROXY` 提供默认代理，`NO_PROXY` 指定直连主机。自定义上游仅支持 HTTP/1.1 时，可设置 `AWS_BEDROCK_FORCE_HTTP1: "1"`。
 
 推理试用的流式解析、节点名称选择、许可统计和 API 契约渲染使用 Rust WebAssembly。镜像和发版工作流会生成前端资源。单独在构建机运行前端测试时，先安装 Rust 的 `wasm32-unknown-unknown` 目标，使用 `cargo build --locked --release --target wasm32-unknown-unknown --manifest-path frontend/rust/Cargo.toml` 构建到 `~/dev/build`，再将生成的 `scheduler_ui.wasm` 放到测试副本的 `frontend/src/gateway/playground-stream.wasm`。
 
-开发验证：远端同步源码后在 `frontend/` 执行 `npm test && npm run build`，在 `providers/` 执行 `npm ci --ignore-scripts && npm test`，在 `backend/` 执行 `cargo test --locked`。原生 Rust 全链路测试需设置 `V_SCHEDULER_PROVIDER_NODE` 为 Node 24 可执行文件、`V_SCHEDULER_PROVIDER_RUNTIME` 为 `providers/worker.mjs` 绝对路径，再运行 `cargo test --locked native_provider_end_to_end -- --ignored`。生产镜像已内置两者，不需要安装 App 外组件。
+开发验证可在同步后的构建机上执行 `cargo test --locked --manifest-path backend/Cargo.toml`，覆盖原生供应商目录、协议、TCP 取消、错误脱敏、订阅凭据及 Bedrock 签名。浏览器构建和回归按上文执行。
 
 
 ### 服务心跳与自动移除
@@ -565,7 +565,7 @@ V-Voice 自动绑定按 0.0.22 的地址契约边界选择正式 `v-scheduler` �
 
 供应商预设统一来自 Models.dev，内置离线快照并每 6 小时更新；来源、日期和哈希见 [metadata README](providers/models-dev/README.md)。网络不可达或数据无效时保留现有目录。`GET /api/v1/provider-catalog` 与 `GET /api/v1/provider-catalog/{provider}` 为管理页面和应用提供供应商及能力元数据。
 
-调用层保留已验证的实现：现有 `protocol=pi` 继续使用固定版本 pi-ai 处理原生厂商协议、OAuth 与特殊鉴权；新增 OpenAI/Anthropic 兼容供应商复用现有透明代理，不逐家重写 Rust 适配器。界面区分原生 Provider 与兼容协议；需要专用协议、尚无现有实现的条目明确要求兼容网关。SDK 原生地址与既有配置保持不变。目录条目不代表账号已授权或每个供应商已实测；无需逐家提供 API Key 才能启用目录。
+现有 `protocol=pi` 连接使用 Rust 的原生厂商协议和鉴权，兼容供应商继续通过 OpenAI 或 Anthropic 接口接入。界面区分原生供应商与兼容协议。目录条目描述已知模型，实际可调用范围由供应商账号和区域决定。
 
 上游主动返回的能力及手工覆盖优先；缺少声明时，可由所选 Models.dev 供应商补充已知聊天模型能力。兼容服务没有 `/models` 接口（404/405/501）时可使用其目录模型，不把真实 401/403 鉴权失败隐藏成成功。Ollama、Jev、权重管理、资源调度、端口和共享目录保留原行为。
 

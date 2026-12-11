@@ -9,7 +9,6 @@ const CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 
 pub(super) fn supports(upstream: &Upstream) -> bool {
     upstream.provider == ID
-        && upstream.provider_credentials["type"] == "oauth"
         && credential_environment_supported(upstream, &["PI_CACHE_RETENTION"])
 }
 
@@ -78,6 +77,9 @@ fn endpoint(base: &str) -> String {
 }
 
 pub(super) async fn access(gateway: &Gateway, upstream: &Upstream) -> Api<Access> {
+    if upstream.provider_credentials["type"] != "oauth" {
+        return Err(incomplete());
+    }
     refresh_access(gateway, upstream, TOKEN_URL).await
 }
 

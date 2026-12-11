@@ -30,7 +30,7 @@ fn chat_request(body: &Value) -> Api<Value> {
             "model is absent from native provider catalog; use a transparent upstream for custom model IDs",
         ));
     }
-    let model = json!({"api":"openai-completions","provider":PROVIDER,"id":id});
+    let model = json!({"api":"openai-completions","provider":PROVIDER,"id":id,"vision":id=="deepseek-flash"});
     let context = context(body, &model).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &model).map_err(|error| Failure::new(400, &error))?;
     let messages = body["messages"].as_array().unwrap();

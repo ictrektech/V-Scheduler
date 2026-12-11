@@ -126,9 +126,16 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     let anthropic = upstream.provider == PROVIDER;
     let keys = [env_key];
     let allowed = if anthropic {
-        &[AUTH_TOKEN, ENV_KEYS[0], ENV_KEYS[1], anthropic_federation::ENV[0],
-            anthropic_federation::ENV[1], anthropic_federation::ENV[2],
-            anthropic_federation::ENV[3], anthropic_federation::ENV[4]][..]
+        &[
+            AUTH_TOKEN,
+            ENV_KEYS[0],
+            ENV_KEYS[1],
+            anthropic_federation::ENV[0],
+            anthropic_federation::ENV[1],
+            anthropic_federation::ENV[2],
+            anthropic_federation::ENV[3],
+            anthropic_federation::ENV[4],
+        ][..]
     } else {
         cloudflare::env(&upstream.provider).unwrap_or(&keys)
     };
@@ -147,20 +154,15 @@ pub(super) fn supports(upstream: &Upstream, operation: &str, body: &Value) -> bo
     if operation == "models" {
         return !matches!(
             upstream.provider.as_str(),
-            cloudflare::GATEWAY | "fireworks" | opencode::ZEN | opencode::GO | copilot::ID | OPENROUTER
+            cloudflare::GATEWAY
+                | "fireworks"
+                | opencode::ZEN
+                | opencode::GO
+                | copilot::ID
+                | OPENROUTER
         );
     }
-    let Some(model) = model_for(&upstream.provider, body) else {
-        return false;
-    };
-    body["messages"].as_array().is_some_and(|messages| {
-        messages.iter().all(|message| {
-            let image = message["content"]
-                .as_array()
-                .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"));
-            !image || !model.text_only
-        })
-    })
+    model_for(&upstream.provider, body).is_some()
 }
 
 pub(super) fn model_rows(provider: &str) -> Vec<Value> {
@@ -275,7 +277,7 @@ fn thinking<'a>(context: &Value, options: &Value, model: &'a Model) -> Thinking<
 }
 
 fn request(body: &Value, model: &Model) -> Api<Value> {
-    let metadata = json!({"api":"anthropic-messages","provider":model.provider(),"id":model.id});
+    let metadata = json!({"api":"anthropic-messages","provider":model.provider(),"id":model.id,"vision":!model.text_only});
     let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
     let cache = json!({"type":"ephemeral"});
@@ -304,7 +306,10 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
             .unwrap()
             .iter()
             .map(wire_block)
-            .filter(|block| block["type"] != "text" || !block["text"].as_str().unwrap_or_default().trim().is_empty())
+            .filter(|block| {
+                block["type"] != "text"
+                    || !block["text"].as_str().unwrap_or_default().trim().is_empty()
+            })
             .collect();
         let role = if role == "toolResult" {
             blocks = vec![
@@ -329,7 +334,10 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         }
     }
     messages.append(&mut pending_system);
-    if let Some(last) = messages.last_mut().filter(|last| last["role"] == "user" || last["role"] == "system") {
+    if let Some(last) = messages
+        .last_mut()
+        .filter(|last| last["role"] == "user" || last["role"] == "system")
+    {
         last["content"].as_array_mut().unwrap().last_mut().unwrap()["cache_control"] =
             cache.clone();
     }
@@ -359,7 +367,13 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
         ]);
     }
     if !model.fallback_models.is_empty() {
-        request["fallbacks"] = Value::Array(model.fallback_models.iter().map(|model| json!({"model":model})).collect());
+        request["fallbacks"] = Value::Array(
+            model
+                .fallback_models
+                .iter()
+                .map(|model| json!({"model":model}))
+                .collect(),
+        );
         betas.push("server-side-fallback-2026-07-01");
     }
     if !system.is_empty() {
@@ -367,7 +381,8 @@ fn request(body: &Value, model: &Model) -> Api<Value> {
             json!([{"type":"text","text":system.join("\n\n"),"cache_control":cache}]);
     }
     if let Some(temperature) = options.get("temperature").filter(|_| {
-        !model.temperature_unsupported && !model.managed_effort
+        !model.temperature_unsupported
+            && !model.managed_effort
             && (model.no_thinking || options["reasoning"].is_null())
     }) {
         request["temperature"] = temperature.clone();
@@ -472,9 +487,13 @@ pub(super) async fn call(
         _ => match auth(upstream) {
             Ok(auth) => auth,
             Err(error) if upstream.provider == PROVIDER => {
-                let federation = anthropic_federation::Federation::configured(upstream)
-                    .ok_or(error)?;
-                let base = if upstream.base_url.is_empty() { DEFAULT_BASE } else { &upstream.base_url };
+                let federation =
+                    anthropic_federation::Federation::configured(upstream).ok_or(error)?;
+                let base = if upstream.base_url.is_empty() {
+                    DEFAULT_BASE
+                } else {
+                    &upstream.base_url
+                };
                 Auth::Federated(federation.access(gateway, upstream, base).await?)
             }
             Err(error) => return Err(error),
@@ -523,8 +542,13 @@ pub(super) async fn call(
     let mut tool_names = Vec::new();
     if subscription {
         anthropic_oauth::wire_body(&mut body_wire);
-        tool_names.extend(body["tools"].as_array().into_iter().flatten()
-            .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_owned)));
+        tool_names.extend(
+            body["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_owned)),
+        );
     }
     let mut request = gateway
         .client
@@ -540,10 +564,15 @@ pub(super) async fn call(
         Auth::Kimi(token) => request.header("x-api-key", token),
         Auth::Federated(token) | Auth::OAuth(token) => request.bearer_auth(token),
     };
-    let mut betas: Vec<_> = body_wire["betas"].as_array().into_iter().flatten()
-        .filter_map(Value::as_str).collect();
+    let mut betas: Vec<_> = body_wire["betas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     if subscription {
-        request = request.header("user-agent", "claude-cli/2.1.280")
+        request = request
+            .header("user-agent", "claude-cli/2.1.280")
             .header("x-app", "cli")
             .header("anthropic-dangerous-direct-browser-access", "true");
         betas.splice(0..0, ["claude-code-20250219", "oauth-2025-04-20"]);
@@ -564,7 +593,11 @@ pub(super) async fn call(
     native_stream::translate(response, body, move |mut event| {
         if event["type"] == "content_block_start" {
             if event["content_block"]["type"] == "fallback" {
-                return if received_content { Err(()) } else { Ok(json!({})) };
+                return if received_content {
+                    Err(())
+                } else {
+                    Ok(json!({}))
+                };
             }
             received_content = true;
             if subscription {
@@ -572,7 +605,8 @@ pub(super) async fn call(
             }
         }
         translate(event)
-    }).await
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -604,7 +638,8 @@ mod tests {
         let root = crate::router::tests::temp();
         let gateway = crate::router::tests::gateway(&root, Router::new());
         let upstream = Upstream {
-            provider: PROVIDER.into(), base_url: base,
+            provider: PROVIDER.into(),
+            base_url: base,
             provider_credentials: json!({"type":"oauth","access":"sk-ant-oat-fixture",
                 "refresh":"fixture-refresh","expires":4_102_444_800_000i64}),
             ..Default::default()
@@ -612,10 +647,15 @@ mod tests {
         let body = json!({"model":"claude-haiku-4-5","messages":[
             {"role":"system","content":"Project instruction"},{"role":"user","content":"Read the fixture"}],
             "tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}}]});
-        let result = super::super::response(&gateway, &upstream, "chat", body).await.unwrap();
+        let result = super::super::response(&gateway, &upstream, "chat", body)
+            .await
+            .unwrap();
         assert_eq!(result.status(), 200);
-        let output:Value = result.json().await.unwrap();
-        assert_eq!(output["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "read");
+        let output: Value = result.json().await.unwrap();
+        assert_eq!(
+            output["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+            "read"
+        );
         server.abort();
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -636,16 +676,25 @@ mod tests {
         assert_eq!(wire["messages"][1]["content"][0]["id"], "call_1");
         assert_eq!(wire["messages"][2]["content"][0]["tool_use_id"], "call_1");
         assert_eq!(wire["messages"][3]["content"][0]["text"], "New instruction");
-        assert_eq!(wire["messages"][4]["content"][0], json!({"type":"text","text":"Prior reasoning"}));
+        assert_eq!(
+            wire["messages"][4]["content"][0],
+            json!({"type":"text","text":"Prior reasoning"})
+        );
         assert_eq!(wire["messages"][5]["output_config"]["effort"], "xhigh");
         let mut older = body.clone();
         older["model"] = json!("claude-haiku-4-5");
         let wire = request(&older, model_for(PROVIDER, &older).unwrap()).unwrap();
-        assert_eq!(wire["system"][0]["text"], "Initial instruction\n\nNew instruction");
+        assert_eq!(
+            wire["system"][0]["text"],
+            "Initial instruction\n\nNew instruction"
+        );
         let mut fable = body;
         fable["model"] = json!("claude-fable-5");
         let wire = request(&fable, model_for(PROVIDER, &fable).unwrap()).unwrap();
-        assert_eq!(wire["fallbacks"], json!([{"model":"claude-opus-4-8"},{"model":"claude-opus-5"}]));
+        assert_eq!(
+            wire["fallbacks"],
+            json!([{"model":"claude-opus-4-8"},{"model":"claude-opus-5"}])
+        );
         assert_eq!(wire["betas"], json!(["server-side-fallback-2026-07-01"]));
     }
 
@@ -681,10 +730,19 @@ mod tests {
             ..Default::default()
         };
         let catalog: Value = super::super::response(&gateway, &upstream, "models", json!({}))
-            .await.unwrap().json().await.unwrap();
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         let rows = catalog["models"].as_array().unwrap();
         assert_eq!(rows.len(), 401);
-        assert_eq!(rows.iter().filter(|row| row["id"] == "anthropic/claude-fable-5.1").count(), 1);
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row["id"] == "anthropic/claude-fable-5.1")
+                .count(),
+            1
+        );
         for stream in [false, true] {
             if stream {
                 upstream.provider_credentials = json!({"type":"oauth","access":"openrouter-fixture",
@@ -694,7 +752,9 @@ mod tests {
                 {"role":"system","content":"First"},{"role":"user","content":"Hi"},
                 {"role":"developer","content":"Second"}],
                 "temperature":0.5,"max_tokens":64,"reasoning_effort":"low","stream":stream});
-            let result = super::super::response(&gateway, &upstream, "chat", body).await.unwrap();
+            let result = super::super::response(&gateway, &upstream, "chat", body)
+                .await
+                .unwrap();
             assert_eq!(result.status(), 200);
             let output = result.text().await.unwrap();
             assert!(output.contains("OpenRouter reply"));

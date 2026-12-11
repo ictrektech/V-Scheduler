@@ -95,13 +95,6 @@ RUN set -eux; \
     install -m 0755 /tmp/registry-extract/registry /out/registry; \
     /out/registry --version
 
-FROM node:24-bookworm-slim AS providers
-WORKDIR /build/providers
-COPY providers/package*.json ./
-RUN npm ci --omit=dev --ignore-scripts
-COPY providers/worker.mjs providers/catalog.json providers/presets.json ./
-COPY providers/LICENSE.pi-reference ./LICENSE.pi-reference
-
 FROM ${RUST_BUILD_IMAGE} AS scheduler-core
 WORKDIR /build/backend
 RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends \
@@ -123,6 +116,8 @@ RUN --mount=type=secret,id=feishu_inference_catalog,mode=0400 \
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-catalog-only
 COPY --from=scheduler-core /build/target/release/v-scheduler /usr/local/bin/v-scheduler
 COPY --from=scheduler-image-catalog --chmod=0400 /out/feishu-inference-images.json /opt/v-scheduler/feishu-inference-images.json
+RUN rm -rf /usr/local/bin/node /opt/v-scheduler/providers/node_modules && \
+    rm -f /opt/v-scheduler/providers/worker.mjs /opt/v-scheduler/providers/bridge.mjs
 
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-frontend
 RUN --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
@@ -138,7 +133,6 @@ RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-schedul
     --mount=type=bind,from=scheduler-image-catalog,source=/out/feishu-inference-images.json,target=/tmp/new-catalog \
     --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
     --mount=type=bind,source=config/app-calibrations.json,target=/tmp/new-calibrations \
-    --mount=type=bind,source=providers/worker.mjs,target=/tmp/new-worker \
     --mount=type=bind,source=backend/platform/components/image-hub/frontend/public,target=/tmp/new-image-hub-client \
     install -m 0755 /tmp/new-scheduler /usr/local/bin/v-scheduler && \
     install -m 0400 /tmp/new-catalog /opt/v-scheduler/feishu-inference-images.json && \
@@ -148,8 +142,8 @@ RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-schedul
     cp -a /tmp/new-image-hub-client/clients/. /opt/v-scheduler/image-hub-ui/clients/ && \
     install -m 0644 /tmp/new-image-hub-client/image-hub.sh /opt/v-scheduler/image-hub-ui/image-hub.sh && \
     install -m 0644 /tmp/new-calibrations /opt/v-scheduler/app-calibrations.json && \
-    rm -f /opt/v-scheduler/providers/bridge.mjs /usr/local/bin/keepalived-entrypoint.sh /etc/keepalived/notify.sh && \
-    install -m 0644 /tmp/new-worker /opt/v-scheduler/providers/worker.mjs
+    rm -rf /usr/local/bin/node /opt/v-scheduler/providers/node_modules && \
+    rm -f /opt/v-scheduler/providers/worker.mjs /opt/v-scheduler/providers/bridge.mjs /usr/local/bin/keepalived-entrypoint.sh /etc/keepalived/notify.sh
 
 FROM scheduler-core AS scheduler-node-manager-build
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
@@ -193,9 +187,7 @@ RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
 
 FROM debian:bookworm-slim
 RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update && apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ca-certificates curl bzip2 xz-utils libstdc++6 keepalived iproute2 libgpgme11 libsqlite3-0 && rm -rf /var/lib/apt/lists/*
-COPY --from=providers /usr/local/bin/node /usr/local/bin/node
-COPY --from=providers /usr/local/LICENSE /opt/v-scheduler/providers/NODE-LICENSE
-COPY --from=providers /build/providers /opt/v-scheduler/providers
+COPY providers/LICENSE.pi-reference /opt/v-scheduler/providers/LICENSE.pi-reference
 COPY providers/models-dev/LICENSE.* /opt/v-scheduler/providers/licenses/
 COPY --from=backend /build/target/release/v-scheduler /usr/local/bin/v-scheduler
 COPY --from=scheduler-image-catalog --chmod=0400 /out/feishu-inference-images.json /opt/v-scheduler/feishu-inference-images.json

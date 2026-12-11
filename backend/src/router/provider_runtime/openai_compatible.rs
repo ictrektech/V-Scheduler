@@ -91,20 +91,10 @@ pub(super) fn provider(
     if operation == "models" {
         return (!azure).then_some(provider);
     }
-    let model = provider
+    provider
         .models
         .iter()
-        .find(|model| body["model"] == model.id)?;
-    body["messages"]
-        .as_array()?
-        .iter()
-        .all(|message| {
-            let role = message["role"].as_str().unwrap_or_default();
-            let image = message["content"]
-                .as_array()
-                .is_some_and(|content| content.iter().any(|part| part["type"] == "image_url"));
-            !image || model.vision && role == "user"
-        })
+        .any(|model| body["model"] == model.id)
         .then_some(provider)
 }
 
@@ -159,12 +149,21 @@ fn apply_cache(wire: &mut Value) {
     }
 }
 
-fn messages(context: &Value, developer: bool, needs_reasoning: bool, mid_conversation: bool) -> Vec<Value> {
+fn messages(
+    context: &Value,
+    developer: bool,
+    needs_reasoning: bool,
+    mid_conversation: bool,
+) -> Vec<Value> {
     let mut instructions = Vec::new();
     let mut messages = Vec::new();
+    let mut tool_images = Vec::new();
     let instruction_role = if developer { "developer" } else { "system" };
     for message in context["messages"].as_array().unwrap() {
         let role = message["role"].as_str().unwrap_or_default();
+        if role != "toolResult" {
+            flush_tool_images(&mut messages, &mut tool_images);
+        }
         if role == "system" {
             let text = message["content"].as_str().unwrap_or_default();
             if !text.is_empty() {
@@ -218,14 +217,22 @@ fn messages(context: &Value, developer: bool, needs_reasoning: bool, mid_convers
             }
             "toolResult" => {
                 let text = text_parts(content).collect::<Vec<_>>().join("\n");
+                let images = content.iter().filter(|block| block["type"] == "image");
+                let previous = tool_images.len();
+                tool_images.extend(images.map(|block| {
+                    json!({"type":"image_url","image_url":{"url":format!("data:{};base64,{}",
+                        block["mimeType"].as_str().unwrap(), block["data"].as_str().unwrap())}})
+                }));
                 messages.push(
                     json!({"role":"tool","tool_call_id":tool_id::chat(&message["toolCallId"]),
-                    "content":if text.is_empty() { "(no tool output)" } else { &text }}),
+                    "content":if !text.is_empty() { &text }
+                      else if tool_images.len() > previous { "(see attached image)" } else {"(no tool output)"}}),
                 );
             }
             _ => {}
         }
     }
+    flush_tool_images(&mut messages, &mut tool_images);
     if !instructions.is_empty() {
         messages.insert(
             0,
@@ -234,6 +241,15 @@ fn messages(context: &Value, developer: bool, needs_reasoning: bool, mid_convers
         );
     }
     messages
+}
+
+fn flush_tool_images(messages: &mut Vec<Value>, images: &mut Vec<Value>) {
+    if !images.is_empty() {
+        let mut content = Vec::with_capacity(images.len() + 1);
+        content.push(json!({"type":"text","text":"Attached image(s) from tool result:"}));
+        content.append(images);
+        messages.push(json!({"role":"user","content":content}));
+    }
 }
 
 fn reasoning<'a>(model: &'a Model, requested: Option<&str>) -> Option<&'a str> {
@@ -277,7 +293,7 @@ impl Provider {
     }
 
     fn request(&self, body: &Value, model: &Model) -> Api<Value> {
-        let metadata = json!({"api":"openai-completions","provider":self.id,"id":model.id});
+        let metadata = json!({"api":"openai-completions","provider":self.id,"id":model.id,"vision":model.vision});
         let context = context(body, &metadata).map_err(|error| Failure::new(400, &error))?;
         let options = options(body, &metadata).map_err(|error| Failure::new(400, &error))?;
         let messages = messages(
@@ -539,26 +555,36 @@ mod tests {
 
     #[test]
     fn chat_transports_use_the_catalog_instruction_placement() {
-        let input = |id| json!({"model":id,"messages":[
-            {"role":"system","content":"Initial"},
-            {"role":"user","content":"Question"},
-            {"role":"developer","content":"Update"}
-        ]});
+        let input = |id| {
+            json!({"model":id,"messages":[
+                {"role":"system","content":"Initial"},
+                {"role":"user","content":"Question"},
+                {"role":"developer","content":"Update"}
+            ]})
+        };
         for (name, id, expected) in [
-            ("openrouter","openai/gpt-5.5",true),
-            ("groq","llama-3.1-8b-instant",false),
+            ("openrouter", "openai/gpt-5.5", true),
+            ("groq", "llama-3.1-8b-instant", false),
         ] {
-            let upstream = Upstream {provider:name.into(),api_key:"fixture".into(),..Default::default()};
+            let upstream = Upstream {
+                provider: name.into(),
+                api_key: "fixture".into(),
+                ..Default::default()
+            };
             let body = input(id);
-            let transport = provider(&upstream,"chat",&body).unwrap();
-            let model = transport.models.iter().find(|model| model.id==id).unwrap();
-            let wire = transport.request(&body,model).unwrap();
+            let transport = provider(&upstream, "chat", &body).unwrap();
+            let model = transport
+                .models
+                .iter()
+                .find(|model| model.id == id)
+                .unwrap();
+            let wire = transport.request(&body, model).unwrap();
             if expected {
-                assert_eq!(wire["messages"][0]["content"],"Initial");
-                assert_eq!(wire["messages"][2]["content"],"Update");
+                assert_eq!(wire["messages"][0]["content"], "Initial");
+                assert_eq!(wire["messages"][2]["content"], "Update");
             } else {
-                assert_eq!(wire["messages"][0]["content"],"Initial\n\nUpdate");
-                assert_eq!(wire["messages"].as_array().unwrap().len(),2);
+                assert_eq!(wire["messages"][0]["content"], "Initial\n\nUpdate");
+                assert_eq!(wire["messages"].as_array().unwrap().len(), 2);
             }
         }
     }

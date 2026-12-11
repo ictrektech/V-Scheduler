@@ -1,5 +1,4 @@
-//! Opt-in pi-ai boundary. One isolated child per operation keeps provider
-//! credentials out of process arguments and prevents cross-owner SDK env reuse.
+//! Native provider discovery, authentication, and inference behind the existing pi protocol.
 mod anthropic;
 mod anthropic_federation;
 mod anthropic_oauth;
@@ -17,11 +16,11 @@ mod opencode;
 mod openai_compatible;
 mod openai_responses;
 mod radius;
+mod responses_oauth;
 mod tool_id;
 
 use super::*;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use std::collections::HashMap;
 use std::sync::{OnceLock, Weak};
 
@@ -140,54 +139,104 @@ pub(super) async fn response(g:&Gateway,u:&Upstream,operation:&str,body:Value)->
     if openai_responses::supports(u,operation,&body) {
         return openai_responses::call(g,u,operation,body).await;
     }
-    let lock=auth_lock(scope(u));let mut guard=Some(lock.lock().await);
-    let worker=env("V_SCHEDULER_PROVIDER_RUNTIME","/opt/v-scheduler/providers/worker.mjs");
-    let adapter = match std::env::var_os("V_SCHEDULER_ADAPTER_BINARY") {
-        Some(path) => PathBuf::from(path),
-        None => std::env::current_exe()
-            .map_err(|_| Failure::new(503, "Rust provider adapter executable unavailable"))?,
-    };
-    let mut child=tokio::process::Command::new(env("V_SCHEDULER_PROVIDER_NODE","node"))
-        .arg(worker).env_clear().env("PATH","/usr/local/bin:/usr/bin:/bin")
-        .env("HOME","/nonexistent").env("NODE_ENV","production")
-        .env("V_SCHEDULER_ADAPTER_BINARY", adapter)
-        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null()).kill_on_drop(true).spawn()
-        .map_err(|_|Failure::new(503,"native provider runtime unavailable"))?;
-    let input=json!({"operation":operation,"provider":u.provider,"base_url":u.base_url,
-        "api_key":u.api_key,"credential":u.provider_credentials,"credential_path":credential_path(g,u),"body":body});
-    let mut stdin=child.stdin.take().unwrap();
-    stdin.write_all(&serde_json::to_vec(&input).unwrap()).await.map_err(|_|Failure::new(502,"native provider input failed"))?;
-    drop(stdin);
-    let mut reader=BufReader::new(child.stdout.take().unwrap());
-    let header=tokio::time::timeout(Duration::from_secs(120),async {
-        loop {
-            let mut line=String::new();
-            if reader.read_line(&mut line).await.map_err(|_|Failure::new(502,"native provider response failed"))?==0 {return Err(Failure::new(502,"native provider exited before response"));}
-            let frame:Value=serde_json::from_str(&line).map_err(|_|Failure::new(502,"invalid native provider response"))?;
-            if frame["ready"]==true {guard.take();continue;}
-            return Ok(frame);
+    if operation == "models" {
+        if u.provider_credentials["type"] == "oauth" && u.provider_credentials["env"].is_null() {
+            return Err(upstream_failure(401, "native provider OAuth credentials are unsupported or incomplete"));
         }
-    }).await.map_err(|_|Failure::new(504,"native provider response timed out"))??;
-    drop(guard);
-    let status=header["status"].as_u64().filter(|v|(100..=599).contains(v)).unwrap_or(502) as u16;
-    let content_type=if header["content_type"]=="text/event-stream" {"text/event-stream"}else{"application/json"};
-    let stream=futures_util::stream::unfold((reader,child),|(mut reader,mut child)|async move {
-        let mut buffer=vec![0u8;16*1024];
-        match reader.read(&mut buffer).await {
-            Ok(0)=>{let _=child.wait().await;None},
-            Ok(n)=>{buffer.truncate(n);Some((Ok::<_,std::io::Error>(buffer),(reader,child)))},
-            Err(e)=>Some((Err(e),(reader,child))),
-        }
-    });
-    let response=axum::http::Response::builder().status(status).header("content-type",content_type)
-        .body(reqwest::Body::wrap_stream(stream)).unwrap();
-    Ok(reqwest::Response::from(response))
+        return Err(Failure::new(400, "unsupported provider credential settings"));
+    }
+    let metadata = json!({"provider":u.provider,"id":body["model"]});
+    crate::provider_adapter::context(&body,&metadata)
+        .map_err(|error| Failure::new(400,&error))?;
+    Err(Failure::new(404, "model or input is unsupported by this native provider connection"))
 }
 
 #[cfg(test)]
 mod classifiers {
     use super::*;
+    use std::collections::HashSet;
+
+    #[tokio::test]
+    async fn every_public_native_provider_resolves_discovery_without_a_worker() {
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let providers: Vec<String> = serde_json::from_str(include_str!("../../../providers/catalog.json")).unwrap();
+        assert_eq!(providers.iter().collect::<HashSet<_>>().len(), providers.len());
+        for provider in providers {
+            let upstream = Upstream {provider:provider.clone(), ..Default::default()};
+            let failure = response(&gateway,&upstream,"models",json!({})).await.unwrap_err();
+            assert_eq!(failure.status, 401, "{provider}");
+        }
+        let qwen = Upstream {provider:"qwen-token-plan".into(),api_key:"fixture".into(),..Default::default()};
+        let individual = Upstream {provider:"qwen-token-plan-individual".into(),api_key:"fixture".into(),..Default::default()};
+        let catalog = models(&gateway,&qwen).await.unwrap();
+        let individual = models(&gateway,&individual).await.unwrap();
+        let ids: HashSet<_> = catalog.iter().map(|model| &model.id).collect();
+        assert_eq!(catalog.len(), ids.len());
+        assert!(individual.iter().all(|model| ids.contains(&model.id)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn native_stream_closes_upstream_on_disconnect_and_redacts_http_failures() {
+        use futures_util::StreamExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (disconnect, disconnected) = tokio::sync::oneshot::channel();
+        let disconnect = Arc::new(Mutex::new(Some(disconnect)));
+        struct NotifyDrop(Option<tokio::sync::oneshot::Sender<()>>);
+        impl Drop for NotifyDrop {
+            fn drop(&mut self) {
+                if let Some(reply) = self.0.take() {
+                    let _ = reply.send(());
+                }
+            }
+        }
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let app = Router::new().route("/v1/chat/completions", axum::routing::post({
+            let requests = requests.clone();
+            move |headers:HeaderMap, axum::Json(input):axum::Json<Value>| {
+                let requests = requests.clone();
+                let disconnect = disconnect.clone();
+                async move {
+                    assert_eq!(headers["authorization"], "Bearer fixture-native-secret");
+                    requests.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+                    if let Ok(status) = text(&input["messages"][0]["content"][0],"text").parse::<u16>() {
+                        return (axum::http::StatusCode::from_u16(status).unwrap(),
+                            "never show fixture-native-secret").into_response();
+                    }
+                    let guard = NotifyDrop(disconnect.lock().unwrap().take());
+                    let first = futures_util::stream::once(async {
+                        Ok::<_,std::io::Error>(axum::body::Bytes::from_static(b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"started\"}}]}\n\n"))
+                    });
+                    let hold = futures_util::stream::unfold(guard, |guard| async move {
+                        let reply = std::future::pending().await;
+                        drop(guard);
+                        reply
+                    });
+                    ([( "content-type","text/event-stream")],Body::from_stream(first.chain(hold))).into_response()
+                }
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener,app).await.unwrap() });
+        let root = crate::router::tests::temp();
+        let gateway = crate::router::tests::gateway(&root, Router::new());
+        let upstream = Upstream {provider:"deepseek".into(),api_key:"fixture-native-secret".into(),
+            base_url:format!("http://{address}/v1"),..Default::default()};
+        let query = |prompt:&str| json!({"model":"deepseek-flash","messages":[{"role":"user","content":prompt}],"stream":true});
+        for status in [401,429] {
+            let reply = response(&gateway,&upstream,"chat",query(&status.to_string())).await.unwrap();
+            assert_eq!(reply.status().as_u16(),status);
+            assert!(!reply.text().await.unwrap().contains("fixture-native-secret"));
+        }
+        let reply = response(&gateway,&upstream,"chat",query("begin")).await.unwrap();
+        assert_eq!(reply.status(),200);
+        drop(reply);
+        tokio::time::timeout(Duration::from_secs(3),disconnected).await.unwrap().unwrap();
+        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed),3);
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn typesafe_classifier_catalog_is_not_reported_as_chat() {

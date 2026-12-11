@@ -1,11 +1,6 @@
-//! OpenAI request and response translation at the native SDK boundary.
-//! The SDK handles upstream transports and authentication. Its normalized
-//! events are translated here so provider protocol rules live in Rust.
+//! Shared OpenAI request translation, response framing, and provider credential persistence.
 use serde_json::{Map, Value, json};
-use std::{
-    collections::HashMap,
-    io::{BufRead, Write},
-};
+use std::collections::HashMap;
 
 fn nonempty(value: &Value) -> Option<&str> {
     value.as_str().filter(|text| !text.is_empty())
@@ -33,6 +28,27 @@ fn content(value: &Value) -> Result<Vec<Value>, String> {
         }
         Err("unsupported content block".into())
     }).collect()
+}
+
+fn model_content(value: &Value, model: &Value, role: &str) -> Result<Vec<Value>, String> {
+    let blocks = content(value)?;
+    if model["vision"] != false {
+        return Ok(blocks);
+    }
+    let placeholder = if role == "tool" {
+        "(tool image omitted: model does not support images)"
+    } else {
+        "(image omitted: model does not support images)"
+    };
+    let mut result: Vec<Value> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if block["type"] != "image" {
+            result.push(block);
+        } else if result.last().is_none_or(|last| last["text"] != placeholder) {
+            result.push(json!({"type":"text","text":placeholder}));
+        }
+    }
+    Ok(result)
 }
 
 fn function(tool: &Value) -> Result<&str, String> {
@@ -95,7 +111,7 @@ pub(crate) fn context(body: &Value, model: &Value) -> Result<Value, String> {
                 json!({"role":"system","content":parts.join("\n"),"timestamp":timestamp})
             }
             Some("user") => {
-                json!({"role":"user","content":content(&message["content"])?,"timestamp":timestamp})
+                json!({"role":"user","content":model_content(&message["content"],model,"user")?,"timestamp":timestamp})
             }
             Some("tool") => {
                 let id = message["tool_call_id"].as_str().unwrap_or_default();
@@ -105,7 +121,7 @@ pub(crate) fn context(body: &Value, model: &Value) -> Result<Value, String> {
                     .or_else(|| nonempty(&message["name"]))
                     .unwrap_or("tool");
                 json!({"role":"toolResult","toolCallId":message["tool_call_id"],"toolName":name,
-                       "content":content(&message["content"])?,"isError":false,"timestamp":timestamp})
+                       "content":model_content(&message["content"],model,"tool")?,"isError":false,"timestamp":timestamp})
             }
             Some("assistant") => {
                 let mut blocks = if message["content"].is_null() {
@@ -383,162 +399,9 @@ impl CredentialFile {
     }
 }
 
-#[derive(Default)]
-struct Session {
-    credential: Option<CredentialFile>,
-    adapter: Option<Adapter>,
-}
-
-fn vault_error() -> Value {
-    json!({"status":503,"error":"provider credential store unavailable"})
-}
-
-fn scoped_sdk_environment(value: &Value) -> Option<Map<String, Value>> {
-    let mut env = if value.is_null() {
-        Map::new()
-    } else {
-        value.as_object()?.clone()
-    };
-    env.insert("AWS_MAX_ATTEMPTS".into(), json!("1"));
-    let allowed = [
-        "AWS_",
-        "AZURE_",
-        "GOOGLE_",
-        "GCLOUD_",
-        "CLOUDFLARE_",
-        "OPENAI_",
-        "GITHUB_",
-        "COPILOT_",
-        "RADIUS_",
-    ];
-    let denied = [
-        "FILE",
-        "PROFILE",
-        "PROXY",
-        "ENDPOINT",
-        "SKIP_AUTH",
-        "CREDENTIAL_PROCESS",
-    ];
-    env.iter()
-        .all(|(key, value)| {
-            value.is_string()
-                && allowed.iter().any(|prefix| {
-                    key.strip_prefix(prefix).is_some_and(|suffix| {
-                        !suffix.is_empty()
-                            && suffix.bytes().all(|byte| {
-                                byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
-                            })
-                    })
-                })
-                && denied.iter().all(|part| !key.contains(part))
-        })
-        .then_some(env)
-}
-
-impl Session {
-    fn exchange(&mut self, request: &Value) -> Value {
-        match request["action"].as_str() {
-            Some("initialize") => {
-                let incoming = &request["credential"];
-                let Some(env) = scoped_sdk_environment(&incoming["env"]) else {
-                    return json!({"status":400,"error":"unsupported provider environment key"});
-                };
-                let mut credential = incoming.clone();
-                if incoming["type"] != "oauth" {
-                    let mut fields = incoming.as_object().cloned().unwrap_or_default();
-                    fields.insert("type".into(), json!("api_key"));
-                    let key = incoming["key"]
-                        .as_str()
-                        .or(request["api_key"].as_str())
-                        .unwrap_or("");
-                    fields.insert("key".into(), json!(key));
-                    fields.entry("env").or_insert_with(|| json!({}));
-                    credential = Value::Object(fields);
-                }
-                if let Some(path) = nonempty(&request["path"]) {
-                    let file = CredentialFile::new(path.into());
-                    let Ok(stored) = file.read() else {
-                        return vault_error();
-                    };
-                    self.credential = Some(file);
-                    if !stored.is_null() {
-                        credential = stored;
-                    }
-                }
-                json!({"credential":credential,"env":env})
-            }
-            Some("save_credential") => {
-                if self
-                    .credential
-                    .as_ref()
-                    .is_none_or(|file| file.write(&request["credential"]).is_err())
-                {
-                    return vault_error();
-                }
-                json!({})
-            }
-            Some("configure") => {
-                let body = &request["body"];
-                let model = &request["model"];
-                match (|| {
-                    Ok::<_, String>(
-                        json!({"context":context(body,model)?,"options":options(body,model)?}),
-                    )
-                })() {
-                    Ok(value) => {
-                        self.adapter = Some(Adapter::new(body.clone()));
-                        value
-                    }
-                    Err(error) => json!({"status":400,"error":error}),
-                }
-            }
-            Some("event") => self
-                .adapter
-                .as_mut()
-                .map(|adapter| json!({"output":adapter.event(&request["event"])}))
-                .unwrap_or_else(
-                    || json!({"status":502,"error":"Rust provider adapter was not configured"}),
-                ),
-            _ => json!({"status":502,"error":"Unknown Rust provider adapter request"}),
-        }
-    }
-}
-
-/// Private stream with the SDK. The adapter owns provider credential files and
-/// the chat protocol. It only emits protocol data and sanitized failures.
-pub fn run() -> anyhow::Result<()> {
-    let mut stdout = std::io::stdout().lock();
-    let mut session = Session::default();
-    for line in std::io::stdin().lock().lines() {
-        let request: Value = serde_json::from_str(&line?)?;
-        writeln!(stdout, "{}", session.exchange(&request))?;
-        stdout.flush()?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sdk_environment_does_not_accept_configuration_overrides() {
-        let accepted = scoped_sdk_environment(&json!({
-            "AWS_ACCESS_KEY_ID": "fixture", "AWS_MAX_ATTEMPTS": "9"
-        }))
-        .unwrap();
-        assert_eq!(accepted["AWS_MAX_ATTEMPTS"], "1");
-        for key in [
-            "AWS_PROFILE",
-            "AWS_ENDPOINT_URL",
-            "GOOGLE_APPLICATION_CREDENTIALS_FILE",
-            "HTTP_PROXY",
-            "AWS_",
-            "OPENAI_lowercase",
-        ] {
-            assert!(scoped_sdk_environment(&json!({(key):"fixture"})).is_none());
-        }
-    }
 
     #[test]
     fn preserves_multimodal_messages_and_tool_history() {
@@ -564,6 +427,24 @@ mod tests {
             )
             .unwrap_err()
             .contains("base64")
+        );
+    }
+
+    #[test]
+    fn text_only_models_keep_placeholders_for_user_and_tool_images() {
+        let image = json!({"type":"image_url","image_url":{"url":"data:image/png;base64,YQ=="}});
+        let input = json!({"messages":[{"role":"user","content":[image.clone(),image.clone()]},
+            {"role":"tool","tool_call_id":"fixture","content":[{"type":"text","text":"result"},image]}]});
+        let context = context(&input, &json!({"vision":false})).unwrap();
+        assert_eq!(
+            context["messages"][0]["content"],
+            json!([{
+                "type":"text","text":"(image omitted: model does not support images)"
+            }])
+        );
+        assert_eq!(
+            context["messages"][1]["content"][1]["text"],
+            "(tool image omitted: model does not support images)"
         );
     }
 

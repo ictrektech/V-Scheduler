@@ -38,8 +38,6 @@ enum Mode {
     #[command(hide = true)]
     KeepalivedNotify { state: String, file: String },
     #[command(hide = true)]
-    ProviderAdapter,
-    #[command(hide = true)]
     BedrockProvider,
     #[command(hide = true)]
     PrepareImageCatalogConfig { input: PathBuf, output: PathBuf },
@@ -92,7 +90,6 @@ fn main() -> anyhow::Result<()> {
 async fn run(command: Mode) -> anyhow::Result<()> {
     match command {
         Mode::Keepalived | Mode::KeepalivedCheck { .. } | Mode::KeepalivedNotify { .. } => unreachable!(),
-        Mode::ProviderAdapter => provider_adapter::run(),
         Mode::BedrockProvider => router::run_bedrock_provider().await,
         Mode::PrepareImageCatalogConfig { input, output } => controller::prepare_image_catalog_config(&input, &output),
         Mode::PreparePgv => pgv_handoff::run(),

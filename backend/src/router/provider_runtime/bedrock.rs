@@ -18,7 +18,7 @@ use aws_smithy_types::{Document, Number, body::SdkBody};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use std::process::Stdio;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 const ID: &str = "amazon-bedrock";
 const PROTOCOL: &str = "bedrock-converse-stream";
@@ -44,6 +44,7 @@ const ENV: &[&str] = &[
     "AWS_EC2_METADATA_DISABLED",
     "AWS_USE_FIPS_ENDPOINT",
     "AWS_USE_DUALSTACK_ENDPOINT",
+    "AWS_MAX_ATTEMPTS",
     "AWS_BEDROCK_FORCE_HTTP1",
     "http_proxy",
     "https_proxy",
@@ -129,28 +130,11 @@ pub(super) async fn call(
     }
     let model = model_for(&body["model"])
         .ok_or_else(|| Failure::new(404, "model is absent from native provider catalog"))?;
-    let metadata = json!({"api":PROTOCOL,"id":model.id,"provider":ID});
+    let metadata = json!({"api":PROTOCOL,"id":model.id,"provider":ID,"vision":model.input.iter().any(|part| part=="image")});
     let context = crate::provider_adapter::context(&body, &metadata)
         .map_err(|error| Failure::new(400, &error))?;
     let options = crate::provider_adapter::options(&body, &metadata)
         .map_err(|error| Failure::new(400, &error))?;
-    if !model.input.iter().any(|input| input == "image")
-        && context["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|message| {
-                message["content"]
-                    .as_array()
-                    .is_some_and(|content| content.iter().any(|part| part["type"] == "image"))
-            })
-    {
-        return Err(Failure::new(
-            400,
-            "native model does not accept image input",
-        ));
-    }
-
     let executable = std::env::var_os("V_SCHEDULER_ADAPTER_BINARY")
         .map(PathBuf::from)
         .or_else(|| std::env::current_exe().ok())
