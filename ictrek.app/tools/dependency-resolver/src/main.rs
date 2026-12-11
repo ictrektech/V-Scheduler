@@ -1,0 +1,178 @@
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use serde_yaml::Mapping;
+use std::{collections::BTreeMap, env, fs, path::Path, time::Duration};
+
+const GITHUB_API: &str = "https://api.github.com";
+
+#[derive(Deserialize)]
+struct CatalogApp {
+    id: String,
+    latest_version: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Catalog {
+    code: i64,
+    data: Vec<CatalogApp>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    published_at: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+fn is_version(value: &str) -> bool {
+    let parts: Vec<_> = value.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn published_release(id: &str, release: Release) -> Result<String> {
+    let version = release
+        .tag_name
+        .strip_prefix('v')
+        .unwrap_or(&release.tag_name);
+    ensure!(
+        is_version(version)
+            && !release.draft
+            && !release.prerelease
+            && release
+                .published_at
+                .as_deref()
+                .is_some_and(|date| !date.is_empty()),
+        "{id}: no supported published Release version"
+    );
+    ensure!(
+        release
+            .assets
+            .iter()
+            .any(|asset| asset.name.ends_with("_pull.tar")),
+        "{id}: published Release has no VOS pull package"
+    );
+    Ok(version.to_owned())
+}
+
+fn apply_requirements(
+    dependencies: &mut [serde_yaml::Value],
+    repositories: &BTreeMap<String, String>,
+    mut lookup: impl FnMut(&str, &str) -> Result<String>,
+) -> Result<Vec<(String, String)>> {
+    let mut resolved = Vec::with_capacity(dependencies.len());
+    for dependency in dependencies.iter() {
+        let id = dependency["id"]
+            .as_str()
+            .context("dependency is missing its app ID")?;
+        let repo = repositories
+            .get(id)
+            .filter(|repo| !repo.is_empty())
+            .with_context(|| format!("{id}: dependency release repository is not configured"))?;
+        resolved.push((id.to_owned(), lookup(id, repo)?));
+    }
+    for (dependency, (_, version)) in dependencies.iter_mut().zip(&resolved) {
+        dependency["version"] = serde_yaml::Value::String(format!(">={version}"));
+    }
+    Ok(resolved)
+}
+
+fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str) -> Result<()> {
+    let mut manifest: Mapping = serde_yaml::from_slice(&fs::read(manifest_path)?)?;
+    let Some(dependencies) = manifest
+        .get_mut("dependencies")
+        .and_then(|d| d.get_mut("apps"))
+    else {
+        return Ok(());
+    };
+    let dependencies = dependencies
+        .as_sequence_mut()
+        .context("dependencies.apps must be a list")?;
+    if dependencies.is_empty() {
+        return Ok(());
+    }
+    let repositories = serde_json::from_slice(&fs::read(repository_path)?)?;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("V-Scheduler VOS package")
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let catalog = env::var("VOS_DEPENDENCY_CATALOG_URL")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(|base| -> Result<_> {
+            let url = format!("{}/api/appstore/apps", base.trim_end_matches('/'));
+            let catalog: Catalog = client.get(url).send()?.error_for_status()?.json()?;
+            ensure!(
+                catalog.code == 0,
+                "App Store dependency catalog is unavailable"
+            );
+            Ok(catalog
+                .data
+                .into_iter()
+                .map(|app| (app.id, app.latest_version))
+                .collect::<BTreeMap<_, _>>())
+        })
+        .transpose()?;
+    let token = env::var("VOS_DEPENDENCY_RELEASE_TOKEN")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or_else(|| env::var("GH_TOKEN").ok())
+        .filter(|value| !value.is_empty());
+    let versions = apply_requirements(dependencies, &repositories, |id, repo| {
+        if let Some(catalog) = &catalog {
+            let version = catalog
+                .get(id)
+                .and_then(Option::as_deref)
+                .filter(|version| is_version(version))
+                .with_context(|| format!("{id}: no published App Store version"))?;
+            return Ok(version.to_owned());
+        }
+        let mut request = client
+            .get(format!(
+                "{}/repos/{repo}/releases/latest",
+                api.trim_end_matches('/')
+            ))
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(token) = &token {
+            request = request.bearer_auth(token);
+        }
+        published_release(id, request.send()?.error_for_status()?.json()?)
+    })?;
+    fs::write(manifest_path, serde_yaml::to_string(&manifest)?)?;
+    for (id, version) in versions {
+        println!("Dependency resolved: {id} published={version} package=>={version}");
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [manifest, flag, repositories] if flag == "--repositories" => {
+            resolve_dependencies(Path::new(manifest), Path::new(repositories), GITHUB_API)
+        }
+        [manifest, repo_flag, repositories, api_flag, endpoint]
+            if repo_flag == "--repositories" && api_flag == "--api-url" =>
+        {
+            resolve_dependencies(
+                Path::new(manifest),
+                Path::new(repositories),
+                endpoint.to_str().context("invalid API URL")?,
+            )
+        }
+        _ => bail!("usage: vos-dependency-resolver MANIFEST --repositories FILE [--api-url URL]"),
+    }
+}

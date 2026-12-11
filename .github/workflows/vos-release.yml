@@ -64,13 +64,17 @@ jobs:
           }
           EOF
 
-      - name: Install dependency resolver
+      - name: Test package dependency resolution and manifest validation
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
         run: |
+          cargo test --locked --manifest-path ictrek.app/tools/dependency-resolver/Cargo.toml
           python3 -m pip install 'PyYAML==6.0.3'
           python3 -m unittest discover -s ictrek.app/scripts -p 'test_*.py'
 
       - name: Build pull-mode package
         env:
+          PACKAGE_TOOLS_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
           APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
         run: |

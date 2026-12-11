@@ -396,6 +396,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+require_cmd cargo
 require_cmd curl
 require_cmd python3
 require_cmd tar
@@ -455,8 +456,9 @@ for file in manifest.yml configs.yml routers.yml; do
     render_text_file "${SRC_DIR}/${file}" "${STAGE_DIR}/${file}"
   fi
 done
-python3 "${ROOT_DIR}/scripts/resolve_dependencies.py" "${STAGE_DIR}/manifest.yml" \
-  --repositories "${ROOT_DIR}/dependency-releases.json"
+CARGO_TARGET_DIR="${PACKAGE_TOOLS_TARGET_DIR:-${DIST_DIR}/package-tools}" \
+  cargo run --quiet --locked --manifest-path "${ROOT_DIR}/tools/dependency-resolver/Cargo.toml" -- \
+    "${STAGE_DIR}/manifest.yml" --repositories "${ROOT_DIR}/dependency-releases.json"
 cp "${SRC_DIR}/icon.png" "${STAGE_DIR}/icon.png"
 render_text_file "${SRC_DIR}/README.zh-CN.md" "${STAGE_DIR}/README.zh-CN.md"
 if [[ -f "${SRC_DIR}/README.en.md" ]]; then
