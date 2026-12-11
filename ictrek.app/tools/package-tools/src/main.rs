@@ -1,6 +1,7 @@
 mod api_documentation;
 mod feishu;
 mod package;
+mod rust_builder;
 mod template;
 mod version;
 
@@ -167,6 +168,9 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, root] if action == "publish-rust-builder" => {
+            rust_builder::publish(Path::new(root))
+        }
         [action, root, options @ ..] if action == "package" => {
             package::run(Path::new(root), options)
         }
