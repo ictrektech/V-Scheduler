@@ -1,4 +1,8 @@
 {
+  "Jetson 节点的 GPU 监控部署会自动使用节点已有的 NVIDIA 驱动库。已有部署报 20734 时，请在节点监控中点击「部署 / 重新部署」，并确认 GPU 指标可用。监控接口、字段和权限保持不变。": [
+    "GPU monitoring on Jetson uses the node’s installed NVIDIA driver libraries automatically. If an existing deployment reports 20734, select Deploy / Redeploy in Node Monitoring and check that GPU metrics are available. The monitoring endpoints, fields and permissions are unchanged.",
+    "Jetson 節點的 GPU 監控部署會自動使用節點已有的 NVIDIA 驅動程式庫。既有部署回報 20734 時，請在節點監控中點選「部署 / 重新部署」，並確認 GPU 指標可用。監控介面、欄位和權限維持不變。"
+  ],
   "内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。": [
     "If the upstream fails, bundled public monitoring images retry matching mirrors from the built-in catalog without changing image names. Custom images do not use public mirrors automatically; cancelling a download stops fallback.",
     "内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。"

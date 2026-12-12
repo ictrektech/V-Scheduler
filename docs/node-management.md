@@ -98,6 +98,10 @@ Downloads reuse the image service’s saved registry authentication and proxy co
 
 Monitoring dependencies use Node Management’s image transfer module and the saved SSH or local channel to load Docker images. Target nodes only need Docker: socat, skopeo and insecure-registry configuration are unnecessary. The controller registry can keep its loopback binding without depending on a host IP. API paths, fields and permissions are unchanged.
 
+Jetson 节点的 GPU 监控部署会自动使用节点已有的 NVIDIA 驱动库。已有部署报 20734 时，请在节点监控中点击「部署 / 重新部署」，并确认 GPU 指标可用。监控接口、字段和权限保持不变。
+
+GPU monitoring on Jetson uses the node’s installed NVIDIA driver libraries automatically. If an existing deployment reports 20734, select Deploy / Redeploy in Node Monitoring and check that GPU metrics are available. The monitoring endpoints, fields and permissions are unchanged.
+
 ### API
 
 监控接口与字段保持兼容：管理员使用现有 VOS Bearer 令牌，POST /inference/runtime/nodes/{id}/monitor/deploy 无请求体，GET /inference/runtime/nodes/{id}/monitor 查询组件和步骤。组件状态为 pending、deploying、deployed、failed；steps 的状态为 running、succeeded、failed。ensure-image 步骤现在包含自动下载进度，last_error 保留具体失败原因。

@@ -241,17 +241,24 @@ impl MonitorComponent {
     /// - 系统组件：host 网络 / host pid / 宿主 rootfs 只读挂载；**禁用 cpufreq 采集器**
     ///   （GB10 Grace CPU 上 `cpuinfo_cur_freq` 读取阻塞会使抓取挂起、耗尽 node-exporter
     ///   并发上限后返回 503，见 D-MI-MH-01）；
-    /// - GPU 组件：host 网络 + GPU 运行时（`gpu_flag`）+ NVIDIA 可见性环境变量。
+    /// - GPU 组件：host 网络、GPU 运行时与 NVIDIA 驱动。Jetson 上显式提供
+    ///   L4T 驱动目录，供监控镜像中的 `nvidia-smi` 加载 NVML 及其依赖。
     pub fn run_cmd(&self, gpu_flag: &str) -> String {
         let c = crate::deploy::script::sh_quote(&self.container);
         let img = crate::deploy::script::sh_quote(&self.image);
         if self.gpu {
-            format!(
-                "docker run -d --name {c} --restart=unless-stopped --net=host --pid=host {gpu_flag} \
-                 -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
-                 {img} --web.listen-address=:{} --collect.compute-apps",
+            let script = format!(
+                r#"set --
+if [ -f /etc/nv_tegra_release ] && [ -r /usr/lib/aarch64-linux-gnu/nvidia/libnvidia-ml.so.1 ]; then
+    set -- --mount type=bind,source=/usr/lib/aarch64-linux-gnu/nvidia,target=/opt/v-scheduler-nvml,readonly \
+        -e LD_LIBRARY_PATH=/opt/v-scheduler-nvml:/usr/local/nvidia/lib:/usr/local/nvidia/lib64
+fi
+docker run -d --name {c} --restart=unless-stopped --net=host --pid=host {gpu_flag} \
+    -e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all \
+    "$@" {img} --web.listen-address=:{} --collect.compute-apps"#,
                 self.port
-            )
+            );
+            format!("/bin/sh -c {}", crate::deploy::script::sh_quote(&script))
         } else {
             format!(
                 "docker run -d --name {c} --restart=unless-stopped --net=host --pid=host \
@@ -869,6 +876,21 @@ mod tests {
         assert_eq!(gpu_runtime_flag(r#"{"nvidia":{"path":"nvidia-container-runtime"},"runc":{}}"#), "--runtime=nvidia");
         assert_eq!(gpu_runtime_flag(r#"{"runc":{}}"#), "--gpus all");
         assert_eq!(gpu_runtime_flag(""), "--gpus all");
+    }
+
+    #[test]
+    fn jetson_exporter_uses_the_read_only_host_nvml_directory() {
+        let gpu = MonitorComponent::nvidia_gpu_exporter(DEFAULT_NVIDIA_GPU_EXPORTER_IMAGE, 19835);
+        let command = gpu.run_cmd("--runtime=nvidia");
+        let (detection, docker) = command.split_once("\nfi\n").unwrap();
+        assert!(detection.starts_with("/bin/sh -c 'set --\n"));
+        assert!(detection.contains("[ -f /etc/nv_tegra_release ] && [ -r /usr/lib/aarch64-linux-gnu/nvidia/libnvidia-ml.so.1 ]"));
+        assert!(detection.contains("source=/usr/lib/aarch64-linux-gnu/nvidia,target=/opt/v-scheduler-nvml,readonly"));
+        assert!(detection.contains("LD_LIBRARY_PATH=/opt/v-scheduler-nvml:"));
+        assert!(docker.contains(r#""$@""#));
+
+        let system = MonitorComponent::node_exporter(DEFAULT_NODE_EXPORTER_IMAGE, 19100);
+        assert!(!system.run_cmd("").contains("v-scheduler-nvml"));
     }
 
     #[test]
