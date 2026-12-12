@@ -2,6 +2,8 @@
 
 ## Offline startup
 
+Docker recreates the temporary V-Scheduler runtime directory on cold boot. Sign in to VOS at https://127.0.0.1:1180 on the host and open V-Scheduler from the app drawer.
+
 Once installation has completed and the required images are present locally, booting or restarting the app offline reuses those images without contacting the external registry. Open V-Scheduler from local VOS on a directly connected display; the local interface does not require a LAN address on the physical network adapter. Local dependencies such as PGV must still be ready. Cloud models, remote nodes, and missing images or weights require the relevant network connection. Prepare the target images before first installation or an upgrade. This startup fix does not change Scheduler API paths, authentication, requests, or responses.
 
 Open V-Scheduler from the VOS App Drawer. Direct access uses the existing entry point. Through a remote URL, the interface, embedded pages, and browser API requests keep the device prefix. If an older remote entry shows a VOS sign-in button, select it and confirm in the VOS authorization window to return to the app.

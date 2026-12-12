@@ -1,3 +1,11 @@
+# Match the VOS runtime bind before platform injection. /run is empty after reboot.
+x-scheduler-runtime: &scheduler-runtime
+  type: bind
+  source: /var/run/vos/apps/com.ictrek.v-scheduler
+  target: /var/run/vos/apps/com.ictrek.v-scheduler
+  bind:
+    create_host_path: true
+
 x-model-storage-env: &model-storage-env
   MODELS_BASE_DIR: /data
   OLLAMA_DOWNLOAD_TIMEOUT: "${OLLAMA_DOWNLOAD_TIMEOUT:-3600}"
@@ -122,6 +130,7 @@ x-controller: &controller
     VOS_APP_VERSION: __APP_VERSION__
     SCHEDULER_PGV_BOOTSTRAP_PASSWORD: ${VOS_POSTGRES_PASSWORD:?VOS_POSTGRES_PASSWORD is required}
   volumes:
+    - *scheduler-runtime
     - ${MODEL_HUB_SHARED_MODELS_PATH:-/data/vos_workspace/model_hub}:/data
     - ${VOS_APP_STORAGE_PATH}/config:/config
     - ${VOS_APP_STORAGE_PATH}/gateway:/gateway-data
@@ -187,6 +196,7 @@ x-controller: &controller
   healthcheck:
     # Keep the setup/recovery UI reachable when the database-dependent API is not ready.
     test: [CMD-SHELL, "curl -fsS http://127.0.0.1:8080/healthz >/dev/null && curl -fsS http://127.0.0.1:6005/health >/dev/null"]
+    start_interval: 1s
     interval: 30s
     timeout: 5s
     start_period: 20s
@@ -201,6 +211,7 @@ x-node-backend: &node-backend
     SCHEDULER_NODE_BACKEND_CONTROL_DIR: /node-backend-control
     SCHEDULER_OLLAMA_ALIAS_PROXY: "true"
   volumes:
+    - *scheduler-runtime
     - ${MODEL_HUB_SHARED_MODELS_PATH:-/data/vos_workspace/model_hub}:/data
     - ${VOS_APP_STORAGE_PATH}/node-backend-control:/node-backend-control
   networks:
@@ -261,6 +272,7 @@ x-ollama: &ollama
     MODELS_HOST_DIR: ${MODEL_HUB_SHARED_MODELS_PATH:-/data/vos_workspace/model_hub}
     MODEL_HUB_REGISTER_URL: http://v-scheduler:6005
   volumes:
+    - *scheduler-runtime
     - ${MODEL_HUB_SHARED_MODELS_PATH:-/data/vos_workspace/model_hub}:/data
   networks:
     vos_default:

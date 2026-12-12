@@ -50,6 +50,19 @@ fn values(sequence: &Value) -> BTreeSet<&str> {
 fn installed_services_start_offline_for_every_profile() {
     let compose = compose();
     for (name, service) in compose["services"].as_mapping().unwrap() {
+        let path = "/var/run/vos/apps/com.ictrek.v-scheduler";
+        let mounts: Vec<_> = service["volumes"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter(|mount| mount["target"] == path)
+            .collect();
+        assert_eq!(mounts.len(), 1, "{name:?}");
+        let mount = mounts[0];
+        assert_eq!(mount["type"], "bind");
+        assert_eq!(mount["source"], path);
+        assert_eq!(mount["bind"]["create_host_path"], true);
+        assert_eq!(service["restart"], "unless-stopped");
         assert_eq!(service["pull_policy"].as_str(), Some("missing"), "{name:?}");
     }
 }
@@ -169,8 +182,10 @@ fn every_profile_keeps_node_storage_router_aliases_proxy_ports_and_three_ollama_
             ollama["environment"]["OLLAMA_PRELOAD_ENABLED"].as_str(),
             Some("false")
         );
-        assert!(values(&ollama["volumes"]).is_subset(&values(&node["volumes"])));
-        assert!(values(&ollama["volumes"]).is_subset(&values(&controller["volumes"])));
+        for mount in ollama["volumes"].as_sequence().unwrap() {
+            assert!(node["volumes"].as_sequence().unwrap().contains(mount));
+            assert!(controller["volumes"].as_sequence().unwrap().contains(mount));
+        }
         assert_eq!(values(&ollama["ports"]).len(), 6);
         assert_eq!(
             ollama["runtime"].as_str() == Some("nvidia"),
