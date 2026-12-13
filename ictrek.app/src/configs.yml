@@ -45,17 +45,17 @@ configs:
     type: boolean
     title: {zh-CN: ModelInfer 本机免密访问, en: ModelInfer local host access}
     description:
-      zh-CN: 管理本机推理镜像或在本机部署推理服务时开启，同时将 PID 模式设为 host。此设置会启用容器特权模式。
-      en: To manage inference images or deploy inference services on this host, enable this and set PID mode to host. This enables privileged container execution.
-    default: false
+      zh-CN: 默认开启，控制器以特权模式运行，可管理本机推理镜像和部署。无需本机访问时请关闭并清空下方 PID 模式。
+      en: Enabled by default. The privileged controller can manage local inference images and deployments. To opt out, disable this and clear PID mode.
+    default: true
 
   - name: SCHEDULER_MODELINFER_PID_MODE
     type: string
     title: {zh-CN: ModelInfer 宿主机 PID 模式, en: ModelInfer host PID mode}
     description:
-      zh-CN: 留空使用隔离的 PID 命名空间。本机免密访问需要 host。
-      en: Leave blank for an isolated PID namespace. Use host for local host access.
-    default: ""
+      zh-CN: 默认为 host。留空使用隔离的 PID 命名空间。本机免密访问需要 host。
+      en: Defaults to host. Leave blank for an isolated PID namespace. Use host for local host access.
+    default: "host"
 
   - name: SCHEDULER_EMBEDDED_CLUSTER_MANAGER
     type: boolean

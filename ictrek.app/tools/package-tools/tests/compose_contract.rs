@@ -256,3 +256,42 @@ fn every_profile_keeps_node_storage_router_aliases_proxy_ports_and_three_ollama_
         }
     }
 }
+
+#[test]
+fn primary_host_access_defaults_to_privileged_controller_only() {
+    let configs: Value = serde_yaml::from_str(include_str!("../../../src/configs.yml")).unwrap();
+    let default = |key: &str| {
+        &configs["configs"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|item| item["name"] == key)
+            .unwrap()["default"]
+    };
+    assert_eq!(
+        default("SCHEDULER_MODELINFER_HOST_ACCESS").as_bool(),
+        Some(true)
+    );
+    assert_eq!(default("SCHEDULER_MODELINFER_PID_MODE"), "host");
+    for (name, service) in compose()["services"].as_mapping().unwrap() {
+        if name.as_str().unwrap().starts_with("controller-") {
+            for (key, field, value) in [
+                (
+                    "SCHEDULER_MODELINFER_HOST_ACCESS",
+                    "privileged",
+                    "${SCHEDULER_MODELINFER_HOST_ACCESS:-true}",
+                ),
+                (
+                    "SCHEDULER_MODELINFER_PID_MODE",
+                    "pid",
+                    "${SCHEDULER_MODELINFER_PID_MODE-host}",
+                ),
+            ] {
+                assert_eq!(service[field], value);
+                assert_eq!(service["environment"][key], value);
+            }
+        } else {
+            assert!(service["privileged"].is_null() && service["pid"].is_null());
+        }
+    }
+}

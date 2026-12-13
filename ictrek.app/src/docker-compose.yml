@@ -89,8 +89,8 @@ x-controller: &controller
   restart: unless-stopped
   pull_policy: missing
   cpus: '3'
-  pid: "${SCHEDULER_MODELINFER_PID_MODE:-}"
-  privileged: "${SCHEDULER_MODELINFER_HOST_ACCESS:-false}"
+  pid: "${SCHEDULER_MODELINFER_PID_MODE-host}"
+  privileged: "${SCHEDULER_MODELINFER_HOST_ACCESS:-true}"
   command: [controller, --config, /config/controller.json, --listen, '0.0.0.0:38120', --ui-dir, /opt/v-scheduler/ui]
   extra_hosts:
     - "host.docker.internal:host-gateway"
@@ -104,8 +104,8 @@ x-controller: &controller
     V_ROUTER_USAGE_PATH: /gateway-data/usage.jsonl
     SCHEDULER_EMBEDDED_AGENT: "true"
     SCHEDULER_NATIVE_NODES: "true"
-    SCHEDULER_MODELINFER_PID_MODE: "${SCHEDULER_MODELINFER_PID_MODE:-}"
-    SCHEDULER_MODELINFER_HOST_ACCESS: "${SCHEDULER_MODELINFER_HOST_ACCESS:-false}"
+    SCHEDULER_MODELINFER_PID_MODE: "${SCHEDULER_MODELINFER_PID_MODE-host}"
+    SCHEDULER_MODELINFER_HOST_ACCESS: "${SCHEDULER_MODELINFER_HOST_ACCESS:-true}"
     MODELINFER_LOCAL_PROXY_PUBLISHED_RANGE: "${SCHEDULER_LOCAL_PROXY_PORT_RANGE:-31000-31100}"
     SCHEDULER_EMBEDDED_INFERENCE: "${SCHEDULER_EMBEDDED_INFERENCE:-false}"
     SCHEDULER_EMBEDDED_IMAGE_HUB: "true"

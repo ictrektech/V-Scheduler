@@ -24,7 +24,7 @@ VOS 确认旧 ModelInfer 未安装或已卸载后，V-Scheduler 自动启动内�
 
 打开「推理部署 → 推理镜像」读取人工维护的飞书 `infer_images`。A 列填写 `YYYYMMDD`，行序不限，第一行从 B 列开始填完整仓库名。每列取有有效标签的最新日期，保留该日期的每个不同标签，分别拼为 `repository:tag`。同名仓库列各自读取；内置 `ollama_server` 由应用发行流程管理。选择节点可看该机的镜像状态，绿色「已准备」表示 Docker 可检查镜像且平台相符。它不代表模型已运行。
 
-VOS 管理员可选择目标节点和「拉取镜像」。进度会自动更新。中断后点「继续拉取」，Docker 会复用可用镜像层，经 SSH 中继的归档会从目标文件长度继续，并在导入前校验 SHA-256。归档失败的续传数据可保留至次日，已经完成的 Docker 层由节点镜像存储管理。若镜像需修复，点「重新拉取」，确认后删除该标签并重新准备。也可单独删除所选节点的标签。存在引用该镜像的容器时，这两个动作会失败。从 VOS 应用商店安装或升级时，开启「ModelInfer 本机免密访问」并将「ModelInfer 宿主机 PID 模式」设为 `host`。完成后刷新页面，即可在主节点上操作。
+VOS 管理员可选择目标节点和「拉取镜像」。进度会自动更新。中断后点「继续拉取」，Docker 会复用可用镜像层，经 SSH 中继的归档会从目标文件长度继续，并在导入前校验 SHA-256。归档失败的续传数据可保留至次日，已经完成的 Docker 层由节点镜像存储管理。若镜像需修复，点「重新拉取」，确认后删除该标签并重新准备。也可单独删除所选节点的标签。存在引用该镜像的容器时，这两个动作会失败。新安装默认启用「ModelInfer 本机免密访问」，「ModelInfer 宿主机 PID 模式」默认为 `host`。控制器以特权模式运行。升级时请核对旧配置。管理员在「推理部署 → 推理镜像」选择「主节点（本机）」即可拉取。无需本机访问时关闭该选项并清空 PID 模式。API 路径和鉴权不变。
 
 正式镜像提供飞书只读配置，打开或刷新页面时会实时读取目录。已有应用私有只读配置继续优先使用。
 
@@ -36,7 +36,7 @@ VOS 管理员可选择目标节点和「拉取镜像」。进度会自动更新�
 
 Open **Inference deployments → Inference images** to read the manually maintained Feishu `infer_images` tab. Column A contains `YYYYMMDD` dates in any order. Row 1 contains full repositories starting in column B. Each column selects its latest date with a valid tag. Each distinct tag on that date becomes a `repository:tag`. Matching repository names may have separate columns for different models. The app release supplies the bundled `ollama_server`. Select a node to see its status. A green **Ready** means Docker can inspect the image and its platform matches the target.
 
-A VOS administrator can select a node and **Pull image**. The page polls while work is active. **Resume pull** reuses available Docker layers. An SSH relay resumes at the stored target archive offset and verifies the archive SHA-256 before importing it. Failed archive transfers can retain staging into the next day. **Pull again** removes the tag and prepares it again. **Remove image** deletes only the selected node's tag. Both actions reject images referenced by a container. For the primary target, enable ModelInfer local host access and set ModelInfer host PID mode to `host` in the VOS App Store install or upgrade wizard. Refresh when complete.
+A VOS administrator can select a node and **Pull image**. The page polls while work is active. **Resume pull** reuses available Docker layers. An SSH relay resumes at the stored target archive offset and verifies the archive SHA-256 before importing it. Failed archive transfers can retain staging into the next day. **Pull again** removes the tag and prepares it again. **Remove image** deletes only the selected node's tag. Both actions reject images referenced by a container. New installations enable ModelInfer local host access and set ModelInfer host PID mode to `host` by default. The controller runs in privileged mode. Check saved settings during upgrades. Administrators can select the primary node under Inference deployments → Inference images and pull an image. To opt out, disable local host access and clear PID mode. API routes and authentication are unchanged.
 
 Release images provide the read-only Feishu configuration. Opening the page or clicking Refresh reads the current catalog. An existing app-private read-only configuration takes precedence.
 
