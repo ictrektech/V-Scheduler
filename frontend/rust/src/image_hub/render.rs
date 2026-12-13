@@ -23,6 +23,8 @@ fn lang(context: &Value) -> Labels {
 pub(super) fn confirm_text(context: &Value, kind: &str, subject: &str, tag: &str) -> String {
     let cn = field(&context["locale"]).starts_with("zh");
     let question = match (kind, cn) {
+        ("host_import", true) => "用宿主机镜像替换仓库中的同名标签",
+        ("host_import", false) => "Replace the registry tag with the host image",
         ("remove", true) if tag.is_empty() => "删除此仓库的全部标签",
         ("remove", false) if tag.is_empty() => "Delete all tags in this repository",
         ("remove", true) => "删除镜像标签",
@@ -208,6 +210,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     address(&mut html, state, l);
     if state.repository.is_empty() {
         list(&mut html, state, l);
+        host_list(&mut html, state, l);
     } else {
         detail(&mut html, state, l);
     }
@@ -274,9 +277,19 @@ fn headers(html: &mut String, names: &[String]) {
 }
 
 fn list(html: &mut String, state: &State, l: Labels) {
-    let search = l("搜索仓库", "Search repositories");
+    let search = l(
+        "搜索仓库和宿主机镜像",
+        "Search repositories and host images",
+    );
     write!(html,r#"<label class="registry-search">{search}<input type="search" data-action="query" data-event="input" data-focus="registry-search" value="{}"></label>"#,esc(&state.query)).unwrap();
     let query = state.query.trim().to_lowercase();
+    write!(
+        html,
+        "<h3>{} ({})</h3>",
+        l("已入库", "Managed repositories"),
+        state.images.len()
+    )
+    .unwrap();
     let repositories: Vec<_> = state
         .images
         .iter()
@@ -971,4 +984,98 @@ fn gc_form(html: &mut String, state: &State, l: Labels) {
         state.busy || state.gc["available"] != true || state.gc["running_task_id"].is_string(),
     );
     html.push_str("</div>");
+}
+
+fn host_list(html: &mut String, state: &State, l: Labels) {
+    let rows = items(&state.host["items"]);
+    write!(
+        html,
+        r#"<div class="registry-actions"><h3>{} ({})</h3>"#,
+        l("宿主机镜像", "Host images"),
+        rows.len()
+    )
+    .unwrap();
+    button(
+        html,
+        &l("检测宿主机更新", "Check host for changes"),
+        "refresh",
+        "",
+        "",
+        "",
+        state.loading,
+    );
+    html.push_str("</div>");
+    if state.host["enabled"] != true {
+        let msg = if state.loading {
+            l("正在读取…", "Loading…")
+        } else if state.host["enabled"] == false {
+            l(
+                "请在应用配置中开启主节点宿主机访问并设置 PID 模式为 host。",
+                "Enable primary host access and set PID mode to host in app settings.",
+            )
+        } else {
+            l(
+                "无法读取宿主机镜像，请检查主节点 Docker 和访问权限。",
+                "Cannot list host images. Check Docker and primary host access.",
+            )
+        };
+        write!(html, "<p>{msg}</p>").unwrap();
+        return;
+    }
+    let query = state.query.trim().to_lowercase();
+    let mut matches = rows
+        .iter()
+        .filter(|r| field(&r["reference"]).to_lowercase().contains(&query))
+        .peekable();
+    if matches.peek().is_none() {
+        write!(
+            html,
+            "<p>{}</p>",
+            l("没有匹配的带标签镜像", "No matching tagged images")
+        )
+        .unwrap();
+        return;
+    }
+    html.push_str(r#"<div style="max-height:28rem;overflow:auto">"#);
+    headers(
+        html,
+        &[
+            l("镜像及标签", "Image and tag"),
+            "ID".into(),
+            l("大小", "Size"),
+            l("与仓库对比", "Registry comparison"),
+            l("操作", "Actions"),
+        ],
+    );
+    for row in matches {
+        let name = field(&row["reference"]);
+        let id = field(&row["id"]);
+        let (status, action) = match field(&row["state"]) {
+            "new" => (l("未入库", "Not imported"), l("导入", "Import")),
+            "updated" => (
+                l("内容不同", "Content differs"),
+                l("更新导入", "Import update"),
+            ),
+            "current" => (l("已同步", "In sync"), String::new()),
+            _ => (
+                l("无法比较，已保护", "Cannot compare, protected"),
+                String::new(),
+            ),
+        };
+        let short: String = id.trim_start_matches("sha256:").chars().take(12).collect();
+        write!(html,r#"<tr><td style="overflow-wrap:anywhere">{}</td><td title="{}"><code>{}</code></td><td>{}</td><td>{status}</td><td>"#,esc(name),esc(id),esc(&short),bytes(row["size"].as_u64())).unwrap();
+        if !action.is_empty() {
+            button(
+                html,
+                &action,
+                "host_import",
+                "",
+                name,
+                id,
+                state.busy || state.loading,
+            );
+        }
+        html.push_str("</td></tr>");
+    }
+    html.push_str("</tbody></table></div></div>");
 }

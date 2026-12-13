@@ -106,12 +106,18 @@ RUN --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
     cp -a /tmp/new-inference-ui /opt/v-scheduler/inference-ui && \
     cp -a /tmp/new-image-hub-ui /opt/v-scheduler/image-hub-ui
 
+FROM scheduler-core AS scheduler-image-hub-build
+RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; fi; \
+    cargo build --release --locked "$@" --manifest-path platform/components/image-hub/backend/Cargo.toml
+
 FROM ${SCHEDULER_APPLICATION_BASE} AS scheduler-application
-RUN --mount=type=bind,from=scheduler-core,source=/build/target/release/v-scheduler,target=/tmp/new-scheduler \
+RUN --mount=type=bind,from=scheduler-image-hub-build,source=/build/target/release/image-hub,target=/tmp/new-hub \
+    --mount=type=bind,from=scheduler-core,source=/build/target/release/v-scheduler,target=/tmp/new-scheduler \
     --mount=type=bind,from=scheduler-image-catalog,source=/out/feishu-inference-images.json,target=/tmp/new-catalog \
     --mount=type=bind,from=ui,source=/build/frontend/dist,target=/tmp/new-ui \
     --mount=type=bind,source=config/app-calibrations.json,target=/tmp/new-calibrations \
     --mount=type=bind,source=docker/image-hub-public,target=/tmp/new-image-hub-client \
+    install -m 0755 /tmp/new-hub /usr/local/bin/image-hub && \
     install -m 0755 /tmp/new-scheduler /usr/local/bin/v-scheduler && \
     install -m 0400 /tmp/new-catalog /opt/v-scheduler/feishu-inference-images.json && \
     rm -rf /opt/v-scheduler/ui /opt/v-scheduler/cluster-ui /usr/local/bin/image-hub-entrypoint.sh && \

@@ -4,6 +4,7 @@ pub mod copy;
 pub mod gc;
 pub mod health;
 pub mod images;
+pub mod host_images;
 pub mod import;
 pub mod mirror;
 pub mod network;

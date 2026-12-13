@@ -10,6 +10,8 @@ use std::net::IpAddr;
 #[serde(default)]
 struct State {
     images: Vec<Value>,
+    host: Value,
+    pending_import: String,
     detail: Vec<Value>,
     addresses: Vec<String>,
     selected_ip: String,
@@ -61,7 +63,8 @@ impl State {
             self.loading = true;
             effects.push(json!({
                 "kind":"requests","requests":[{"path":"registry/images"},{"path":"registry/info","optional":true},
-                    {"path":"network/addresses","optional":true},{"path":"registry/mirrors","optional":true}],
+                    {"path":"network/addresses","optional":true},{"path":"registry/mirrors","optional":true},
+                    {"path":"registry/host-images","optional":true}],
                 "event":{"type":"catalog_result"},
             }));
         }
@@ -233,6 +236,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         "catalog_result" => {
             state.loading = false;
             if ok {
+                state.host = value[4].clone();
                 state.images = items(&value[0]["images"]);
                 state.set_addresses(&value[1], &value[2], context);
                 state.mirrors = items(&value[3]["mirrors"]);
@@ -253,13 +257,15 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                 let tasks = items(&value["tasks"]);
                 let completed = tasks.iter().any(|task| {
                     task["status"] == "succeeded"
-                        && state
-                            .tasks
-                            .iter()
-                            .any(|previous| previous["id"] == task["id"] && active(previous))
+                        && (task["id"] == state.pending_import
+                            || state
+                                .tasks
+                                .iter()
+                                .any(|previous| previous["id"] == task["id"] && active(previous)))
                 });
                 state.tasks = tasks;
                 if completed {
+                    state.pending_import.clear();
                     state.begin_read(effects);
                     refresh_detail(state, effects);
                 }
@@ -329,6 +335,26 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         {
             transfer::settings(state, action, argument, context, effects)
         }
+        "host_import" if !state.busy && !state.loading => {
+            if let Some(row) = state.host["items"].as_array().and_then(|rows| {
+                rows.iter()
+                    .find(|r| r["reference"] == argument && r["id"] == tag)
+            }) {
+                let body = json!({"reference":argument,"id":tag,"registry_id":row["registry_id"]});
+                if row["state"] == "updated" {
+                    effects.push(json!({"kind":"confirm","text":render::confirm_text(context,action,argument,""),
+                        "event":{"type":"confirmed","operation":action,"body":body}}));
+                } else if row["state"] == "new" {
+                    state.mutate(
+                        effects,
+                        action,
+                        "registry/host-images/import",
+                        "POST",
+                        Some(body),
+                    );
+                }
+            }
+        }
         "remove" | "cancel_task" | "delete_task" if !state.busy => {
             effects.push(
                 json!({"kind":"confirm","text":render::confirm_text(context, action, argument, tag),
@@ -340,6 +366,13 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             let subject = field(&event["subject"]);
             let tag = field(&event["tag"]);
             match operation {
+                "host_import" => state.mutate(
+                    effects,
+                    operation,
+                    "registry/host-images/import",
+                    "POST",
+                    Some(event["body"].clone()),
+                ),
                 "remove" => {
                     let mut body = json!({"repository":subject});
                     if !tag.is_empty() {
@@ -388,6 +421,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             state.error = Value::Null;
             state.notice = "Saved".into();
             if let Some(id) = value["task_id"].as_str() {
+                state.pending_import = id.to_owned();
                 state.task = id.to_owned();
                 state.open("tasks", "", "", effects);
                 effects.push(read(
@@ -441,4 +475,32 @@ pub(crate) fn update(input: &[u8]) -> Value {
     change(&mut state, &input["event"], context, &mut effects);
     let html = render::page(&state, context);
     json!({"html":html,"state":state,"effects":effects,"privateFields":{"registry-password":state.password}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn host_updates_require_confirmation_and_preserve_snapshot() {
+        let mut state = State::default();
+        state.host = json!({"enabled":true,"items":[{"reference":"example:v1","state":"updated","id":"new","registry_id":"old"}]});
+        let mut effects = vec![];
+        change(
+            &mut state,
+            &json!({"type":"host_import","value":"example:v1","image":"new"}),
+            &Value::Null,
+            &mut effects,
+        );
+        let mut confirmation = effects.pop().unwrap();
+        assert_eq!(confirmation["kind"], "confirm");
+        confirmation["event"]["ok"] = json!(true);
+        change(
+            &mut state,
+            &confirmation["event"],
+            &Value::Null,
+            &mut effects,
+        );
+        assert_eq!(effects[0]["path"], "registry/host-images/import");
+        assert_eq!(effects[0]["body"]["registry_id"], "old");
+    }
 }

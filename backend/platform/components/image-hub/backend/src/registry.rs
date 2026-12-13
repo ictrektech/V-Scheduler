@@ -94,6 +94,7 @@ pub struct RepositoryDetail {
 /// manifest 解析结果（纯数据，便于单测）
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ManifestInfo {
+    pub config_digest: Option<String>,
     pub digest: Option<String>,
     pub size_bytes: Option<u64>,
     pub created: Option<String>,
@@ -186,6 +187,7 @@ pub fn parse_manifest(body: &Value, digest: Option<String>, content_type: Option
     let size_bytes = layers_size.map(|l| l + config_size.unwrap_or(0));
 
     ManifestInfo {
+        config_digest: config_digest(body),
         digest,
         size_bytes,
         created: None,
@@ -990,6 +992,7 @@ impl RegistryClient for MockRegistryClient {
         }
         match self.digests.get(&(repository.to_string(), reference.to_string())) {
             Some(d) => Ok(ManifestInfo {
+                config_digest: None,
                 digest: Some(d.clone()),
                 size_bytes: Some(1024),
                 created: Some("2026-09-14T00:00:00Z".to_string()),

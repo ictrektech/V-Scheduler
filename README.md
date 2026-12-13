@@ -723,3 +723,17 @@ In **Inference Deployment → Run details → Access configuration**, enable the
 Read the proxy state with `GET /inference/runtime/deployments/{id}/access` and configure it with `PUT /inference/runtime/deployments/{id}/local-proxy` and body `{"enabled":true,"port":0}`. These paths are relative to the Scheduler management API root and require the VOS administrator Bearer token. `port` is the desired listener (0 or null uses automatic allocation on creation; an omitted/null port in PUT keeps the current setting). `local_proxy.active_port` is the live listener, and `local_proxy.published_port` is the mapped host port. Both are 0 when inactive. `local_proxy.target` is the upstream and `last_error` explains bind or configuration failures. Ports outside the published listener range are rejected. Requests to the TCP proxy use the model service's own authentication, including its API key when required.
 
 The embedded image registry and Image Hub are started and supervised directly by the Scheduler Rust executable. The registry keeps the same storage and published port. For the legacy PGV handoff, copy the `/usr/local/bin/v-scheduler` binary from the installed Scheduler controller container to the VOS host and run `sudo ./v-scheduler prepare-pgv` on that host. The tool requires Docker access and permission to write the Scheduler App Storage directory.
+
+## 宿主机镜像 / Host images
+
+镜像仓库 → 宿主机镜像自动列出主节点 Docker 中带标签的镜像。新安装默认开启宿主机访问和 host PID 模式，升级时检查原配置。点击「检测宿主机更新」重新比较本地内容，不访问上游。选择「导入」，或确认「更新导入」替换仓库同名标签。多架构索引受保护。任务完成后刷新查看。
+
+Image Registry → Host images lists tagged Docker images on the primary node. New installations enable host access and host PID mode by default. Check saved settings after upgrades. Check host for changes compares local content without contacting upstream. Select Import or confirm Import update to replace the matching registry tag. Multi-platform indexes are protected. Refresh after task completion.
+
+VOS admin Bearer · JSON · `/app/com.ictrek.v-scheduler/api/v1/image-hub/runtime`
+
+GET /registry/host-images → data.enabled (bool), items[] {reference, id, size, registry_id, state}. POST /registry/host-images/import → data.task_id. GET 无参数，关闭时返回空列表。reference 为带标签的名称，id 为宿主机 SHA256，size 为字节数，registry_id 为仓库配置摘要或 null。new 未入库，updated 内容不同，current 相同，protected 无法比较。仅前两种可导入。POST 原样提交 reference、id、registry_id（新标签可省略），按 ID 复制，不修改宿主机。20801 请刷新并重新选择，20806 检查 Docker。任务限时一小时，不自动重试，进度见 GET /tasks/{id}。
+
+GET /registry/host-images → data.enabled (bool), items[] {reference, id, size, registry_id, state}. POST /registry/host-images/import → data.task_id. GET takes no parameters and returns an empty list when disabled. reference is the tagged name, id the host SHA256, size the byte count and registry_id the registry config digest or null. Import only new (absent) or updated (different) rows. current means identical and protected means incomparable. POST the original reference, id and registry_id (optional for new tags). Copy by ID leaves the host unchanged. On 20801 refresh and reselect, on 20806 check Docker. Jobs time out after one hour without retries. Poll GET /tasks/{id}.
+
+`POST /registry/host-images/import` — `{"reference":"alpine:latest","id":"sha256:<host-digest>","registry_id":null}`

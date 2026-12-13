@@ -89,6 +89,7 @@ const ALWAYS_CLEAR_PROXY_KEYS: [&str; 2] = ["all_proxy", "ALL_PROXY"];
 pub const DEFAULT_REGISTRY: &str = "docker.io";
 
 /// 默认单次 skopeo 执行总超时（秒）：防上游连接挂死导致任务永不结束
+pub const HOST_SOCKET: &str = "/proc/1/root/run/docker.sock";
 pub const DEFAULT_SKOPEO_TIMEOUT_SECS: u64 = 3600;
 
 /// 单次上游传输超时（分钟）——默认值（与既有兜底一致）
@@ -881,6 +882,9 @@ pub fn build_copy_args(plan: &CopyPlan) -> Vec<String> {
     argv.push("3".into());
     argv.push("--retry-delay".into());
     argv.push("5s".into());
+    if plan.source_url.starts_with("docker-daemon:") {
+        argv.push(format!("--src-daemon-host=unix://{HOST_SOCKET}"));
+    }
     argv.push(plan.source_url.clone());
     argv.push(plan.dest_url.clone());
     argv
@@ -976,6 +980,7 @@ pub fn build_proxy_env(proxy: &ProxyConfig, registry_host: &str) -> (Vec<(String
 /// 复制来源（D-IH-52）：上游 registry / 本地 registry / 归档文件
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceKind {
+    Host { id: String },
     /// 上游 registry（可选镜像源覆盖：仅改变实际拉取来源，D-IH-32）
     Registry { registry_override: Option<String> },
     /// 本地 registry 内的引用（克隆 / 改名；源与目标同在本地 registry）
@@ -1019,7 +1024,7 @@ impl TransferPlan {
                 registry_override.as_deref(),
             ),
             SourceKind::Local { .. } => ctx.registry_host.clone(),
-            SourceKind::DockerArchive { .. } | SourceKind::OciArchive { .. } => String::new(),
+            SourceKind::Host { .. } | SourceKind::DockerArchive { .. } | SourceKind::OciArchive { .. } => String::new(),
         }
     }
 
@@ -1038,6 +1043,7 @@ impl TransferPlan {
             SourceKind::Local { repository, tag } => {
                 format!("{}/{repository}:{tag}", ctx.registry_host)
             }
+            SourceKind::Host { id } => format!("docker-daemon:{id}"),
             SourceKind::DockerArchive { path, inner } => {
                 archive_ref("docker-archive", path, inner.as_deref())
             }
@@ -1053,7 +1059,7 @@ impl TransferPlan {
             SourceKind::Registry { .. } | SourceKind::Local { .. } => {
                 format!("docker://{}", self.source_display(ctx))
             }
-            SourceKind::DockerArchive { .. } | SourceKind::OciArchive { .. } => {
+            SourceKind::Host { .. } | SourceKind::DockerArchive { .. } | SourceKind::OciArchive { .. } => {
                 self.source_display(ctx)
             }
         }

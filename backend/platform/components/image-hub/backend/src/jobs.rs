@@ -403,6 +403,22 @@ impl JobManager {
         )
     }
 
+    pub fn start_host_import(self: &Arc<Self>, image: ImageRef, id: String) -> String {
+        let dest = image.dest_ref(&self.registry_host);
+        let timeout = Duration::from_secs(3600);
+        let title = format!("Host → {}", image.reference());
+        let plan = TransferPlan {
+            image,
+            arch: ArchMode::Host,
+            insecure: false,
+            source: SourceKind::Host { id },
+            timeout: Some(timeout),
+            retry_times: 0,
+        };
+        let source = plan.source_display(&self.display_ctx());
+        self.spawn_job("import", title, source, dest, None, timeout, 0, "host".into(), vec![plan], None)
+    }
+
     /// 启动同步任务（对给定 tag 列表逐个重新拉取）
     ///
     /// `mirror` 语义与拉取一致：仅改变实际拉取来源，本地仓库名不变。
