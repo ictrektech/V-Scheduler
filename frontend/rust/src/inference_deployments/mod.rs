@@ -1,4 +1,5 @@
 mod render;
+pub(crate) use render::{status_badges, version_badge};
 
 use crate::{encode_path_segment as enc, field};
 use serde::{Deserialize, Serialize};

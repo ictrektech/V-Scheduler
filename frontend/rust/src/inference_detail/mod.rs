@@ -243,8 +243,15 @@ fn render(state: &State, context: &Value) -> String {
         en
     };
     let row = &state.deployment;
+    let avatar = crate::icons::model_avatar(field(&row["family"]));
+    let version = crate::inference_deployments::version_badge(row);
+    let badges = if row.is_null() {
+        String::new()
+    } else {
+        crate::inference_deployments::status_badges(row, l)
+    };
     let mut html = format!(
-        r#"<section class="section panel inference-detail"><div class="section-title"><h2>{}</h2><div class="deployment-actions">"#,
+        r#"<section class="section panel inference-detail"><div class="section-title"><div class="deployment-identity">{avatar}<div><h2>{} {version}</h2>{badges}</div></div><div class="deployment-actions">"#,
         esc(row["name"]
             .as_str()
             .unwrap_or_else(|| field(&context["id"])))
@@ -309,14 +316,13 @@ fn render(state: &State, context: &Value) -> String {
             }
         }
         heading(&mut html, &l("运行配置", "Deployment configuration"));
-        html.push_str("<dl>");
+        html.push_str(r#"<dl class="deployment-overview">"#);
         for (key, cn, en) in [
             ("card_name", "模型卡片", "Model card"),
             ("effective_weight_id", "生效权重", "Effective weights"),
             ("inference_engine", "推理引擎", "Inference engine"),
             ("inference_engine_version", "引擎版本", "Engine version"),
-            ("state", "运行状态", "State"),
-            ("health_status", "健康状态", "Health"),
+            ("effective_hub_source", "权重来源", "Weight source"),
             ("auto_restart_policy", "自动重启策略", "Restart policy"),
             ("auto_restart_phase", "重启阶段", "Restart phase"),
             (
@@ -325,18 +331,23 @@ fn render(state: &State, context: &Value) -> String {
                 "Last restart error",
             ),
         ] {
-            item(&mut html, &l(cn, en), field(&row[key]));
+            if !field(&row[key]).is_empty() {
+                item(&mut html, &l(cn, en), field(&row[key]));
+            }
         }
-        html.push_str("</dl><ul>");
+        html.push_str(r#"</dl><ul class="deployment-nodes">"#);
         for node in values(&row["nodes"]) {
-            write!(
-                html,
-                "<li>{} · {} · {}</li>",
-                esc(field(&node["name"])),
-                esc(field(&node["host"])),
-                esc(field(&node["role"]))
-            )
-            .unwrap();
+            let role = match field(&node["role"]) {
+                "head" => l("主节点", "Head node"),
+                "worker" => l("工作节点", "Worker"),
+                role => esc(role),
+            };
+            let text = [role, esc(field(&node["name"])), esc(field(&node["host"]))]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            write!(html, "<li>{text}</li>").unwrap();
         }
         html.push_str("</ul></section>");
         access::render(&mut html, state, context, l);

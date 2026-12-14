@@ -27,3 +27,52 @@ pub(super) fn icon(name: &str) -> String {
         r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{path}"/></svg>"#
     )
 }
+
+/// The API owns family detection. Unknown families use the neutral local asset.
+pub(super) fn model_avatar(family: &str) -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (accent, svg): (&str, &[u8]) = match family {
+        "qwen" => ("#6336e7", include_bytes!("model-icons/qwen.svg")),
+        "deepseek" => ("#4d6bfe", include_bytes!("model-icons/deepseek.svg")),
+        "glm" => ("#3859ff", include_bytes!("model-icons/glm.svg")),
+        "kimi" => ("#1783ff", include_bytes!("model-icons/kimi.svg")),
+        "minimax" => ("#e2167e", include_bytes!("model-icons/minimax.svg")),
+        "internlm" => ("#4b65a5", include_bytes!("model-icons/internlm.svg")),
+        "yi" => ("#00a870", include_bytes!("model-icons/yi.svg")),
+        "baichuan" => ("#ff7a33", include_bytes!("model-icons/baichuan.svg")),
+        "hunyuan" => ("#0055e9", include_bytes!("model-icons/hunyuan.svg")),
+        "stepfun" => ("#0160ff", include_bytes!("model-icons/stepfun.svg")),
+        "doubao" => ("#1e37fc", include_bytes!("model-icons/doubao.svg")),
+        "ernie" => ("#2932e1", include_bytes!("model-icons/ernie.svg")),
+        "nemotron" => ("#74b71b", include_bytes!("model-icons/nemotron.svg")),
+        "llama" => ("#0082fb", include_bytes!("model-icons/llama.svg")),
+        "mistral" => ("#fa500f", include_bytes!("model-icons/mistral.svg")),
+        "gemma" => ("#446eff", include_bytes!("model-icons/gemma.svg")),
+        "gemini" => ("#3186ff", include_bytes!("model-icons/gemini.svg")),
+        "phi" => ("#00a4ef", include_bytes!("model-icons/phi.svg")),
+        "command" => ("#39594d", include_bytes!("model-icons/command.svg")),
+        "falcon" => ("#6400ff", include_bytes!("model-icons/falcon.svg")),
+        "solar" => ("#805dfa", include_bytes!("model-icons/solar.svg")),
+        "olmo" => ("#f0529c", include_bytes!("model-icons/olmo.svg")),
+        "dbrx" => ("#ee3d2c", include_bytes!("model-icons/dbrx.svg")),
+        "arctic" => ("#249edc", include_bytes!("model-icons/arctic.svg")),
+        "gpt" => ("#10a37f", include_bytes!("model-icons/gpt.svg")),
+        "claude" => ("#d97757", include_bytes!("model-icons/claude.svg")),
+        "grok" => ("#111827", include_bytes!("model-icons/grok.svg")),
+        "huggingface" => ("#ffd21e", include_bytes!("model-icons/huggingface.svg")),
+        "vllm" => ("#3b6ef6", include_bytes!("model-icons/vllm.svg")),
+        "ollama" => ("#111827", include_bytes!("model-icons/ollama.svg")),
+        _ => ("#64748b", include_bytes!("model-icons/generic.svg")),
+    };
+    format!(
+        r#"<span class="model-avatar" style="--family-color:{accent}" aria-hidden="true"><img alt="" src="data:image/svg+xml;base64,{}"></span>"#,
+        STANDARD.encode(svg)
+    )
+}
+
+#[test]
+fn model_avatar_uses_local_assets_and_falls_back_for_unknown_keys() {
+    assert_ne!(model_avatar("qwen"), model_avatar("deepseek"));
+    assert_eq!(model_avatar("unlisted"), model_avatar("generic"));
+    assert!(!model_avatar("bad<script>").contains("<script>"));
+}

@@ -205,7 +205,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         let name = display(&card["name"], locale);
         let name = esc(if name.is_empty() { id } else { name });
         let version = esc(field(&card["latest_version"]));
-        write!(html, r#"<article><div class="card-identity">{}<div><h3>{name}</h3><code>{}</code></div>"#, icon("layers"), esc(id)).unwrap();
+        write!(html, r#"<article><div class="card-identity">{}<div><h3>{name}</h3><code>{}</code></div>"#, crate::icons::model_avatar(field(&card["family"])), esc(id)).unwrap();
         if !version.is_empty() {
             write!(html, r#"<span class="card-version">{version}</span>"#).unwrap();
         }

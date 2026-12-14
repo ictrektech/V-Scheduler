@@ -126,17 +126,17 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     );
     button(
         &mut html,
-        &format!("{}{}", icon("plus"), l("新建部署", "New deployment")),
-        "new",
-        "",
-        !state.pending.is_empty(),
-    );
-    button(
-        &mut html,
         &format!("{}{}", icon("refresh"), l("刷新", "Refresh")),
         "refresh",
         "",
         state.reading,
+    );
+    button(
+        &mut html,
+        &format!("{}{}", icon("plus"), l("新建部署", "New deployment")),
+        "new",
+        "",
+        !state.pending.is_empty(),
     );
     html.push_str("</div></div>");
     if state.dialog.is_empty() {
@@ -163,7 +163,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         html.push_str("</div>");
     }
     let search = l("搜索部署", "Search deployments");
-    write!(html,r#"<div class="deployment-filters deployment-search"><label>{search}{}<input type="search" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="deployment-search"></label>"#,icon("search"),esc(&state.query)).unwrap();
+    write!(html,r#"<div class="deployment-filters deployment-search"><label>{}<input type="search" placeholder="{search}" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="deployment-search"></label>"#,icon("search"),esc(&state.query)).unwrap();
     let statuses = [
         "all", "running", "starting", "stopping", "stopped", "degraded", "failed",
     ]
@@ -175,19 +175,6 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         "status",
         &state.status,
         &statuses,
-    );
-    let sorts = [
-        ("name".into(), l("名称", "Name")),
-        ("recent".into(), l("最近更新", "Recently updated")),
-        ("state".into(), l("运行状态", "State")),
-    ];
-    select(
-        &mut html,
-        &l("排序", "Sort"),
-        "filter",
-        "sort",
-        &state.sort,
-        &sorts,
     );
     let mut cards = vec![("all".into(), l("全部卡片", "All model cards"))];
     for card in &state.cards {
@@ -202,6 +189,19 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         "card",
         &state.card_filter,
         &cards,
+    );
+    let sorts = [
+        ("name".into(), l("名称", "Name")),
+        ("recent".into(), l("最近更新", "Recently updated")),
+        ("state".into(), l("运行状态", "State")),
+    ];
+    select(
+        &mut html,
+        &l("排序", "Sort"),
+        "filter",
+        "sort",
+        &state.sort,
+        &sorts,
     );
     html.push_str("</div>");
     if !state.rows.is_empty() {
@@ -262,6 +262,34 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     html
 }
 
+pub(crate) fn version_badge(row: &Value) -> String {
+    field(&row["plaza_model_id"])
+        .split_once('@')
+        .filter(|(key, version)| !key.is_empty() && !version.is_empty())
+        .map(|(_, version)| {
+            format!(
+                r#"<span class="model-version">v{}</span>"#,
+                esc(version.trim_start_matches('v'))
+            )
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn status_badges(row: &Value, l: Labels) -> String {
+    let status = state_label(l, field(&row["state"]));
+    let phase = esc(field(&row["state"]));
+    let health_key = esc(field(&row["health_status"]));
+    let health = match field(&row["health_status"]) {
+        "healthy" => l("健康", "Healthy"),
+        "unhealthy" => l("异常", "Unhealthy"),
+        "unknown" => l("健康状态未知", "Health unknown"),
+        other => esc(other),
+    };
+    format!(
+        r#"<div class="deployment-badges"><span class="deploy-status" data-state="{phase}">{status}</span><span class="deploy-health" data-health="{health_key}">{health}</span></div>"#
+    )
+}
+
 fn table(html: &mut String, state: &State, l: Labels) {
     html.push_str(r#"<div class="deployment-table"><table><thead><tr>"#);
     for (cn, en) in [
@@ -290,23 +318,30 @@ fn table(html: &mut String, state: &State, l: Labels) {
         let name = esc(field(&row["name"]));
         let node_count = values(&row["node_ids"]).len();
         let timestamp = esc(field(&row["updated_at"]));
-        let health = match field(&row["health_status"]) {
-            "healthy" => l("健康", "Healthy"),
-            "unhealthy" => l("异常", "Unhealthy"),
-            "unknown" => l("健康状态未知", "Health unknown"),
-            other => esc(other),
-        };
         let card = esc(field(&row["card_name"]));
         let model = esc(field(&row["effective_weight_id"]));
-        let status = state_label(l, field(&row["state"]));
-        let phase = esc(field(&row["state"]));
-        html.push_str(r#"<tr class="deployment-row"><th scope="row">"#);
+        let avatar = crate::icons::model_avatar(field(&row["family"]));
+        let badges = status_badges(row, l);
+        let version = version_badge(row);
+        let host = esc(field(&head["host"]));
+        let address = if host == esc(head_name) {
+            String::new()
+        } else {
+            host
+        };
+        write!(html, r#"<tr class="deployment-row"><th scope="row"><div class="deployment-identity">{avatar}<div>"#).unwrap();
         button(html, &name, "detail", id, false);
-        write!(html, r#"<small>{card}</small><small>{model}</small></th>
-            <td>{}<small>{node_count} {}</small></td>
-            <td><span class="deploy-status" data-state="{phase}">{status}</span><small>{health}</small></td>
+        write!(
+            html,
+            r#"<small>{card} {version}</small><small>{model}</small></div></div></th>
+            <td>{}<small>{address}</small><small>{node_count} {}</small></td>
+            <td>{badges}</td>
             <td><time datetime="{timestamp}" data-local-date>{timestamp}</time></td>
-            <td><div class="deployment-actions">"#, esc(head_name), l("个节点", "nodes")).unwrap();
+            <td><div class="deployment-actions">"#,
+            esc(head_name),
+            l("个节点", "nodes")
+        )
+        .unwrap();
         let busy = !state.pending.is_empty();
         if active(row) {
             button(html, &l("停止", "Stop"), "stop", id, busy);
@@ -337,7 +372,7 @@ fn table(html: &mut String, state: &State, l: Labels) {
             .unwrap();
         }
         html.push_str("</div></td></tr>");
-        if matches!(phase.as_str(), "failed" | "degraded")
+        if matches!(field(&row["state"]), "failed" | "degraded")
             || !field(&row["last_error"]).trim().is_empty()
         {
             html.push_str(r#"<tr class="deployment-problem"><td colspan="5">"#);
@@ -406,6 +441,12 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
     error(html, state, l);
     notice(html, state, l);
     write!(html, r#"<form data-submit="save"><fieldset{disabled}>"#).unwrap();
+    write!(
+        html,
+        r#"<h4 class="deploy-step"><span>1</span>{}</h4>"#,
+        l("模型与权重", "Model and weights")
+    )
+    .unwrap();
     input(
         html,
         &l("部署名称", "Deployment name"),
@@ -469,6 +510,12 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
             &variants,
         );
     }
+    write!(
+        html,
+        r#"<h4 class="deploy-step"><span>2</span>{}</h4>"#,
+        l("执行节点", "Execution nodes")
+    )
+    .unwrap();
     let nodes = l("执行节点", "Execution nodes");
     write!(html,r#"<label>{nodes}<select multiple required aria-label="{nodes}" data-action="form" data-operation="node_ids" data-focus="deployment-nodes">"#).unwrap();
     let label = |node: &Value| {
@@ -508,6 +555,12 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
         field(&f["head_node_id"]),
         &head,
     );
+    write!(
+        html,
+        r#"<h4 class="deploy-step"><span>3</span>{}</h4>"#,
+        l("服务接入", "Service access")
+    )
+    .unwrap();
     for (key, cn, en, kind, limits) in [
         (
             "serve_model_name",
@@ -554,6 +607,12 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
     ] {
         input(html, &l(cn, en), "form", key, &f[key], kind, limits);
     }
+    write!(
+        html,
+        r#"<h4 class="deploy-step"><span>4</span>{}</h4>"#,
+        l("自动重启", "Auto restart")
+    )
+    .unwrap();
     let policies = [
         ("never".into(), l("不重启", "Never")),
         (
@@ -578,6 +637,12 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
         "number",
         "min=\"1\" max=\"100\"",
     );
+    write!(
+        html,
+        r#"<h4 class="deploy-step"><span>5</span>{}</h4>"#,
+        l("高级设置", "Advanced settings")
+    )
+    .unwrap();
     let manifest = state.manifest();
     write!(
         html,
