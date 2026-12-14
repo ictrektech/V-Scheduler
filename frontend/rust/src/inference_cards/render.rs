@@ -1,5 +1,5 @@
 use super::{State, list};
-use crate::{escape_markup as esc, field};
+use crate::{escape_markup as esc, field, icons::icon};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -66,13 +66,29 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     let l: Labels = if locale.starts_with("zh") { cn } else { en };
     let remote = context["operation"] == "inference_plaza";
     let mut html = format!(
-        r#"<section class="section panel"><div class="section-title"><h2>{}</h2><div class="deployment-actions">"#,
+        r#"<section class="section panel card-library"><div class="library-heading"><div><h2>{}</h2>"#,
         if remote {
             l("模型广场", "Model plaza")
         } else {
             l("本地模型卡片", "Local model cards")
         }
     );
+    if state.statistics.is_object() {
+        write!(
+            html,
+            "<p>{} {} · {} {}</p>",
+            l("卡片", "Cards"),
+            state.statistics["cards"].as_u64().unwrap_or_default(),
+            if remote {
+                l("已下载", "Downloaded")
+            } else {
+                l("版本", "Versions")
+            },
+            state.statistics[if remote { "downloaded" } else { "versions" }].as_u64().unwrap_or_default()
+        )
+        .unwrap();
+    }
+    html.push_str(r#"</div><div class="deployment-actions">"#);
     if remote {
         button(
             &mut html,
@@ -84,7 +100,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     } else {
         button(
             &mut html,
-            &l("上传卡片", "Upload card"),
+            &format!("{}{}", icon("upload"), l("上传卡片", "Upload card")),
             "upload",
             "",
             state.busy,
@@ -92,7 +108,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     }
     button(
         &mut html,
-        &l("刷新", "Refresh"),
+        &format!("{}{}", icon("refresh"), l("刷新", "Refresh")),
         "refresh",
         "",
         state.loading,
@@ -109,23 +125,8 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         )
         .unwrap();
     }
-    if state.statistics.is_object() {
-        write!(
-            html,
-            "<p>{} {} · {} {}</p>",
-            l("卡片", "Cards"),
-            state.statistics["cards"],
-            if remote {
-                l("已下载", "Downloaded")
-            } else {
-                l("版本", "Versions")
-            },
-            state.statistics[if remote { "downloaded" } else { "versions" }]
-        )
-        .unwrap();
-    }
     let search = l("搜索卡片", "Search cards");
-    write!(html,r#"<div class="deployment-filters"><label>{search}<input type="search" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="cards-search"></label>"#,esc(&state.query)).unwrap();
+    write!(html,r#"<div class="deployment-filters"><label class="library-search">{search}{}<input type="search" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="cards-search"></label>"#,icon("search"),esc(&state.query)).unwrap();
     if remote {
         let entries = state
             .sources
@@ -204,7 +205,11 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         let name = display(&card["name"], locale);
         let name = esc(if name.is_empty() { id } else { name });
         let version = esc(field(&card["latest_version"]));
-        write!(html,r#"<article class="inference-settings-section"><h3>{name}</h3><p><code>{}</code> · {version}</p>"#,esc(id)).unwrap();
+        write!(html, r#"<article><div class="card-identity">{}<div><h3>{name}</h3><code>{}</code></div>"#, icon("layers"), esc(id)).unwrap();
+        if !version.is_empty() {
+            write!(html, r#"<span class="card-version">{version}</span>"#).unwrap();
+        }
+        html.push_str("</div>");
         let description = display(&card["description"], locale);
         if !description.is_empty() {
             write!(html, "<p>{}</p>", esc(description)).unwrap();
@@ -213,7 +218,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         if !model.is_empty() {
             write!(
                 html,
-                "<p>{} <code>{}</code></p>",
+                r#"<div class="card-reference"><strong>{}</strong><code>{}</code></div>"#,
                 l("模型权重", "Model weights"),
                 esc(model)
             )
@@ -223,17 +228,25 @@ pub(super) fn page(state: &State, context: &Value) -> String {
             let entry = image.as_str().unwrap_or_else(|| field(&image["name"]));
             write!(
                 html,
-                "<p><code>{}</code> {}</p>",
+                r#"<div class="card-reference"><strong>{}</strong><code>{} {}</code></div>"#,
+                l("推理镜像", "Inference image"),
                 esc(entry),
                 esc(field(&image["arch"]))
             )
             .unwrap();
         }
+        html.push_str("<footer>");
         for tag in list(&card["tags"]) {
             write!(html, "<small>{}</small> ", esc(field(tag))).unwrap();
         }
-        button(&mut html, &l("版本", "Versions"), "versions", id, false);
-        html.push_str("</article>");
+        button(
+            &mut html,
+            &format!("{}{}", l("版本", "Versions"), icon("arrow")),
+            "versions",
+            id,
+            false,
+        );
+        html.push_str("</footer></article>");
     }
     html.push_str("</div>");
     let sizes = [
