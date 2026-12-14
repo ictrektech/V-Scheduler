@@ -37,9 +37,9 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 语音模型自动绑定只在有已批准的对话模型时发送对话字段。仍使用旧版 ARM CPU 镜像的 V-Voice 可继续自动绑定已有的语音执行器，无需手工配置令牌。绑定 API 的身份、路由和字段约定保持兼容。
 
-在「推理部署 → 部署列表」查看失败行下的错误原文。点部署名称进入详情，在「运行与步骤」查看失败节点、步骤及日志。启动失败后若系统自动清理成功，状态显示已停止，列表仍显示失败步骤的错误，详情默认定位到失败的启动记录。其他情况下默认跟随最近一次运行，手动选择历史运行后自动刷新保留选择。页面使用原有部署的 `last_error` 和运行、步骤的 `error`，API 与权限不变。
+在「推理部署 → 部署列表」查看失败行下的错误原文。点部署名称进入详情，在「运行与步骤」查看失败节点、步骤及日志。自动刷新会保留各错误框的滚动位置和步骤日志的展开状态。启动失败后若系统自动清理成功，状态显示已停止，列表仍显示失败步骤的错误，详情默认定位到失败的启动记录。其他情况下默认跟随最近一次运行，手动选择历史运行后自动刷新保留选择。页面使用原有部署的 `last_error` 和运行、步骤的 `error`，API 与权限不变。
 
-In Inference → Deployments, read the error below a failed deployment. Open its name and check Runs and steps for the failing node, step and logs. After automatic cleanup of a failed start, the stopped row retains the step error and details open the failed start. Otherwise refresh follows the latest run until you select a historical run. This uses the existing deployment `last_error` and run and step `error` fields without changing APIs or permissions.
+In Inference → Deployments, read the error below a failed deployment. Open its name and check Runs and steps for the failing node, step and logs. Auto-refresh preserves each error panel’s scroll position and keeps expanded step logs open. After automatic cleanup of a failed start, the stopped row retains the step error and details open the failed start. Otherwise refresh follows the latest run until you select a historical run. This uses the existing deployment `last_error` and run and step `error` fields without changing APIs or permissions.
 
 推理部署页面会自动恢复 VOS 会话。恢复期间保留已加载内容并显示一条状态提示；恢复后刷新当前视图。真正的推理运行时错误仍在当前页面显示。推理接口及认证权限保持原有约定。
 

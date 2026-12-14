@@ -682,7 +682,8 @@ pub(crate) fn diagnostic(html: &mut String, row: &Value, label: fn(&str, &str) -
     };
     write!(
         html,
-        r#"<div class="deploy-reason">{}<strong>{title}</strong><span>{reason}</span></div>"#,
+        r#"<div class="deploy-reason" data-scroll="deployment-error:{}">{}<strong>{title}</strong><span>{reason}</span></div>"#,
+        esc(field(&row["id"])),
         icon("alert")
     )
     .unwrap();
@@ -699,6 +700,9 @@ fn failed_rows_display_escaped_errors_without_leaking_between_rows() {
     assert!(!html.contains("<script>"));
     assert!(html.contains("未返回错误摘要"));
     assert_eq!(html.matches("deployment-problem").count(), 2);
+    for id in ["a", "c"] {
+        assert!(html.contains(&format!(r#"data-scroll="deployment-error:{id}""#)));
+    }
 }
 
 #[test]

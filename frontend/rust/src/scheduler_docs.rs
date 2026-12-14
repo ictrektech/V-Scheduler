@@ -554,9 +554,9 @@ fn render(state: &Value, labels: &Value, context: &Value, transfer_only: bool) -
         l("正式 host alias : 内部端口"),l("兼容别名"),l("网关代理"),l("兼容")).unwrap();
     if !transfer_only {
         html.push_str(if field(&context["locale"]).starts_with("zh") {
-            "<p>推理部署 → 部署列表显示最近错误（last_error）。打开详情，在「运行与步骤」查看每次运行及节点步骤的 error。启动失败后若系统自动清理成功，状态显示已停止，列表仍显示失败步骤的错误，详情默认定位到失败的启动记录。其他情况下默认跟随最新运行，手动选择历史运行后保留该选择。仅调整界面，接口及权限不变。</p>"
+            "<p>推理部署 → 部署列表显示最近错误（last_error）。打开详情，在「运行与步骤」查看每次运行及节点步骤的 error。自动刷新会保留各错误框的滚动位置和步骤日志的展开状态。启动失败后若系统自动清理成功，状态显示已停止，列表仍显示失败步骤的错误，详情默认定位到失败的启动记录。其他情况下默认跟随最新运行，手动选择历史运行后保留该选择。仅调整界面，接口及权限不变。</p>"
         } else {
-            "<p>Inference → Deployments shows the last error (last_error). Open a deployment and check Runs and steps for each run and node step error. After automatic cleanup of a failed start, the stopped row retains the step error and details open the failed start. Otherwise the view follows the latest run until you select a historical run. This display change leaves APIs and permissions unchanged.</p>"
+            "<p>Inference → Deployments shows the last error (last_error). Open a deployment and check Runs and steps for each run and node step error. Auto-refresh preserves each error panel’s scroll position and keeps expanded step logs open. After automatic cleanup of a failed start, the stopped row retains the step error and details open the failed start. Otherwise the view follows the latest run until you select a historical run. This display change leaves APIs and permissions unchanged.</p>"
         });
     }
     if state["loading"] == true && state["spec"].is_null() {

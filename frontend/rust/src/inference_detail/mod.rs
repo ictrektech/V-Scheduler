@@ -290,7 +290,8 @@ fn render(state: &State, context: &Value) -> String {
                 if !reason.is_empty() && reason != field(&row["last_error"]).trim() {
                     write!(
                         html,
-                        r#"<p class="deploy-reason"><strong>{}</strong> {}</p>"#,
+                        r#"<p class="deploy-reason" data-scroll="latest-run-error:{}"><strong>{}</strong> {}</p>"#,
+                        esc(field(&latest["id"])),
                         l("最近运行错误", "Latest run error"),
                         esc(reason)
                     )
@@ -305,7 +306,8 @@ fn render(state: &State, context: &Value) -> String {
                         {
                             write!(
                                 html,
-                                r#"<p class="deploy-reason"><strong>{} {}</strong> {}</p>"#,
+                                r#"<p class="deploy-reason" data-scroll="latest-step-error:{}"><strong>{} {}</strong> {}</p>"#,
+                                esc(field(&step["id"])),
                                 esc(field(&step["title"])),
                                 esc(field(&step["node_name"])),
                                 esc(error)
@@ -456,7 +458,13 @@ fn run_history(html: &mut String, state: &State, l: Labels) {
         }
         let error = field(&run["error"]).trim();
         if !error.is_empty() {
-            write!(html, r#"<p class="deploy-reason">{}</p>"#, esc(error)).unwrap();
+            write!(
+                html,
+                r#"<p class="deploy-reason" data-scroll="run-error:{}">{}</p>"#,
+                esc(&state.selection),
+                esc(error)
+            )
+            .unwrap();
         }
         if field(&run["summary"]).trim() != error {
             write!(html, "<p>{}</p>", esc(field(&run["summary"]))).unwrap();
@@ -466,7 +474,8 @@ fn run_history(html: &mut String, state: &State, l: Labels) {
             if !error.is_empty() {
                 write!(
                     html,
-                    r#"<p class="deploy-reason"><strong>{} {}</strong> {}</p>"#,
+                    r#"<p class="deploy-reason" data-scroll="step-error:{}"><strong>{} {}</strong> {}</p>"#,
+                    esc(field(&step["id"])),
                     esc(field(&step["title"])),
                     esc(field(&step["node_name"])),
                     esc(error)
@@ -492,7 +501,8 @@ fn run_history(html: &mut String, state: &State, l: Labels) {
             {
                 let stdout = esc(field(&log["stdout"]));
                 let stderr = esc(field(&log["stderr"]));
-                write!(html,r#"<details><summary>{} · {}</summary><pre>{stdout}</pre><pre>{stderr}</pre></details>"#,esc(field(&log["node_name"])),log["exit_code"]).unwrap();
+                let key = format!("log:{}:{}", enc(field(&step["id"])), enc(field(&log["id"])));
+                write!(html,r#"<details data-disclosure="{key}"><summary>{} · {}</summary><pre data-scroll="{key}:out">{stdout}</pre><pre data-scroll="{key}:err">{stderr}</pre></details>"#,esc(field(&log["node_name"])),log["exit_code"]).unwrap();
             }
             html.push_str("</details>");
         }
@@ -543,9 +553,18 @@ fn follow_new_failures_until_a_run_is_selected() {
     assert_eq!(state.selection, "new");
     assert!(state.run_steps.is_empty());
     let result = json!({"type":"run_result","ok":true,"id":"new","value":[{"run":{"error":"registry denied"}},null,
-        {"data":[{"title":"Pull","node_name":"node-1","error":"bad <tag>"}]}]});
+        {"data":[{"id":"pull","title":"Pull","node_name":"node-1","error":"bad <tag>"}]}]});
     change(&mut state, &result, &context, &mut effects);
     let html = render(&state, &context);
+    for key in [
+        "deployment-error:d",
+        "latest-run-error:new",
+        "latest-step-error:pull",
+        "run-error:new",
+        "step-error:pull",
+    ] {
+        assert_eq!(html.matches(&format!(r#"data-scroll="{key}""#)).count(), 1);
+    }
     let top = html.split("Deployment configuration").next().unwrap();
     for message in [
         "image failure",
