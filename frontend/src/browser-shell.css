@@ -321,3 +321,103 @@ p,small{font-size:12px;color:#64748b}small{display:block}td{overflow-wrap:anywhe
 [data-region="gateway"] {min-width:0}
 .embedded-inference .inference-metric {margin:12px 0}
 .embedded-inference .inference-metric svg {width:min(100%,640px);display:block}
+
+/* Inference deployments */
+.embedded-inference :is(.inference-deployments,.inference-detail){
+ container-type:inline-size;min-width:0;border:0;box-shadow:none;background:transparent;padding:0;overflow-wrap:anywhere
+}
+:is(.inference-deployments,.inference-detail)>.section-title{
+ display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 18px
+}
+:is(.inference-deployments,.inference-detail)>.section-title h2{font-size:21px;letter-spacing:-.02em;margin:0}
+.inference-deployments .section-title svg,.deployment-search svg,.deploy-reason svg{width:17px;height:17px;flex:none}
+.inference-deployments button[data-action=new]{
+ background:linear-gradient(120deg,#285dda,#4d49d5);border:0;color:#fff;box-shadow:0 3px 7px #354ec52e;padding:10px 16px
+}
+.inference-deployments button[data-action=new]:hover{background:#2943bb}
+.embedded-inference .inference-deployments .deployment-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 20px}
+.inference-deployments [data-state]{--ink:#4859cf;--tint:#e8ecff}
+.inference-deployments [data-state=running]{--ink:#037862;--tint:#dcf7ee}
+.inference-deployments [data-state=stopped]{--ink:#536682;--tint:#e9eff8}
+.inference-deployments [data-state=failed]{--ink:#bd334d;--tint:#ffe7ec}
+.inference-deployments :is([data-state=degraded],[data-state=stopping]){--ink:#985202;--tint:#fff2d8}
+.inference-deployments .deployment-stats>div{
+ display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 8px;padding:16px 20px;
+ border:1px solid #dfe6f1;border-radius:14px;box-shadow:0 3px 9px #1a345707;
+ background:linear-gradient(115deg,#fff 30%,var(--tint) 155%);color:#465776;font-size:13px
+}
+.inference-deployments .deployment-stats>div:first-child{background:linear-gradient(115deg,#254fbf,#6351df);color:#fff;border-color:transparent;--ink:#fff;--tint:#ffffff24}
+.deployment-stats [data-state] svg{grid-area:1/2/3/3;width:44px;height:44px;padding:10px;background:var(--tint);color:var(--ink);border-radius:13px}
+.deployment-stats [data-state] strong{font-size:28px;line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums}
+.embedded-inference .inference-deployments .deployment-search{
+ display:grid;grid-template-columns:2fr 1fr 1fr 1.5fr;align-items:end;padding:18px;gap:14px;margin:0;
+ background:white;border:1px solid #dfe6f1;border-bottom:0;border-radius:14px 14px 0 0
+}
+.inference-deployments .deployment-search label{position:relative;font-size:13px;color:#4c5d77;min-width:0}
+.inference-deployments .deployment-search :is(input,select),.inference-deployments .deployment-pager select,.inference-detail select{
+ min-width:0;width:100%;height:38px;border:1px solid #d9e2ef;background:#fbfcff;padding:0 10px;border-radius:8px;font-size:14px;color:#203551
+}
+.inference-detail select,.inference-deployments .deployment-pager select{width:auto}
+.deployment-search svg{position:absolute;bottom:10px;left:11px;color:#7388a6;pointer-events:none}
+.inference-deployments .deployment-search input[type=search]{padding-left:35px}
+.inference-deployments .deployment-table{background:white;border-inline:1px solid #dfe6f1}
+.inference-deployments .deployment-table table{table-layout:fixed;min-width:0}
+.inference-deployments .deployment-table thead th{background:#f1f5fb;font-size:12px;font-weight:600;color:#536884}
+.inference-deployments .deployment-table thead th:first-child{width:30%}
+.inference-deployments .deployment-table thead th:last-child{width:26%}
+.inference-deployments .deployment-table .deployment-row>*{vertical-align:middle;padding:16px 10px;font-size:13px}
+.inference-deployments .deployment-table tr>:first-child{padding-left:18px}
+.inference-deployments .deployment-table tr>:last-child{padding-right:18px}
+.inference-deployments .deployment-row>:is(th,td),.inference-deployments .deployment-problem td{background:transparent;border-top:0}
+.inference-detail .deploy-reason+.deploy-reason{margin-top:6px}
+.inference-deployments .deployment-row:hover{background:#f9fbff}
+.inference-deployments .deployment-row small{font-size:12px;color:#60748d;font-weight:400}
+.inference-deployments .deployment-row th button{font-size:15px;color:#1d408a;border:0;padding:0;text-align:left;max-width:100%;background:none}
+.inference-deployments .deployment-row th button:hover{text-decoration:underline}
+.inference-deployments .deployment-row .deployment-actions{gap:6px}
+.inference-deployments .deployment-row td button{font-size:13px;padding:6px 9px;color:#3452b8;border-radius:7px}
+.inference-deployments .deployment-row td :is([data-action=delete],[data-action=force_stop]){color:#b7354e}
+.inference-deployments .deployment-row [data-action=start]{background:#ebf1ff;border-color:#dae4ff}
+.inference-deployments .deploy-status{display:inline-flex;align-items:center;gap:6px;border-radius:20px;background:var(--tint);color:var(--ink);padding:4px 9px;font-size:12px;font-weight:600}
+.deploy-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.embedded-inference .inference-deployments .deployment-problem td{padding:0 16px 14px}
+.inference-deployments .deployment-row:has(+.deployment-problem)>*{border-bottom:0}
+.embedded-inference .deploy-reason{
+ background:#fff1f2;color:#9c2439;border-left:3px solid #eb5e72;border-radius:6px;
+ padding:10px 13px;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;max-height:15rem;overflow:auto
+}
+.embedded-inference div.deploy-reason{display:flex;align-items:baseline;gap:8px}
+.deploy-reason svg{align-self:flex-start;margin-top:2px}
+.deploy-reason strong{flex:none}
+.inference-deployments .deployment-search+p{background:white;padding:40px 16px;text-align:center;margin:0;color:#60748d}
+.embedded-inference .inference-deployments .deployment-pager{margin:0;padding:14px 18px;border:1px solid #dfe6f1;border-top:0;border-radius:0 0 14px 14px;background:white;font-size:13px;color:#52667d}
+.inference-deployments .deployment-pager label{display:flex;align-items:center;gap:8px;margin-left:auto}
+.embedded-inference .inference-detail>.inference-settings-section{background:#fff;padding:20px;border:1px solid #dfe6f1;border-radius:14px;box-shadow:0 3px 9px #1a345707}
+.inference-detail>.inference-settings-section>h3{border-left:4px solid #5364dc;padding-left:10px;margin:0 0 16px}
+.inference-detail>.inference-settings-section dl>div{min-width:0;max-width:100%}
+.inference-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:25rem;overflow:auto}
+.inference-detail summary{padding:8px 0;cursor:pointer;color:#294b9d}
+.inference-detail li{margin-block:7px}
+.inference-deployments .inference-dialog{border-radius:16px;padding:22px;box-shadow:0 24px 80px #15295338}
+.inference-deployments .inference-dialog fieldset{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));min-width:0}
+.inference-deployments .inference-dialog :is(input,select,textarea,label){min-width:0;max-width:100%}
+@container (max-width:980px){
+ .inference-deployments .deployment-table :is(table,tbody,.deployment-problem,td){display:block;width:100%}
+ .inference-deployments .deployment-table thead{display:none}
+ .inference-deployments .deployment-table .deployment-row{display:grid;grid-template-columns:2fr 1fr 1fr;align-items:center;padding:12px 16px;gap:10px}
+ .inference-deployments .deployment-table tr.deployment-row>*{padding:0;border:0;min-width:0}
+ .inference-deployments .deployment-table tr.deployment-row>:is(:first-child,:last-child){padding:0}
+ .inference-deployments .deployment-table .deployment-row td:last-child{grid-column:2/-1}
+ .deployment-row+.deployment-row{border-top:1px solid #e3eaf4}
+}
+@container (max-width:740px){
+ .embedded-inference .inference-deployments .deployment-stats,.embedded-inference .inference-deployments .deployment-search{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .inference-deployments .deployment-stats>div{padding:12px}
+ .deployment-stats [data-state] svg{width:32px;height:32px;padding:6px}
+ .inference-deployments .deployment-table .deployment-row{grid-template-columns:1fr 1fr}
+ .inference-deployments .deployment-table .deployment-row :is(th,td:nth-last-child(-n+2)){grid-column:1/-1}
+ .inference-deployments .deployment-pager label{margin-left:0}
+ .embedded-inference div.deploy-reason{display:block}
+ .deploy-reason svg{vertical-align:middle;margin-right:5px}
+ .deploy-reason span{display:block}
+}

@@ -552,6 +552,13 @@ fn render(state: &Value, labels: &Value, context: &Value, transfer_only: bool) -
     }
     write!(html,r#"<section class="panel integration-guide"><h3>{}</h3><p><code>http://v-scheduler:38120/api/v1</code></p><p>{}：<code>v-scheduler-backend:38120</code> · <code>v-scheduler-frontend:38120</code></p><p>{}：<code>http://v-scheduler:8080/scheduler/api/v1</code></p><p>{}：<code>http://v-scheduler-gateway:8080/scheduler/api/v1</code> · <code>http://v-router:8080/scheduler/api/v1</code> · <code>http://v-router-backend:8080/scheduler/api/v1</code></p></section>"#,
         l("正式 host alias : 内部端口"),l("兼容别名"),l("网关代理"),l("兼容")).unwrap();
+    if !transfer_only {
+        html.push_str(if field(&context["locale"]).starts_with("zh") {
+            "<p>推理部署 → 部署列表显示最近错误（last_error）。打开详情，在「运行与步骤」查看每次运行及节点步骤的 error。默认跟随最新运行，手动选择历史运行后保留该选择。仅调整界面，接口及权限不变。</p>"
+        } else {
+            "<p>Inference → Deployments shows the last error (last_error). Open a deployment and check Runs and steps for each run and node step error. The view follows the latest run until you select a historical run. This display change leaves APIs and permissions unchanged.</p>"
+        });
+    }
     if state["loading"] == true && state["spec"].is_null() {
         write!(html, r#"<p role="status">{}</p>"#, l("正在加载接口文档")).unwrap();
     }

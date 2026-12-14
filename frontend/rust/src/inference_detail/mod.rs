@@ -31,6 +31,7 @@ struct State {
     metrics: Value,
     metric_range: String,
     selection: String,
+    pinned_run: bool,
     filter: String,
     modal: String,
     error: String,
@@ -166,12 +167,18 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                         ));
                     }
                 }
-                if state.selection.is_empty() {
-                    state.selection = state
+                if !state.pinned_run {
+                    let latest = state
                         .runs
                         .first()
-                        .map(|run| field(&run["id"]).to_owned())
+                        .map(|run| field(&run["id"]))
                         .unwrap_or_default();
+                    if state.selection != latest {
+                        state.selection = latest.into();
+                        state.run = Value::Null;
+                        state.run_logs.clear();
+                        state.run_steps.clear();
+                    }
                 }
                 if !state.selection.is_empty() {
                     state.read_run(&base, effects);
@@ -182,6 +189,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         }
         "run" => {
             state.selection = field(value).into();
+            state.pinned_run = true;
             state.run = Value::Null;
             state.run_logs.clear();
             state.run_steps.clear();
@@ -267,6 +275,39 @@ fn render(state: &State, context: &Value) -> String {
         state.error_markup(&mut html, l);
     }
     if !row.is_null() {
+        crate::inference_deployments::diagnostic(&mut html, row, l);
+        if row["state"] == "failed" || row["state"] == "degraded" {
+            if let Some(latest) = state.runs.first().filter(|run| run["state"] == "failed") {
+                let reason = field(&latest["error"]).trim();
+                if !reason.is_empty() && reason != field(&row["last_error"]).trim() {
+                    write!(
+                        html,
+                        r#"<p class="deploy-reason"><strong>{}</strong> {}</p>"#,
+                        l("最近运行错误", "Latest run error"),
+                        esc(reason)
+                    )
+                    .unwrap();
+                }
+                if latest["id"] == state.selection {
+                    for step in &state.run_steps {
+                        let error = field(&step["error"]).trim();
+                        if !error.is_empty()
+                            && error != reason
+                            && error != field(&row["last_error"]).trim()
+                        {
+                            write!(
+                                html,
+                                r#"<p class="deploy-reason"><strong>{} {}</strong> {}</p>"#,
+                                esc(field(&step["title"])),
+                                esc(field(&step["node_name"])),
+                                esc(error)
+                            )
+                            .unwrap();
+                        }
+                    }
+                }
+            }
+        }
         heading(&mut html, &l("运行配置", "Deployment configuration"));
         html.push_str("<dl>");
         for (key, cn, en) in [
@@ -401,16 +442,32 @@ fn run_history(html: &mut String, state: &State, l: Labels) {
                 false,
             );
         }
-        write!(html, "<p>{}</p>", esc(field(&run["summary"]))).unwrap();
+        let error = field(&run["error"]).trim();
+        if !error.is_empty() {
+            write!(html, r#"<p class="deploy-reason">{}</p>"#, esc(error)).unwrap();
+        }
+        if field(&run["summary"]).trim() != error {
+            write!(html, "<p>{}</p>", esc(field(&run["summary"]))).unwrap();
+        }
         for step in &state.run_steps {
+            let error = field(&step["error"]).trim();
+            if !error.is_empty() {
+                write!(
+                    html,
+                    r#"<p class="deploy-reason"><strong>{} {}</strong> {}</p>"#,
+                    esc(field(&step["title"])),
+                    esc(field(&step["node_name"])),
+                    esc(error)
+                )
+                .unwrap();
+            }
             write!(
                 html,
-                r#"<details data-disclosure="step:{}"><summary>{} · {} · {}</summary><p>{}</p>"#,
+                r#"<details data-disclosure="step:{}"><summary>{} · {} · {}</summary>"#,
                 esc(field(&step["id"])),
                 esc(field(&step["title"])),
                 esc(field(&step["node_name"])),
-                esc(field(&step["state"])),
-                esc(field(&step["error"]))
+                esc(field(&step["state"]))
             )
             .unwrap();
             if !step["detail"].is_null() {
@@ -457,4 +514,43 @@ pub(crate) fn update(input: &[u8]) -> Value {
     change(&mut state, &input["event"], &input["context"], &mut effects);
     let html = render(&state, &input["context"]);
     json!({"html":html,"state":state,"effects":effects})
+}
+
+#[test]
+fn follow_new_failures_until_a_run_is_selected() {
+    let mut state = State {
+        selection: "old".into(),
+        run_steps: vec![json!({"error":"stale"})],
+        ..Default::default()
+    };
+    let context = json!({"id":"d","locale":"en"});
+    let read = json!({"type":"read_result","ok":true,"value":[{"id":"d","state":"failed","last_error":"image failure"},null,
+        {"data":[{"id":"new","state":"failed","error":"registry denied"}]}]});
+    let mut effects = vec![];
+    change(&mut state, &read, &context, &mut effects);
+    assert_eq!(state.selection, "new");
+    assert!(state.run_steps.is_empty());
+    let result = json!({"type":"run_result","ok":true,"id":"new","value":[{"run":{"error":"registry denied"}},null,
+        {"data":[{"title":"Pull","node_name":"node-1","error":"bad <tag>"}]}]});
+    change(&mut state, &result, &context, &mut effects);
+    let html = render(&state, &context);
+    let top = html.split("Deployment configuration").next().unwrap();
+    for message in [
+        "image failure",
+        "registry denied",
+        "node-1",
+        "bad &lt;tag&gt;",
+    ] {
+        assert!(top.contains(message));
+    }
+    change(
+        &mut state,
+        &json!({"type":"run","value":"old"}),
+        &context,
+        &mut effects,
+    );
+    change(&mut state, &read, &context, &mut effects);
+    change(&mut state, &result, &context, &mut effects);
+    assert_eq!(state.selection, "old");
+    assert!(state.run_steps.is_empty());
 }

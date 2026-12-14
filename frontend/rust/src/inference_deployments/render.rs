@@ -1,5 +1,5 @@
 use super::{State, active, editable, missing_nodes, values};
-use crate::{escape_markup as esc, field};
+use crate::{escape_markup as esc, field, icons::icon};
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -126,14 +126,14 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     );
     button(
         &mut html,
-        &l("新建部署", "New deployment"),
+        &format!("{}{}", icon("plus"), l("新建部署", "New deployment")),
         "new",
         "",
         !state.pending.is_empty(),
     );
     button(
         &mut html,
-        &l("刷新", "Refresh"),
+        &format!("{}{}", icon("refresh"), l("刷新", "Refresh")),
         "refresh",
         "",
         state.reading,
@@ -145,15 +145,16 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     }
     if state.stats.is_object() {
         html.push_str(r#"<div class="deployment-stats">"#);
-        for (key, cn, en) in [
-            ("total", "部署总数", "Deployments"),
-            ("running", "运行中", "Running"),
-            ("stopped", "已停止", "Stopped"),
-            ("failed", "失败", "Failed"),
+        for (key, glyph, cn, en) in [
+            ("total", "layers", "部署总数", "Deployments"),
+            ("running", "activity", "运行中", "Running"),
+            ("stopped", "pause", "已停止", "Stopped"),
+            ("failed", "alert", "失败", "Failed"),
         ] {
             write!(
                 html,
-                "<div><span>{}</span> <strong>{}</strong></div>",
+                r#"<div data-state="{key}">{}<span>{}</span><strong>{}</strong></div>"#,
+                icon(glyph),
                 l(cn, en),
                 state.stats[key].as_u64().unwrap_or_default()
             )
@@ -162,7 +163,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         html.push_str("</div>");
     }
     let search = l("搜索部署", "Search deployments");
-    write!(html,r#"<div class="deployment-filters"><label>{search}<input type="search" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="deployment-search"></label>"#,esc(&state.query)).unwrap();
+    write!(html,r#"<div class="deployment-filters deployment-search"><label>{search}{}<input type="search" aria-label="{search}" value="{}" data-action="search" data-event="input" data-focus="deployment-search"></label>"#,icon("search"),esc(&state.query)).unwrap();
     let statuses = [
         "all", "running", "starting", "stopping", "stopped", "degraded", "failed",
     ]
@@ -217,7 +218,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         )
         .unwrap();
     }
-    html.push_str(r#"<div class="deployment-filters">"#);
+    html.push_str(r#"<div class="deployment-filters deployment-pager">"#);
     button(
         &mut html,
         &l("上一页", "Previous page"),
@@ -264,12 +265,9 @@ pub(super) fn page(state: &State, context: &Value) -> String {
 fn table(html: &mut String, state: &State, l: Labels) {
     html.push_str(r#"<div class="deployment-table"><table><thead><tr>"#);
     for (cn, en) in [
-        ("名称", "Name"),
-        ("模型", "Model"),
-        ("节点", "Nodes"),
+        ("部署与模型", "Deployment / model"),
         ("主节点", "Head node"),
         ("状态", "State"),
-        ("健康", "Health"),
         ("更新时间", "Updated"),
         ("操作", "Actions"),
     ] {
@@ -292,13 +290,23 @@ fn table(html: &mut String, state: &State, l: Labels) {
         let name = esc(field(&row["name"]));
         let node_count = values(&row["node_ids"]).len();
         let timestamp = esc(field(&row["updated_at"]));
-        let health = esc(field(&row["health_status"]));
+        let health = match field(&row["health_status"]) {
+            "healthy" => l("健康", "Healthy"),
+            "unhealthy" => l("异常", "Unhealthy"),
+            "unknown" => l("健康状态未知", "Health unknown"),
+            other => esc(other),
+        };
         let card = esc(field(&row["card_name"]));
         let model = esc(field(&row["effective_weight_id"]));
         let status = state_label(l, field(&row["state"]));
-        html.push_str(r#"<tr><th scope="row">"#);
+        let phase = esc(field(&row["state"]));
+        html.push_str(r#"<tr class="deployment-row"><th scope="row">"#);
         button(html, &name, "detail", id, false);
-        write!(html,r#"</th><td>{card}<small>{model}</small></td><td>{node_count}</td><td>{}</td><td>{status}</td><td>{health}</td><td><time datetime="{timestamp}" data-local-date>{timestamp}</time></td><td><div class="deployment-actions">"#,esc(head_name)).unwrap();
+        write!(html, r#"<small>{card}</small><small>{model}</small></th>
+            <td>{}<small>{node_count} {}</small></td>
+            <td><span class="deploy-status" data-state="{phase}">{status}</span><small>{health}</small></td>
+            <td><time datetime="{timestamp}" data-local-date>{timestamp}</time></td>
+            <td><div class="deployment-actions">"#, esc(head_name), l("个节点", "nodes")).unwrap();
         let busy = !state.pending.is_empty();
         if active(row) {
             button(html, &l("停止", "Stop"), "stop", id, busy);
@@ -329,6 +337,13 @@ fn table(html: &mut String, state: &State, l: Labels) {
             .unwrap();
         }
         html.push_str("</div></td></tr>");
+        if matches!(phase.as_str(), "failed" | "degraded")
+            || !field(&row["last_error"]).trim().is_empty()
+        {
+            html.push_str(r#"<tr class="deployment-problem"><td colspan="5">"#);
+            super::diagnostic(html, row, l);
+            html.push_str("</td></tr>");
+        }
     }
     html.push_str("</tbody></table></div>");
 }

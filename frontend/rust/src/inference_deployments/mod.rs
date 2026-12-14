@@ -593,3 +593,42 @@ pub(crate) fn update(input: &[u8]) -> Value {
     let html = render::page(&state, &input["context"]);
     json!({"html":html,"state":state,"effects":effects,"privateFields":{"serve-api-key":state.form["serve_api_key"]}})
 }
+
+pub(crate) fn diagnostic(html: &mut String, row: &Value, label: fn(&str, &str) -> String) {
+    use crate::{escape_markup as esc, icons::icon};
+    use std::fmt::Write;
+    let error = field(&row["last_error"]).trim();
+    let title = match field(&row["state"]) {
+        "failed" => label("部署失败", "Deployment failed"),
+        "degraded" => label("服务降级", "Service degraded"),
+        _ if !error.is_empty() => label("最近错误", "Last error"),
+        _ => return,
+    };
+    let reason = if error.is_empty() {
+        label(
+            "未返回错误摘要，请在部署详情中查看运行与步骤。",
+            "No error summary returned. Check Runs and steps in deployment details.",
+        )
+    } else {
+        esc(error)
+    };
+    write!(
+        html,
+        r#"<div class="deploy-reason">{}<strong>{title}</strong><span>{reason}</span></div>"#,
+        icon("alert")
+    )
+    .unwrap();
+}
+
+#[test]
+fn failed_rows_display_escaped_errors_without_leaking_between_rows() {
+    let input = json!({"context":{"locale":"zh-CN"},"event":{"type":"loaded","ok":true,"version":0,
+        "value":{"data":[{"id":"a","state":"failed","last_error":"GPU <script> failed"},
+                         {"id":"b","state":"running"},{"id":"c","state":"failed","last_error":" "}]}}});
+    let view = update(&serde_json::to_vec(&input).unwrap());
+    let html = field(&view["html"]);
+    assert!(html.contains("GPU &lt;script&gt; failed"));
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("未返回错误摘要"));
+    assert_eq!(html.matches("deployment-problem").count(), 2);
+}
