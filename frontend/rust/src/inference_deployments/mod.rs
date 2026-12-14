@@ -324,6 +324,25 @@ fn pretty(value: &Value, fallback: &str) -> Value {
     })
 }
 
+// A successful automatic stop cleans up a failed start. Keep the real state,
+// but show the start that explains it. Never cross a manual stop or retry.
+pub(crate) fn relevant_run<'a>(row: &Value, runs: &'a [Value]) -> Option<&'a Value> {
+    let first = runs.first()?;
+    if row["state"] == "stopped"
+        && first["kind"] == "stop"
+        && first["trigger"] == "auto"
+        && first["state"] == "succeeded"
+    {
+        if let Some(start) = runs
+            .get(1)
+            .filter(|r| r["kind"] == "start" && r["state"] == "failed")
+        {
+            return Some(start);
+        }
+    }
+    Some(first)
+}
+
 fn failure(state: &mut State, event: &Value) {
     state.error = event["message"]
         .as_str()
@@ -386,13 +405,56 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                 state.stats = value["stats"].clone();
                 state.pages = value["pages"].as_u64().unwrap_or_default();
                 state.total = value["total"].as_u64().unwrap_or_default();
-                state.rows = values(&value["data"]).to_vec();
+                let previous = std::mem::replace(&mut state.rows, values(&value["data"]).to_vec());
+                for row in &mut state.rows {
+                    let id = field(&row["id"]).to_owned();
+                    if id.is_empty() || !matches!(field(&row["state"]), "stopped" | "failed") {
+                        continue;
+                    }
+                    if let Some(old) = previous.iter().find(|old| {
+                        old["id"] == id
+                            && row["updated_at"].is_string()
+                            && old["updated_at"] == row["updated_at"]
+                            && old["state"] == row["state"]
+                            && old["diagnosis"].is_string()
+                    }) {
+                        row["diagnosis"] = old["diagnosis"].clone();
+                        continue;
+                    }
+                    effects.push(request(
+                        &format!("deployments/{}/runs?page_size=2", enc(&id)),
+                        "GET",
+                        None,
+                        json!({"type":"recent_runs","id":id,"version":state.list_version}),
+                    ));
+                }
                 if state.pages > 0 && state.page > state.pages {
                     state.page = state.pages;
                     state.list(effects);
                 }
             } else {
                 failure(state, event);
+            }
+        }
+        "recent_runs" | "failed_steps" if ok && event["version"] == state.list_version => {
+            let Some(row) = state.rows.iter_mut().find(|row| row["id"] == event["id"]) else {
+                return;
+            };
+            let data = values(&value["data"]);
+            if event["type"] == "recent_runs" {
+                let Some(run) = relevant_run(row, data).filter(|r| r["state"] == "failed") else {
+                    row["diagnosis"] = json!("");
+                    return;
+                };
+                effects.push(request(&format!("deployments/{}/runs/{}/steps", enc(field(&row["id"])), enc(field(&run["id"]))), "GET", None,
+                    json!({"type":"failed_steps","id":row["id"],"version":state.list_version,"fallback":run["error"]})));
+            } else {
+                let reason = data
+                    .iter()
+                    .find(|s| s["state"] == "failed" && !field(&s["error"]).trim().is_empty())
+                    .map(|s| &s["error"])
+                    .unwrap_or(&event["fallback"]);
+                row["diagnosis"] = reason.clone();
             }
         }
         "new" => state.begin(None, effects),
@@ -598,7 +660,12 @@ pub(crate) fn update(input: &[u8]) -> Value {
 pub(crate) fn diagnostic(html: &mut String, row: &Value, label: fn(&str, &str) -> String) {
     use crate::{escape_markup as esc, icons::icon};
     use std::fmt::Write;
-    let error = field(&row["last_error"]).trim();
+    let detail = field(&row["diagnosis"]).trim();
+    let error = if detail.is_empty() {
+        field(&row["last_error"]).trim()
+    } else {
+        detail
+    };
     let title = match field(&row["state"]) {
         "failed" => label("部署失败", "Deployment failed"),
         "degraded" => label("服务降级", "Service degraded"),
@@ -632,4 +699,40 @@ fn failed_rows_display_escaped_errors_without_leaking_between_rows() {
     assert!(!html.contains("<script>"));
     assert!(html.contains("未返回错误摘要"));
     assert_eq!(html.matches("deployment-problem").count(), 2);
+}
+
+#[test]
+fn cleanup_retains_start_failure_only_until_retry() {
+    let row = json!({"id":"d","state":"stopped","updated_at":"t"});
+    let mut runs = vec![
+        json!({"kind":"stop","trigger":"auto","state":"succeeded","id":"stop"}),
+        json!({"kind":"start","state":"failed","id":"start","error":"Activity failed"}),
+    ];
+    let mut state = State::default();
+    let mut effects = Vec::new();
+    change(
+        &mut state,
+        &json!({"type":"loaded","version":0,"ok":true,"value":{"data":[row]}}),
+        &Value::Null,
+        &mut effects,
+    );
+    for data in [
+        json!(runs),
+        json!([{"state":"failed","error":"exit=42 <missing>"}]),
+    ] {
+        let mut event = effects.pop().unwrap()["event"].clone();
+        event["ok"] = json!(true);
+        event["value"] = json!({"data":data});
+        change(&mut state, &event, &Value::Null, &mut effects);
+    }
+    assert!(render::page(&state, &Value::Null).contains("exit=42 &lt;missing&gt;"));
+    runs[0]["trigger"] = json!("manual");
+    assert_eq!(relevant_run(&row, &runs).unwrap()["id"], "stop");
+    change(
+        &mut state,
+        &json!({"type":"loaded","version":0,"ok":true,"value":{"data":[{"id":"d","state":"running"}]}}),
+        &Value::Null,
+        &mut effects,
+    );
+    assert!(!render::page(&state, &Value::Null).contains("exit=42"));
 }

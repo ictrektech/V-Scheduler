@@ -373,6 +373,7 @@ fn table(html: &mut String, state: &State, l: Labels) {
         }
         html.push_str("</div></td></tr>");
         if matches!(field(&row["state"]), "failed" | "degraded")
+            || !field(&row["diagnosis"]).trim().is_empty()
             || !field(&row["last_error"]).trim().is_empty()
         {
             html.push_str(r#"<tr class="deployment-problem"><td colspan="5">"#);

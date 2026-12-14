@@ -168,11 +168,10 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                     }
                 }
                 if !state.pinned_run {
-                    let latest = state
-                        .runs
-                        .first()
-                        .map(|run| field(&run["id"]))
-                        .unwrap_or_default();
+                    let latest =
+                        crate::inference_deployments::relevant_run(&state.deployment, &state.runs)
+                            .map(|run| field(&run["id"]))
+                            .unwrap_or_default();
                     if state.selection != latest {
                         state.selection = latest.into();
                         state.run = Value::Null;
@@ -283,8 +282,10 @@ fn render(state: &State, context: &Value) -> String {
     }
     if !row.is_null() {
         crate::inference_deployments::diagnostic(&mut html, row, l);
-        if row["state"] == "failed" || row["state"] == "degraded" {
-            if let Some(latest) = state.runs.first().filter(|run| run["state"] == "failed") {
+        if matches!(field(&row["state"]), "failed" | "degraded" | "stopped") {
+            if let Some(latest) = crate::inference_deployments::relevant_run(row, &state.runs)
+                .filter(|run| run["state"] == "failed")
+            {
                 let reason = field(&latest["error"]).trim();
                 if !reason.is_empty() && reason != field(&row["last_error"]).trim() {
                     write!(
