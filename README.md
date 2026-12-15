@@ -303,6 +303,7 @@ V-Voice 0.0.26 及以前的原生音乐单独匹配已实测的 `execution_setti
 
 
 - [详细设计](docs/design.md)：任务协议、资源预约、公平排队、故障恢复、分阶段实施。
+- [主副节点传统 CV 任务调度与状态感知](docs/cv-task-scheduling.md)：逐路视频的执行归属与健康判定、对外状态接入协议、节点并发通道、动态选址与离线分片，以及全量 CV 应用接入矩阵。
 - [网关资源准入](docs/resource-scheduling.md)：统一应用内的逐模型授权、许可交接与停止证据。
 - [公开 API 与接入标准](docs/integration-standard.md)：VOS/非 VOS 客户端、服务身份、提交与 worker 接入、兼容性验收。
 - [OpenAPI v1](api/openapi-v1.json)：对应当前 MVP 路由的机器可读 HTTP 接口。
@@ -741,3 +742,9 @@ GET /registry/host-images → data.enabled (bool), items[] {reference, id, size,
 GET /registry/host-images → data.enabled (bool), items[] {reference, id, size, registry_id, state}. POST /registry/host-images/import → data.task_id. GET takes no parameters and returns an empty list when disabled. reference is the tagged name, id the host SHA256, size the byte count and registry_id the registry config digest or null. Import only new (absent) or updated (different) rows. current means identical and protected means incomparable. POST the original reference, id and registry_id (optional for new tags). Copy by ID leaves the host unchanged. On 20801 refresh and reselect, on 20806 check Docker. Jobs time out after one hour without retries. Poll GET /tasks/{id}.
 
 `POST /registry/host-images/import` — `{"reference":"alpine:latest","id":"sha256:<host-digest>","registry_id":null}`
+
+### 视觉任务监控与恢复 / Vision task monitoring and recovery
+
+在「资源与任务 → 视觉任务监控」按应用、节点、相机或健康状态搜索。巡检失败的推理部署会显示故障，若提示容器未运行且自动重启关闭，确认没有请求后停止部署，编辑自动重启策略为「除非手动停止」并重新启动。未确认原执行已停止时，调度器保留预约，防止重复执行。
+
+Use Resources & Tasks → Vision tasks to inspect reports. For a stopped container with automatic recovery disabled, confirm the deployment is idle, stop it, select **Unless manually stopped** in the deployment editor and start it again. See the [CV guide](docs/cv-task-scheduling.md) and [API reference](docs/api-reference.md) for input locality, streams, retry fencing and dependent shards.

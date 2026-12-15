@@ -362,19 +362,57 @@ Base: `http://v-scheduler:38120/api/v1`. [Complete OpenAPI](../api/openapi-v1.js
 | POST | `/permits/{id}/confirm-stopped` | Confirm stopped execution |
 | GET | `/workers/{id}/resources` | Read one node's resource snapshot |
 | POST | `/workers/{id}/heartbeat` | Worker heartbeat |
-| POST | `/workers/{id}/commands/claim` | Claim execution commands. Optional `application_backends_only` defaults to false. / 领取执行命令，可用 `application_backends_only` 仅领取应用后端任务，默认 false。 |
+| POST | `/workers/{id}/commands/claim` | Claim execution commands. Optional `application_backends_only` defaults to false; optional `lanes` declares the parallel channels the worker supports and is capped by the node channel count. / 领取执行命令，可用 `application_backends_only` 仅领取应用后端任务，默认 false；可选 `lanes` 声明 worker 支持的并发通道数，实际并发受节点通道数限制。 |
 | POST | `/attempts/{id}/renew` | Renew execution lease |
 | POST | `/attempts/{id}/report` | Report execution status |
 | POST | `/permits/{id}/delegate` | Transfer asynchronous ownership |
 | POST | `/delegations/verify` | Acquire linked permit |
 | GET | `/statistics` | Operational statistics |
 | GET | `/tasks/{id}/events` | Task status timeline |
+| POST | `/tasks/status` | Report the latest task status / 上报任务最新状态 |
+| GET | `/tasks/status` | List the latest status per business task / 按业务任务列出最新状态 |
+| GET | `/tasks/status/{id}` | Read one task status, health and scheduler lifecycle / 查询单个任务的状态、健康与调度生命周期 |
 | GET | `/management` | Read node management |
 | GET | `/model-budgets` | List built-in model budgets |
 | POST | `/model-budgets/calibrate` | Calibrate or directly pass a built-in model budget |
 | POST | `/model-budgets/restore` | Restore the automatic built-in model budget |
 
 已校准的 Ollama 对话模型可以用 max_completion_tokens 或 max_tokens 指定输出上限。两者共用同一预算，同时设置或超出预算时返回 HTTP 422。
+### 传统 CV 任务状态接入 / Traditional CV task status
+
+应用按 `app_id + algorithm_id + app_task_id` 关联任务，控制器返回全局唯一的调度任务 ID。协议字段与[《任务状态感知系统详细设计》](https://twp99wyutbs.feishu.cn/docx/U2fQdLAhyomUt9xpBxxczQNTnZe)一致：
+
+```json
+{
+  "version": "1.0",
+  "event_type": "task.status.update",
+  "event_id": "fa2b6988-2807-4543-bb13-07ad658fb549",
+  "algorithm_id": "algo_stream_video_analyze",
+  "task_id": "camera-003-analysis",
+  "state": "RUNNING",
+  "progress": 37.5,
+  "stage": "detect_and_track",
+  "message": "正在处理视频",
+  "timestamp": 1736659820123,
+  "extensions": {
+    "camera_id": "camera-003",
+    "processed_frames": 183420,
+    "last_input_frame_ts_ms": 1736659820001,
+    "last_inference_ts_ms": 1736659820003,
+    "queue_depth": 2,
+    "sequence": 128
+  }
+}
+```
+
+- `event_id` 是去重键，参考协议中的 `seq` 与之等价；同时出现且不一致时拒绝写入。重复上报返回既有版本号，不重复计数。
+- `extensions.sequence` 用于同一次执行内排序；迟到或重复序号的事件照常入库，但不回写当前快照，终态不被迟到的 `RUNNING` 覆盖。
+- 进度按 0–100 上报，控制器内部存 0–1；查询时对外仍返回 0–100。
+- 对外状态只有 `PENDING/RUNNING/SUCCESS/FAILED`。取消、失联与等待停止确认不伪装成算法失败，它们在 `scheduler` 字段中单独呈现。
+- 状态事件是事实记录：它不改变执行权、不释放预约，也不触发取消与重试。
+- `GET /tasks/status/{id}` 的 `id` 可传调度任务 ID、任务组 ID 或业务任务 ID；任务组返回分片明细与聚合进度。
+- `health` 取值为 `HEALTHY`、`DEGRADED`、`STALLED`、`INPUT_LOST`、`WORKER_LOST`、`NODE_LOST`、`UNKNOWN` 或 `PAUSED`。判据只用处理完成帧数：没有检测目标不等于推理停止。
+
 | POST | `/enrollments` | Create enrollment invitation |
 | POST | `/enrollments/{id}/revoke` | Revoke enrollment invitation |
 | POST | `/workers/register` | Register external worker |
@@ -713,3 +751,21 @@ V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包
 参考图许可由 Scheduler 自动绑定下发：匹配标定中 reference_allowed=true 的模型进入排序后的 reference_models；省略或 false 默认不授权，非布尔值产生 invalid reference approval。异步绑定始终携带该数组，同步绑定不携带。该服务间字段不改变任务、许可或远端登记 API，接收应用须支持它才可使用参考图。可在「节点管理 → 应用统一接入」检查接入与预算，并在「API 文档 → 应用接入」查看契约。
 
 服务间交接详见 [自动绑定](application-auto-binding.md)。
+
+### CV scheduling and monitoring / 视觉调度与监控
+
+Open Resources & Tasks → Vision tasks. Search by app, algorithm, camera, node, task or health. Refreshing from cursor zero also detects silent workers. 在资源与任务的视觉任务监控中搜索应用、算法、相机、节点、任务或健康状态。页面定期重新获取当前快照，避免漏掉无新事件的失联任务。
+
+Use the existing authenticated scheduler API base and scoped bearer credentials. Follow the OpenAPI schema for JSON field types. 使用调度服务原有地址和应用身份，字段类型见 OpenAPI。
+
+| Operation / 操作 | Contract / 约定 |
+|---|---|
+| POST /tasks | Optional input_nodes restricts execution to listed approved nodes. An empty list allows all approved candidates. continuous defaults to false. Streams need an idempotent executor, max_attempts ≥ 2 and a heartbeat interval. 仅允许在输入可达节点执行，默认不限制。常驻流要求幂等重试和心跳，不能与分片组合。 |
+| POST /tasks with shards | 1–64 unique business_task_id values with object parameters. depends_on references earlier IDs only. Send Idempotency-Key. A replay returns the group, a changed request with the same key returns 409. 分片依赖只可指向前序任务，失败或取消阻断下游。 |
+| POST /attempts/{id}/report | A running or retryable shard may report result.checkpoint up to 16384 serialized bytes. Its next attempt receives parameters.resume_checkpoint. 仅已验证身份、会话和代次的执行器可提交检查点，重试时由适配器恢复。 |
+| POST /tasks/status | Optional nonnegative extensions.producer_epoch increases after producer restart. Within an epoch, extensions.sequence must increase. Old observations remain in the audit trail. 上报端重启后增加代次，旧代次或旧序号不会修改快照。无调度绑定的旧客户端可用更新的毫秒时间戳和重置为 1 的序号标记重启。 |
+| GET /tasks/status | By default scoped to the caller. Admin app=* includes all apps. Filter current state or algorithm_id. Start cursor=0, limit=1–200 (default 50), pass next_cursor until a short page. 查询当前快照，健康变化可由时间触发，须周期性从零刷新。RUNNING 连续三个周期无上报时为 WORKER_LOST，节点心跳超过 12 秒为 NODE_LOST。未配置周期按 30 秒计算。 |
+| Node and executor settings / 节点和执行器 | execution_lanes 1–32, default 1. Agent lanes defaults to 1. max_concurrency 0 inherits the node limit. codec_slots, npu_slots and input_bandwidth_mbps default to 0. 候选节点需上报执行器健康，设备和带宽预算按节点分别核算。 |
+| Errors / 错误 | 422 INPUT_NOT_REACHABLE or STREAM_RESTART_NOT_SUPPORTED requires correcting the source nodes or executor settings. 429 WAIT_RESOURCE_OR_NODE means wait for a healthy candidate with sufficient capacity. 输入节点或重试设置错误时修正请求，无候选资源时等待后重试。 |
+
+A failed inference probe displays the failure instead of a green running badge. For automatic recovery, stop an idle deployment and choose Edit → Restart policy → Unless manually stopped, then start it. 手动停止会终止自动恢复。修改策略前确认没有在途请求。该显示调整沿用原有部署接口和状态字段。

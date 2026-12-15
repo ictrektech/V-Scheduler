@@ -18,6 +18,7 @@ mod modelinfer_runtime;
 mod ollama;
 pub(crate) mod ollama_nodes;
 mod vsub_bindings;
+mod status;
 use crate::model::*;
 use anyhow::{Context, ensure};
 use axum::extract::FromRef;
@@ -33,7 +34,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgPoolOptions};
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::Arc};
 use tower_http::services::ServeDir;
 use uuid::Uuid;
 #[derive(Clone)]
@@ -310,9 +311,30 @@ async fn expire(a: &App) -> Api<()> {
     .await
     .map_err(unavailable)?;
     sqlx::query("UPDATE vrs_reservations r SET state='released' WHERE state<>'released' AND EXISTS(SELECT 1 FROM vrs_attempts a WHERE a.id=r.attempt AND a.stopped_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM vrs_permits p WHERE p.parent_attempt=r.attempt AND p.state<>'released')").execute(&mut *tx).await.map_err(unavailable)?;
-    let ready=sqlx::query("UPDATE vrs_tasks t SET status='queued',version=version+1,updated_at=now() WHERE status='retry_wait' AND retry_at<=now() AND NOT EXISTS(SELECT 1 FROM vrs_reservations r WHERE r.task=t.id AND r.state<>'released') RETURNING id").fetch_all(&mut *tx).await.map_err(unavailable)?;
+    for row in sqlx::query("UPDATE vrs_tasks t SET status='failed',result=jsonb_build_object('reason','DEPENDENCY_FAILED'),version=version+1,updated_at=now()
+        WHERE t.group_id IS NOT NULL AND t.status='queued' AND EXISTS(SELECT 1 FROM vrs_tasks p WHERE p.group_id=t.group_id
+        AND p.status IN ('failed','cancelled') AND (t.body->'_depends_on') ? p.business_task_id) RETURNING t.id")
+        .fetch_all(&mut *tx).await.map_err(unavailable)? {
+        event(&mut tx,&row.get::<String,_>("id")).await?;
+    }
+    let ready=sqlx::query("SELECT id,node,body FROM vrs_tasks t WHERE status='retry_wait' AND retry_at<=now() AND NOT EXISTS(SELECT 1 FROM vrs_reservations r WHERE r.task=t.id AND r.state<>'released') ORDER BY retry_at LIMIT 64 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await.map_err(unavailable)?;
     for row in ready {
-        event(&mut tx, &row.get::<String, _>("id")).await?;
+        let id:String=row.get("id");
+        let body:Value=row.get("body");
+        let mut node:String=row.get("node");
+        if let Some(e)=a.config.executors.iter().find(|e|e.id==body["executor"]["id"] && !e.candidate_nodes.is_empty()){
+            let inputs:Vec<String>=serde_json::from_value(body["input_nodes"].clone()).unwrap_or_default();
+            match select_node(&mut tx,e,&inputs,Some(&node)).await {
+                Ok(target)=>node=target,
+                Err(Error(_, "WAIT_RESOURCE_OR_NODE"|"INPUT_NOT_REACHABLE"))=>{
+                    sqlx::query("UPDATE vrs_tasks SET retry_at=now()+interval '5 seconds' WHERE id=$1").bind(&id).execute(&mut *tx).await.map_err(unavailable)?;
+                    continue;
+                }
+                Err(e)=>return Err(e)
+            }
+        }
+        sqlx::query("UPDATE vrs_tasks SET status='queued',node=$2,version=version+1,updated_at=now() WHERE id=$1").bind(&id).bind(node).execute(&mut *tx).await.map_err(unavailable)?;
+        event(&mut tx, &id).await?;
     }
     tx.commit().await.map_err(unavailable)?;
     Ok(())
@@ -361,6 +383,7 @@ pub async fn serve(
                 .fits(&Resources::default(), &n.capacities),
             "resident baseline exceeds node capacity"
         );
+        ensure!((1..=32).contains(&n.execution_lanes),"invalid execution lanes");
         ensure!(n.safety_reserve.valid(), "invalid system safety reserve");
     }
     for e in &config.executors {
@@ -381,7 +404,7 @@ pub async fn serve(
             "invalid retry policy"
         );
         ensure!(
-            e.valid_placements(),
+            e.valid_placements() && e.valid_cv_options(),
             "invalid distributed inference placements"
         );
         for part in &e.placements {
@@ -416,7 +439,7 @@ pub async fn serve(
     }
     sqlx::migrate!().run(&db).await?;
     for n in &config.nodes {
-        sqlx::query("INSERT INTO vrs_nodes(id,capacities,resident_baseline,safety_reserve) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET capacities=excluded.capacities,resident_baseline=excluded.resident_baseline,safety_reserve=excluded.safety_reserve").bind(&n.id).bind(json!(n.capacities)).bind(json!(n.resident_baseline)).bind(json!(n.safety_reserve)).execute(&db).await?;
+        sqlx::query("INSERT INTO vrs_nodes(id,capacities,resident_baseline,safety_reserve,execution_lanes) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET capacities=excluded.capacities,resident_baseline=excluded.resident_baseline,safety_reserve=excluded.safety_reserve,execution_lanes=excluded.execution_lanes").bind(&n.id).bind(json!(n.capacities)).bind(json!(n.resident_baseline)).bind(json!(n.safety_reserve)).bind(n.execution_lanes.max(1)).execute(&db).await?;
     }
     runtime.restore_management(management::load(&db).await?)?;
     let config = runtime.snapshot();
@@ -560,6 +583,8 @@ pub async fn serve(
         .route("/executors", get(executors))
         .route("/statistics", get(statistics))
         .route("/tasks", post(submit).get(tasks))
+        .route("/tasks/status", post(status::report).get(status::list))
+        .route("/tasks/status/{id}", get(status::get))
         .route("/tasks/{id}", get(detail).delete(delete_task))
         .route("/tasks/{id}/retry", post(retry_task))
         .route("/tasks/{id}/attempts", get(attempts))
@@ -629,7 +654,7 @@ pub async fn serve(
 }
 async fn discovery() -> Json<Value> {
     ok(
-        json!({"protocol_version":1,"implementation_version":"0.1.0","features":["native-admission-queue-v1","shared-native-runtime-lane-v1","priority-scheduling-v1","cooperative-preemption-v1","admin-force-admission-v1","application-lifecycle-v1","cooperative-model-stop","dialogue-residency-v1","tasks","idempotency","reservations","events","static-executors","dynamic-enrollment","node-management","modelinfer-discovery","vos-app-source-metrics","source-budget-planning","multi-node-permits","executor-approval","service-identities","agent-image-studio","permits","backend-permit-verification","permit-history","statistics","permit-release-times","interactive-inference-queue","managed-ollama-residency","model-service-linkage","task-timeline","delegated-permits","safety-headroom","retry","manual-delete","attempt-history"],"unsupported":["artifacts","ha","vos-remote-control"],"authentication":"scoped-bearer","max_body_bytes":262144,"openapi_url":"openapi.json"}),
+        json!({"protocol_version":1,"implementation_version":"0.1.0","features":["native-admission-queue-v1","shared-native-runtime-lane-v1","priority-scheduling-v1","cooperative-preemption-v1","admin-force-admission-v1","application-lifecycle-v1","cooperative-model-stop","dialogue-residency-v1","tasks","idempotency","reservations","events","static-executors","dynamic-enrollment","node-management","modelinfer-discovery","vos-app-source-metrics","source-budget-planning","multi-node-permits","executor-approval","service-identities","agent-image-studio","permits","backend-permit-verification","permit-history","statistics","permit-release-times","interactive-inference-queue","managed-ollama-residency","model-service-linkage","task-timeline","delegated-permits","safety-headroom","retry","manual-delete","attempt-history","cv-status-v1","task-shards-v1","continuous-tasks-v1"],"unsupported":["artifacts","ha","vos-remote-control"],"authentication":"scoped-bearer","max_body_bytes":262144,"openapi_url":"openapi.json"}),
     )
 }
 async fn executors(State(a): State<App>, h: HeaderMap) -> Api<Json<Value>> {
@@ -642,6 +667,197 @@ async fn executors(State(a): State<App>, h: HeaderMap) -> Api<Json<Value>> {
             .filter(|e| visible(&p, &e.app_id))
             .collect::<Vec<_>>()
     )))
+}
+/// 动态选址：在执行器声明的候选节点中按硬约束、排队深度与剩余容量择一。
+/// 硬约束不满足时给出等待原因，不猜测归属，也不静默改用主节点。
+async fn select_node(tx: &mut Transaction<'_, Postgres>, e: &Executor, inputs:&[String], avoid:Option<&str>) -> Api<String> {
+    let mut candidates=e.candidates();
+    if !inputs.is_empty() {
+        candidates.retain(|id|inputs.contains(id));
+        if candidates.is_empty(){return Err(Error(StatusCode::UNPROCESSABLE_ENTITY,"INPUT_NOT_REACHABLE"));}
+    }
+    if e.candidate_nodes.is_empty() {
+        sqlx::query("SELECT id FROM vrs_nodes WHERE id=$1 FOR UPDATE")
+            .bind(&e.node_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+        return Ok(e.node_id.clone());
+    }
+    let rows = sqlx::query(
+        "SELECT id,capacities,resident_baseline,safety_reserve,report,management_enabled,draining,
+                heartbeat>now()-interval '12 seconds' AS fresh
+         FROM vrs_nodes WHERE id=ANY($1) ORDER BY id FOR UPDATE",
+    )
+    .bind(&candidates)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    // 各节点当前的待处理任务数：排队与在途都要计入，否则新任务会全部堆到同一个节点。
+    let pending: HashMap<String, i64> = sqlx::query(
+        "SELECT node,count(*) AS total FROM vrs_tasks
+         WHERE node=ANY($1) AND status IN ('queued','assigned','running','cancelling','recovering')
+         GROUP BY node",
+    )
+    .bind(&candidates)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(unavailable)?
+    .into_iter()
+    .map(|row| (row.get::<String, _>("node"), row.get::<i64, _>("total")))
+    .collect();
+    let mut best: Option<(String, i64, i64, f64)> = None;
+    for row in &rows {
+        let id = row.get::<String, _>("id");
+        if !row.get::<bool, _>("management_enabled") || row.get::<bool, _>("draining") {
+            continue;
+        }
+        if !row.get::<Option<bool>, _>("fresh").unwrap_or(false) {
+            continue;
+        }
+        let report: Value = row.get("report");
+        if !report_fresh(&report) || !probe_ready(&report,&e.id) || report["executor_health"][&e.id].is_null() {
+            continue;
+        }
+        let capacity: Resources =
+            serde_json::from_value(row.get("capacities")).map_err(|_| invalid())?;
+        let mut used: Resources =
+            serde_json::from_value(row.get("resident_baseline")).map_err(|_| invalid())?;
+        used.add(&serde_json::from_value(row.get("safety_reserve")).map_err(|_|invalid())?);
+        for reservation in sqlx::query(allocations::RESOURCES_SQL)
+            .bind(&id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(unavailable)?
+        {
+            used.add(&serde_json::from_value(reservation.get("resources")).map_err(|_| invalid())?);
+        }
+        if !e.resources.fits(&used, &capacity) {
+            continue;
+        }
+        // 剩余资源最贴近需求，其次压力更低，最后用节点 ID 确定性打破平局。
+        let slack = capacity
+            .memory_mib
+            .saturating_sub(used.memory_mib)
+            .saturating_sub(e.resources.memory_mib);
+        let pressure = report["cpu_used_percent"].as_f64().unwrap_or(0.0);
+        let depth = pending.get(&id).copied().unwrap_or(0);
+        best = match best {
+            None => Some((id, depth, slack, pressure)),
+            Some(current) => {
+                // 排队深度最浅的节点优先，其次剩余容量更充裕的节点，再次节点压力，
+                // 最后用节点 ID 确定性打破平局。
+                let better = if (avoid==Some(id.as_str())) != (avoid==Some(current.0.as_str())) {
+                    avoid!=Some(id.as_str())
+                } else if depth != current.1 {
+                    depth < current.1
+                } else if slack != current.2 {
+                    slack > current.2
+                } else if pressure != current.3 {
+                    pressure < current.3
+                } else {
+                    id < current.0
+                };
+                if better {
+                    Some((id, depth, slack, pressure))
+                } else {
+                    Some(current)
+                }
+            }
+        };
+    }
+    best.map(|(id, _, _, _)| id)
+        .ok_or(Error(StatusCode::TOO_MANY_REQUESTS, "WAIT_RESOURCE_OR_NODE"))
+}
+
+/// 离线分片：一个业务批次展开为多个可独立排队的子任务，父批次只做聚合视图。
+async fn submit_shards(
+    _a: &App,
+    p: &Principal,
+    body: &TaskSubmit,
+    e: &Executor,
+    key: &str,
+    mut tx: Transaction<'_, Postgres>,
+) -> Api<Response> {
+    let algorithm_id = body.algorithm_id.clone().unwrap_or_default();
+    let hash=format!("{:x}",Sha256::digest(serde_json::to_vec(body).map_err(|_|invalid())?));
+    if let Some(row)=sqlx::query("SELECT id,request_hash,idem FROM vrs_task_groups WHERE app=$1 AND (idem=$2 OR (algorithm_id=$3 AND business_task_id=$4))")
+        .bind(&p.app_id).bind(key).bind(&algorithm_id).bind(&body.app_task_id)
+        .fetch_optional(&mut *tx).await.map_err(unavailable)? {
+        if row.get::<String,_>("request_hash")!=hash || row.get::<String,_>("idem")!=key {
+            return Err(Error(StatusCode::CONFLICT,"IDEMPOTENCY_CONFLICT"));
+        }
+        let group:String=row.get("id");
+        let rows=sqlx::query("SELECT * FROM vrs_tasks WHERE group_id=$1 ORDER BY shard_index").bind(&group).fetch_all(&mut *tx).await.map_err(unavailable)?;
+        return Ok((StatusCode::ACCEPTED,ok(json!({"group_id":group,"task_id":group,"algorithm_id":algorithm_id,"shard_count":rows.len(),"shards":rows.iter().map(task_value).collect::<Vec<_>>()}))).into_response());
+    }
+    let group_id=Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO vrs_task_groups(id,app,algorithm_id,business_task_id,shard_count,request_hash,idem) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(&group_id).bind(&p.app_id).bind(&algorithm_id).bind(&body.app_task_id).bind(body.shards.len() as i64).bind(hash).bind(key)
+        .execute(&mut *tx).await.map_err(unavailable)?;
+    let mut shards: Vec<Value> = Vec::new();
+    for (index, shard) in body.shards.iter().enumerate() {
+        let node_id = select_node(&mut tx, e,&body.input_nodes,None).await?;
+        let mut value = json!(body);
+        value["parameters"] = shard.parameters.clone();
+        value["_depends_on"]=json!(shard.depends_on);
+        value["app_task_id"]=json!(shard.business_task_id);
+        value["_scheduler_policy"] =
+            json!({"retry_mode": e.retry_mode, "max_attempts": e.max_attempts});
+        value["_scheduler_shard"] = json!({"index": index, "group": group_id});
+        if let Some(object) = value.as_object_mut() {
+            object.remove("shards");
+        }
+        let hash = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&value).map_err(|_| invalid())?)
+        );
+        let id = Uuid::new_v4().to_string();
+        let row = sqlx::query(
+            "INSERT INTO vrs_tasks(id,app,idem,hash,body,node,group_id,shard_index,algorithm_id,business_task_id)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT(app,idem) DO NOTHING RETURNING *",
+        )
+        .bind(&id)
+        .bind(&p.app_id)
+        .bind(format!("{group_id}#{index}"))
+        .bind(&hash)
+        .bind(&value)
+        .bind(&node_id)
+        .bind(&group_id)
+        .bind(index as i64)
+        .bind(&algorithm_id)
+        .bind(&shard.business_task_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if let Some(row) = row {
+            event(&mut tx, &row.get::<String, _>("id")).await?;
+            shards.push(task_value(&row));
+        }
+    }
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM vrs_tasks WHERE app=$1 AND status IN ('queued','assigned','running','cancelling','recovering')",
+    )
+    .bind(&p.app_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    if count > 1000 {
+        return Err(Error(StatusCode::TOO_MANY_REQUESTS, "QUOTA_EXCEEDED"));
+    }
+    tx.commit().await.map_err(unavailable)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        ok(json!({
+            "group_id": group_id,
+            "task_id": group_id,
+            "algorithm_id": algorithm_id,
+            "shard_count": body.shards.len(),
+            "shards": shards,
+        })),
+    )
+        .into_response())
 }
 async fn submit(State(a): State<App>, h: HeaderMap, Json(body): Json<TaskSubmit>) -> Api<Response> {
     let p = auth(&a, &h).await?;
@@ -657,8 +873,27 @@ async fn submit(State(a): State<App>, h: HeaderMap, Json(body): Json<TaskSubmit>
         || body.app_task_id.is_empty()
         || !body.parameters.is_object()
         || !body.inputs.is_empty()
+        || body.input_nodes.len()>64 || body.input_nodes.iter().any(|n|n.is_empty()||n.len()>128)
+        || (body.continuous && !body.shards.is_empty())
     {
         return Err(invalid());
+    }
+    if !body.shards.is_empty() {
+        if body.shards.len() > 64 {
+            return Err(invalid());
+        }
+        let mut seen: HashSet<String> = HashSet::new();
+        for shard in &body.shards {
+            if shard.business_task_id.is_empty()
+                || shard.business_task_id.len() > 256
+                || !shard.parameters.is_object()
+                || shard.depends_on.len()>64
+                || shard.depends_on.iter().any(|dep|!seen.contains(dep))
+                || !seen.insert(shard.business_task_id.clone())
+            {
+                return Err(invalid());
+            }
+        }
     }
     let e = a
         .config
@@ -673,6 +908,9 @@ async fn submit(State(a): State<App>, h: HeaderMap, Json(body): Json<TaskSubmit>
         .ok_or(Error(StatusCode::FORBIDDEN, "EXECUTOR_NOT_ALLOWED"))?;
     if e.task_type == "model.infer" {
         return Err(invalid());
+    }
+    if body.continuous && (e.retry_mode!="idempotent" || e.max_attempts<2 || e.heartbeat_interval_seconds<1) {
+        return Err(Error(StatusCode::UNPROCESSABLE_ENTITY,"STREAM_RESTART_NOT_SUPPORTED"));
     }
     if body.scheduling.preemptible && (e.retry_mode != "idempotent" || e.max_attempts < 2) {
         return Err(Error(StatusCode::UNPROCESSABLE_ENTITY, "EXECUTOR_RESTART_NOT_SUPPORTED"));
@@ -692,18 +930,18 @@ async fn submit(State(a): State<App>, h: HeaderMap, Json(body): Json<TaskSubmit>
         .await
         .map_err(unavailable)?;
     let id = Uuid::new_v4().to_string();
-    sqlx::query("SELECT id FROM vrs_nodes WHERE id=$1 FOR UPDATE")
-        .bind(&e.node_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+    // 动态选址：执行器声明候选节点时按硬约束与压力择一，否则绑定主节点。
+    let force_actor = scheduling::authorize(&a, &p, &h, &body.scheduling).await?;
     management::admit(&mut tx, e, &p).await?;
     integrations::admit(&mut tx,e).await?;
     backend_models::admit(&mut tx, e).await?;
-    let insert=sqlx::query("INSERT INTO vrs_tasks(id,app,idem,hash,body,node) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(app,idem) DO NOTHING RETURNING *").bind(&id).bind(&p.app_id).bind(key).bind(&hash).bind(value).bind(&e.node_id).fetch_optional(&mut *tx).await.map_err(unavailable)?;
+    if !body.shards.is_empty() {
+        return submit_shards(&a, &p, &body, e, key, tx).await;
+    }
+    let node_id = select_node(&mut tx, e,&body.input_nodes,None).await?;
+    let insert=sqlx::query("INSERT INTO vrs_tasks(id,app,idem,hash,body,node,business_task_id,algorithm_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(app,idem) DO NOTHING RETURNING *").bind(&id).bind(&p.app_id).bind(key).bind(&hash).bind(value).bind(&node_id).bind(&body.app_task_id).bind(body.algorithm_id.as_deref().unwrap_or("")).fetch_optional(&mut *tx).await.map_err(unavailable)?;
     let fresh = insert.is_some();
     if fresh {
-        let force_actor = scheduling::authorize(&a, &p, &h, &body.scheduling).await?;
         if let Some(operator) = &force_actor {
             management::audit(&mut tx, operator, "scheduling.force", &id).await?;
         }
@@ -945,6 +1183,12 @@ async fn worker_resources(
         memory_mib: capacity.memory_mib.saturating_sub(committed.memory_mib).max(0),
         gpu_slots: capacity.gpu_slots.saturating_sub(committed.gpu_slots).max(0),
         gpu_memory_mib: capacity.gpu_memory_mib.saturating_sub(committed.gpu_memory_mib).max(0),
+        codec_slots: capacity.codec_slots.saturating_sub(committed.codec_slots).max(0),
+        npu_slots: capacity.npu_slots.saturating_sub(committed.npu_slots).max(0),
+        input_bandwidth_mbps: capacity
+            .input_bandwidth_mbps
+            .saturating_sub(committed.input_bandwidth_mbps)
+            .max(0),
     };
     let report: Value = row.get("report");
     let heartbeat: Option<DateTime<Utc>> = row.get("heartbeat");
@@ -993,6 +1237,9 @@ struct Session {
     session_id: String,
     #[serde(default)]
     application_backends_only: bool,
+    /// Agent 声明的并行执行通道数。旧 Agent 不声明时按单通道处理。
+    #[serde(default)]
+    lanes: Option<i64>,
 }
 fn command(r: &sqlx::postgres::PgRow) -> Command {
     let body: Value = r.get("body");
@@ -1024,7 +1271,7 @@ async fn claim(
         return Err(Error(StatusCode::CONFLICT, "WORKER_SESSION_CONFLICT"));
     }
     let prefix = b.application_backends_only.then_some(backend_models::EXECUTOR_PREFIX);
-    let waiting=sqlx::query("SELECT id,body FROM vrs_tasks WHERE node=$1 AND status='queued'
+    let waiting=sqlx::query("SELECT id,body FROM vrs_ready_tasks WHERE node=$1 AND status='queued'
         AND ($2::text IS NULL OR starts_with(body->'executor'->>'id',$2))
         ORDER BY vrs_priority(body->'scheduling')+floor(extract(epoch FROM (now()-created_at))/30) DESC,created_at,id LIMIT 1")
         .bind(&id).bind(prefix).fetch_optional(&mut *tx).await.map_err(unavailable)?;
@@ -1036,14 +1283,27 @@ async fn claim(
         }
     }
     let existing=sqlx::query("SELECT * FROM vrs_tasks WHERE node=$1 AND status IN ('assigned','running','cancelling','recovering') ORDER BY created_at").bind(&id).fetch_all(&mut *tx).await.map_err(unavailable)?;
-    // MVP Agent has one execution lane; no hidden queue holding GPU reservations.
-    if !existing.is_empty() {
+    // 并发通道：节点配置的通道数与 Agent 声明的并发能力取小；旧 Agent 默认单通道。
+    let node_lanes = node.get::<Option<i64>, _>("execution_lanes").unwrap_or(1).max(1);
+    let lanes = node_lanes.min(b.lanes.unwrap_or(1).max(1));
+    let mut executor_active: HashMap<String, i64> = HashMap::new();
+    for row in &existing {
+        let executor: String = row
+            .get::<Value, _>("body")["executor"]["id"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        *executor_active.entry(executor).or_insert(0) += 1;
+    }
+    if (existing.len() as i64) >= lanes {
+        // 通道已占满：只回在途命令，不再领取新任务，也不隐藏已占用的预约。
         tx.commit().await.map_err(unavailable)?;
         let commands = existing.iter().map(command)
             .filter(|command| prefix.is_none_or(|prefix| command.executor_id.starts_with(prefix)))
             .collect::<Vec<_>>();
         return Ok(ok(json!({"commands":commands})));
     }
+    let lane_budget = lanes - existing.len() as i64;
     if !node.get::<bool, _>("management_enabled")
         || node.get::<bool, _>("draining")
         || !node.get::<Option<bool>, _>("fresh").unwrap_or(false)
@@ -1064,11 +1324,12 @@ async fn claim(
     {
         used.add(&serde_json::from_value(r.get("resources")).map_err(|_| invalid())?);
     }
-    let queued=sqlx::query("SELECT * FROM vrs_tasks WHERE node=$1 AND status='queued'
+    let queued=sqlx::query("SELECT * FROM vrs_ready_tasks WHERE node=$1 AND status='queued'
         AND ($2::text IS NULL OR starts_with(body->'executor'->>'id',$2))
         ORDER BY vrs_priority(body->'scheduling')+floor(extract(epoch FROM (now()-created_at))/30) DESC,created_at,id LIMIT 32 FOR UPDATE SKIP LOCKED")
         .bind(&id).bind(prefix).fetch_all(&mut *tx).await.map_err(unavailable)?;
     let mut memory_pressure = false;
+    let mut assigned: Vec<sqlx::postgres::PgRow> = Vec::new();
     for r in queued {
         let created:DateTime<Utc>=r.get("created_at");
         let task_priority=scheduling::task_options(&r.get("body")).score()+(Utc::now()-created).num_seconds().max(0)/30;
@@ -1090,10 +1351,17 @@ async fn claim(
             .config
             .executors
             .iter()
-            .find(|e| e.id == body["executor"]["id"] && e.node_id == id)
+            .find(|e| {
+                e.id == body["executor"]["id"]
+                    && (e.node_id == id || e.candidate_nodes.contains(&id))
+            })
         else {
             continue;
         };
+        // 单执行器的并发上限先于节点通道数生效。
+        if executor_active.get(&e.id).copied().unwrap_or(0) >= e.concurrency_limit(lanes) {
+            continue;
+        }
         if management::admit(&mut tx, e, &p).await.is_err() || integrations::admit(&mut tx,e).await.is_err() {
             continue;
         }
@@ -1151,12 +1419,22 @@ async fn claim(
             management::audit(&mut tx, &p, "scheduling.force.deployment_policy", &task).await?;
         }
         event(&mut tx, &task).await?;
-        tx.commit().await.map_err(unavailable)?;
-        return Ok(ok(json!({"commands":[command(&row)]})));
+        assigned.push(row);
+        used.add(&e.resources);
+        *executor_active.entry(e.id.clone()).or_insert(0) += 1;
+        if assigned.len() as i64 >= lane_budget {
+            break;
+        }
     }
     tx.commit().await.map_err(unavailable)?;
     if memory_pressure && a.config.local_agent.as_ref().and_then(|agent|agent["node_id"].as_str()) == Some(id.as_str()) { crate::router::yield_idle_model().await; }
-    Ok(ok(json!({"commands":[]})))
+    let mut commands: Vec<Command> = existing
+        .iter()
+        .map(command)
+        .filter(|command| prefix.is_none_or(|prefix| command.executor_id.starts_with(prefix)))
+        .collect();
+    commands.extend(assigned.iter().map(command));
+    Ok(ok(json!({"commands":commands})))
 }
 #[derive(Deserialize)]
 struct Renewal {
@@ -1266,10 +1544,13 @@ async fn report(
         .executors
         .iter()
         .find(|e| e.id == body["executor"]["id"]);
+    // A continuous adapter exiting without a cancellation is an interruption,
+    // including a clean EOF. A confirmed stop and released child permits are mandatory.
+    let stream = body["continuous"]==true && old!="cancelling";
     let auto_retry = terminal
-        && b.status == "failed"
+        && (stream || b.status == "failed")
         && old != "cancelling"
-        && b.result["retryable"].as_bool().unwrap_or(false)
+        && (stream || b.result["retryable"].as_bool().unwrap_or(false))
         && executor.is_some_and(|e| {
             e.retry_mode == "idempotent" && r.get::<i64, _>("fence") < e.max_attempts
         });
@@ -1283,6 +1564,8 @@ async fn report(
         "succeeded"
     } else if auto_retry {
         "retry_wait"
+    } else if stream && terminal {
+        "failed"
     } else if terminal && old == "cancelling" {
         "cancelled"
     } else if terminal {
@@ -1296,6 +1579,12 @@ async fn report(
     };
     sqlx::query("UPDATE vrs_tasks SET status=$2,progress=$3,result=$4,version=version+1,updated_at=now() WHERE id=$1").bind(&task).bind(status).bind(progress).bind(if preempted_restart {json!({"reason":"preempted_restart","requester":body["_scheduler_preemption"]["requester"]})}else if status=="cancelled" {json!({"reason":"cancelled"})}else{b.result.clone()}).execute(&mut *tx).await.map_err(unavailable)?;
     sqlx::query("UPDATE vrs_attempts SET status=$2,result=$3,stopped_at=CASE WHEN $4 THEN now() ELSE stopped_at END WHERE id=$1").bind(&id).bind(&b.status).bind(&b.result).bind(terminal).execute(&mut *tx).await.map_err(unavailable)?;
+    if r.get::<Option<String>,_>("group_id").is_some() && !b.result["checkpoint"].is_null() && (auto_retry || status=="running") {
+        let checkpoint=&b.result["checkpoint"];
+        if checkpoint.to_string().len()>16384 {return Err(invalid());}
+        sqlx::query("UPDATE vrs_tasks SET body=jsonb_set(body,'{parameters,resume_checkpoint}',$2) WHERE id=$1")
+            .bind(&task).bind(checkpoint).execute(&mut *tx).await.map_err(unavailable)?;
+    }
     if auto_retry {
         sqlx::query("UPDATE vrs_tasks SET retry_at=now()+interval '3 seconds' * power(2,least(fence-1,4)) WHERE id=$1").bind(&task).execute(&mut *tx).await.map_err(unavailable)?;
     }

@@ -104,12 +104,13 @@ pub(super) async fn load(db: &PgPool) -> anyhow::Result<ManagedConfig> {
     }
     for n in &managed.nodes {
         sqlx::query(
-            "UPDATE vrs_nodes SET capacities=$2,resident_baseline=$3,safety_reserve=$4 WHERE id=$1",
+            "UPDATE vrs_nodes SET capacities=$2,resident_baseline=$3,safety_reserve=$4,execution_lanes=$5 WHERE id=$1",
         )
         .bind(&n.id)
         .bind(json!(n.capacities))
         .bind(json!(n.resident_baseline))
         .bind(json!(n.safety_reserve))
+        .bind(n.execution_lanes.max(1))
         .execute(db)
         .await?;
     }
@@ -168,8 +169,13 @@ pub(super) async fn admit(
         .await
         .map_err(unavailable)?
     {
+        // 已保存的批准定义可能早于新增字段，按同一模型归一化后再比较，
+        // 避免升级后把未改动的批准误判成审批变更。
+        let stored: Option<Executor> =
+            serde_json::from_value(row.get::<Value, _>("definition")).ok();
+        let normalized = stored.map(|value| serde_json::to_value(value).unwrap_or(Value::Null));
         if row.get::<String, _>("state") != "enabled"
-            || row.get::<Value, _>("definition") != json!(e)
+            || normalized.as_ref() != Some(&json!(e))
         {
             return Err(conflict("EXECUTOR_APPROVAL_CHANGED"));
         }
@@ -391,6 +397,8 @@ pub(super) async fn register(
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct NodeEdit {
+    #[serde(default)]
+    execution_lanes: Option<i64>,
     version: i64,
     display_name: String,
     capacities: Resources,
@@ -402,7 +410,7 @@ pub(super) struct NodeEdit {
     vos_member_id: String,
 }
 fn node_definition(current: &Config, id: &str, b: &NodeEdit) -> Api<Node> {
-    if !identifier(id)
+    if b.execution_lanes.is_some_and(|n| !(1..=32).contains(&n)) || !identifier(id)
         || !label(&b.display_name)
         || !b.capacities.valid()
         || b.capacities.cpu_millicores < 1
@@ -428,6 +436,12 @@ fn node_definition(current: &Config, id: &str, b: &NodeEdit) -> Api<Node> {
     }
     Ok(Node {
         id: id.into(),
+        execution_lanes: b.execution_lanes.or_else(||current
+            .nodes
+            .iter()
+            .find(|n| n.id == id)
+            .map(|n| n.execution_lanes))
+            .unwrap_or(1),
         capacities: b.capacities.clone(),
         resident_baseline: b.resident_baseline.clone(),
         safety_reserve: b.safety_reserve.clone(),
@@ -579,6 +593,7 @@ fn executor_valid(e: &Executor) -> bool {
         && identifier(&e.task_type)
         && !e.id.starts_with("v-voice.auto.")
         && !e.id.starts_with("v-scheduler.voice.")
+        && e.valid_cv_options()
         && e.resources.valid()
         && e.resources.cpu_millicores > 0
         && e.resources.memory_mib > 0
@@ -653,8 +668,12 @@ pub(super) async fn propose_executors(
         .await
         .map_err(unavailable)?;
         if let Some(old) = existing {
+            // 与准入检查一致：先按模型归一化，再判断定义是否真的改变。
+            let stored: Option<Executor> =
+                serde_json::from_value(old.get::<Value, _>("definition")).ok();
+            let normalized = stored.map(|value| serde_json::to_value(value).unwrap_or(Value::Null));
             if old.get::<String, _>("node_id") != node
-                || old.get::<Value, _>("definition") != json!(e)
+                || normalized.as_ref() != Some(&json!(e))
             {
                 return Err(conflict("EXECUTOR_DEFINITION_CHANGED"));
             }

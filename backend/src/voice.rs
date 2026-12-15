@@ -602,6 +602,9 @@ fn build_voice_binding(
     if discover_models {
         let gpu_slots = i64::from(contract["provider"] == "cuda");
         let mut fallback = Resources {
+            codec_slots: 0,
+            npu_slots: 0,
+            input_bandwidth_mbps: 0,
             cpu_millicores: 4500,
             memory_mib: if gpu_slots > 0 { 6144 } else { 4096 },
             gpu_slots,

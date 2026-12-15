@@ -114,6 +114,9 @@ pub fn capacity(report: &Value) -> Option<crate::model::Resources> {
         })
         .unwrap_or(0);
     Some(crate::model::Resources {
+        codec_slots: 0,
+        npu_slots: 0,
+        input_bandwidth_mbps: 0,
         cpu_millicores: cores.saturating_mul(1000).saturating_sub(if cores == 1 {
             500
         } else {

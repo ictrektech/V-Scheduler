@@ -1,6 +1,6 @@
 # V-Scheduler 主副节点传统 CV 任务调度与状态感知设计
 
-**评审草案 · 2026-12-14**　基于 V-Scheduler 0.0.202（`032f8c8`）和[《任务状态感知系统详细设计》](https://twp99wyutbs.feishu.cn/docx/U2fQdLAhyomUt9xpBxxczQNTnZe)。本文第 2 节记录现状，其余章节描述拟议方案，新增接口尚未发布。
+**评审草案 · 2026-12-14**　基于 V-Scheduler 0.0.202（`032f8c8`）和[《任务状态感知系统详细设计》](https://twp99wyutbs.feishu.cn/docx/U2fQdLAhyomUt9xpBxxczQNTnZe)。本文第 2 节记录现状，第 3–8 节描述拟议方案，第 9 节记录已落地的控制器实现，第 10 节给出全量 CV 应用接入矩阵，第 11 节记录调度和恢复的边界。
 
 ## 1. 要解决的问题
 
@@ -146,3 +146,94 @@ flowchart TB
 | P2 | 离线分片、多阶段编排和容量校准 | 同批文件跨节点处理，中途重启一个节点后从检查点恢复，核对结果完整性和重复数 |
 
 每轮同时回归已有本地及跨节点模型推理、网关普通与流式请求、老版本 Agent 和主节点离线启动。试点需记录每种硬件与算法组合的实测容量、误告警率、故障发现时间和恢复时间，再确定默认阈值。
+## 9. 已落地的控制器实现（2026-12-14）
+
+本轮把第 4–6 节的控制器侧能力一次性做完，应用侧改造见第 10 节。实现位于 `apps/V-Scheduler/backend`。
+
+### 9.1 状态接入与健康判定
+
+| 能力 | 位置 | 说明 |
+| --- | --- | --- |
+| 上报入口 | `POST /scheduler/api/v1/tasks/status` | 复用现有应用身份；应用只能上报与查询自己的任务，管理员可跨应用查看 |
+| 查询入口 | `GET /scheduler/api/v1/tasks/status/{task_id}` | `task_id` 可传调度任务 ID、任务组 ID 或业务任务 ID |
+| 列表入口 | `GET /scheduler/api/v1/tasks/status?algorithm_id=&state=&cursor=` | 按算法、状态增量拉取 |
+| 事件表 | `vrs_status_events` | `event_id` 全局唯一用于去重；`version` 单调；`sequence` 取自 `extensions.sequence` |
+| 健康表 | `vrs_task_health` | 健康快照与任务生命周期分表存放，观察模式的任务也可记录 |
+
+- 字段校验：`version` 固定 `1.0`，`event_type` 固定 `task.status.update`，`state` 只接受 `PENDING/RUNNING/SUCCESS/FAILED`；参考协议中的 `seq` 与示例中的 `event_id` 视为同一个去重键，两个字段只传其中一个。
+- 口径换算：对外进度按 0–100 接收，内部统一存 0–1；`75` 存为 `0.75`，对外返回 `75.0`。
+- 乱序保护：`sequence` 小于等于已记录值的事件照常入库，但不回写当前快照，也不改写健康判定；单任务视图与增量列表都按**序号最大的事件**呈现，迟到的低序号事件不能把状态拖回旧结论。同一应用的事件写入用事务级 advisory lock 串行化，`version` 在库内取最大值递增，并发上报不会拿到同一个版本号。
+- 幂等：同一 `event_id` 重复上报返回既有版本号，不重复计数；事件键被其他应用占用时返回 `EVENT_ID_CONFLICT`。
+- 边界：**普通状态事件不改变执行权、不释放预约、不触发取消与重试**，调度器仍然是唯一的裁判。
+- 判定窗口：心跳周期取任务**实际绑定的执行器**声明值（缺省 30 秒），不取全局最小值——否则一个 1 秒周期的算法会把其他算法的判定窗口一起缩短，误报失联或停滞。
+- 健康判定按第 5 节执行：`NODE_LOST` → `WORKER_LOST` → `UNKNOWN` → `INPUT_LOST` → `STALLED` → `DEGRADED` → `HEALTHY`。输入是否推进看 `last_input_frame_ts_ms`，处理是否推进看 `processed_frames`（缺失时回退 `last_inference_ts_ms`）——两者必须分开，否则「取流还在、推理卡住」会被误判成输入中断；没有检测目标不视为推理停止。
+
+### 9.2 并发、选址与分片
+
+| 能力 | 实现 | 兼容行为 |
+| --- | --- | --- |
+| 节点并发通道 | `vrs_nodes.execution_lanes`（默认 1） | 未配置的节点仍是单通道 |
+| Agent 能力声明 | 领取请求新增 `lanes` 字段 | 旧 Agent 不声明时按单通道领取 |
+| 多通道领取 | 控制器按 `min(节点通道数, Agent 声明)` 下发多条命令，每条命令独立 attempt、预约与租约 | 单通道节点与旧 Agent 的行为逐字不变 |
+| 单执行器并发上限 | 执行器 `max_concurrency` | 0 表示只受节点通道数限制 |
+| 通道与资源两道闸门 | 领取时同时校验节点通道数与剩余资源（CPU、内存、GPU 槽位、显存、编解码、NPU、带宽） | 任一不足即留在排队并给出等待原因，两道闸门互不替代 |
+| 动态选址 | 执行器 `candidate_nodes`，按硬约束过滤后依次比较排队深度、剩余容量、节点压力与节点 ID | 未声明候选节点时仍绑定主节点 |
+| 离线分片 | `POST /tasks` 新增 `shards`，父批次写入 `vrs_task_groups`，子任务独立排队 | 未携带 `shards` 的提交完全不变 |
+| 设备预算 | `Resources` 新增 `codec_slots`、`npu_slots`、`input_bandwidth_mbps` | 全部为 0 时不参与核算，既有容量与准入结论不变 |
+| 算法标识 | 执行器 `perception_level`（L0–L3）与 `heartbeat_interval_seconds` | 未声明时按 L1 处理，不要求算法改造 |
+
+选址把「排队深度」排在「剩余容量」之前：每个候选节点当前的排队与在途任务数都要计入，否则新提交的任务会全部堆到同一个节点，主副节点并发就是假的。硬约束（节点在线、未排空、上报新鲜、资源可容纳）不满足时直接拒绝并给出等待原因，不静默改用主节点。
+
+### 9.3 数据结构
+
+```sql
+vrs_status_events(event_id 唯一, app, algorithm_id, business_task_id, task, state,
+                 progress, stage, message, extensions, sequence, timestamp_ms,
+                 source, node_id, attempt, fence, perception_level, version)
+vrs_task_health(app + business_task_id 唯一, task, health, reason, metrics, observed_at)
+vrs_task_groups(app + algorithm_id + business_task_id 唯一, shard_count)
+vrs_tasks 新增 group_id / shard_index / algorithm_id / business_task_id
+vrs_nodes 新增 execution_lanes（1–32）
+（新增的整数列一律 BIGINT，与 Rust 侧 i64 解码保持一致）
+```
+
+### 9.4 验收
+
+- 单元测试：状态口径换算、上报字段校验、健康判定七种状态（`backend/src/controller/status.rs`）。
+- 集成验收（`backend/tests/cv_status_protocol.rs`，需要 Docker 与隔离的 PostgreSQL）：
+  - `cv_status_protocol_acceptance`：单通道领取、双通道领取、通道饱和不隐藏预约、状态上报与幂等去重、`seq` 兼容、进度换算、跨应用隔离、离线分片与父批次聚合。
+  - `primary_secondary_concurrency_acceptance`：任务铺开到主副节点、两个节点同时持有不同 attempt、通道饱和只回在途命令、排队任务不被提前预约、`INPUT_LOST` 与 `STALLED` 定位到具体任务、取消一路后健康任务不中断、乱序事件不回写快照与健康、慢周期执行器不继承快周期阈值。
+  - `resource_saturation_acceptance`：节点还有空闲通道但剩余内存不足时只发一条命令（不超配）、任务留在排队并给出等待原因、释放第一条任务的预约后同一个节点立刻能再领一条——证明卡住的是内存而不是通道数。
+- 既有回归：构建机上 `cargo test --locked` 318 项通过、0 失败；本地 Mac 上另有 10 项依赖宿主环境的既有用例失败，与改动前基线一致。
+
+## 10. 全量 CV 应用接入矩阵
+
+盘查仓库内全部应用后，传统 CV 负载不止 Image Studio 与脱敏服务。下表给出每类负载的形态、当前接入方式、并发现状与安全分片边界。
+
+| 应用 | 负载形态 | 当前调度路径 | 当前并发 | 安全分片边界 | 并发版需要的改造 |
+| --- | --- | --- | --- | --- | --- |
+| person_track（行人轨迹） | 连续视频流，每相机一条常驻流水线 | 未接入，自有内部调度器 | 每相机 1 条子进程 | **整条相机流**，按帧或时间切分会破坏跟踪 ID 与跨镜关联 | 先以观察模式接入状态上报；常驻流作业的表达方式仍待设计 |
+| video-instruction（视频结构化） | 全片场景检测 → 每场景九宫格 → 每场景一次 VLM | 网关模型 API | `Semaphore(5)` + Huey | **场景**；九宫格不可再拆 | 迁到任务队列，分片按场景下发并聚合进度 |
+| desensitize（脱敏 OCR+NER） | 单帧图像 | permit 路径 | 全局执行锁 + `max_concurrent_inference=1` | **图像**，切块会破坏版面重建与掩码坐标 | 放开并发；许可路径没有进度字段，要看到进度必须迁到任务队列 |
+| V-Lens（发票 OCR） | 多页文档，逐页 OCR → 质量门控 → 升级 → 字段抽取 | 网关 OCR API | 页级串行 + 线程池 | **页**，但必须保留文档级选型与升级语义 | 页并行并按副本分发，选型仍在文档级 |
+| immich（AI 相册） | 单资产批处理（CLIP、人脸、OCR、ReID）+ 视频按场景 | 未接入 | 各队列并发 1 | **资产**；视频内按场景 | 推理全在本地容器；视频依赖共享挂载，跨节点需对象存储 |
+| image-studio（图像/视频生成） | 单图与整批串行 | 任务队列 | `max_concurrency=1`，批次在 job 内串行 | **每张图/每个片段** | 按图拆成分片子任务，复用本次落地的分片与多通道 |
+| ComfyUI | 图像/视频工作流 | 外部打包程序读取 worker 列表，多节点行为未验证 | 未验证 | 每个 prompt | 需要注册执行器并声明候选节点 |
+| nowen-video（V-Cine） | 视频分析控制面 | 计算未接入调度 | 本地信号量 | 不适用 | 由 video-structure 注册执行器后接入 |
+| V-ChatCut | 视频生成、图像批量、本地 Remotion 渲染 | 仅网关代理，只有用户令牌 | 应用侧无并发限制 | 1 次调用为 1 个作业 | 需要 submitter 身份才能用任务队列 |
+| V-Sub（字幕） | 按文件的 ASR+翻译+TTS，设备绑定 | permit 路径 + 私有 worker 绑定 | 每用户命名空间 1 个进程 | 时长窗口 | 把“每进程一条通道”拆成“每节点多条通道” |
+| meeting（会议） | 分块 ASR → 转写 → 纪要 | 仅网关代理 | 共享队列并发 1 | 分块 | 并发与队列对齐后再放大 |
+| SenseVoiceApi | 离线 ASR 与实时流式 ASR | 网关注册模型 | 流水线并发 2 | 时长窗口 | 进度口径已一致，补任务级心跳即可作为参考实现 |
+| openchamber（听写） | 流式听写与本地文本安全分类 | 仅网关代理 | 单工作进程 | 连续会话 | 会话要映射成任务并有真实停止证明 |
+| vcompress-nvidia | 视频重压与实时 NVR 片段 | 无接入，自有 GPU 调度 | 并发 1–8 | 片段 | 释放必须以停止证明为条件，不能沿用本地无条件释放 |
+| photocraft | 图像编辑复刻，非推理负载 | 无 | 不适用 | 不适用 | 不纳入本轮范围 |
+
+共同结论：permit 路径没有进度字段，网关代理路径没有任务记录；**要让任务在多副节点上并行且进度可见，必须走任务队列路径**。常驻流与流式会话因停止证明最难，应排在离线批任务之后。
+
+## 11. 调度和故障恢复
+
+- 在「资源与任务 → 视觉任务监控」按应用、算法、相机、节点、任务名、状态或健康值搜索。监控面板每五秒从第一页重新取当前观测，覆盖没有新事件但已经失联的任务。没有视觉指标时只展示已知事实。
+- 实时流使用 `continuous=true`，要求执行器可幂等重试、最大尝试数至少为 2 且声明心跳周期。流意外结束后，先取得旧执行停止证据，等其预约和子许可释放，才在输入可达的候选节点中重新选址。保留原节点作为最后选择。超出次数后失败，人工取消不重启。单纯网络分区时保持核验状态，禁止双活。
+- 离线分片可通过 `depends_on` 引用同批次已有子任务，按依赖顺序执行。上游取消或失败会阻止后继执行。重试前持久化执行器返回的 `result.checkpoint`，再用 `parameters.resume_checkpoint` 下发。适配器负责解析检查点、校验输入版本和幂等写出。不同阶段可用不同参数，同批次使用同一执行器。
+- 节点容量按实际部署设置。对每种算法、硬件和分辨率分别增加并发量，记录持续帧率、端到端延迟、解码与显存高水位及带宽。将满足业务目标的最大稳定路数设置为执行器上限，节点上限还须扣除其他服务和系统保留量。没有实测数据时维持单通道，不依据 GPU 利用率猜测可用路数。
+- 接入矩阵描述应用侧工作范围。调度器无法自行推导未上报的帧数，也不会自行迁移本地文件或给不支持检查点的算法增加断点续跑。

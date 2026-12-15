@@ -830,6 +830,7 @@ mod tests {
     #[test]
     fn calibration_accepts_only_positive_compute_budgets() {
         assert!(valid(&Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 1000,
             memory_mib: 512,
             gpu_slots: 1,
@@ -837,6 +838,7 @@ mod tests {
         }));
         assert!(!valid(&Resources::default()));
         assert!(!valid(&Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 1000,
             memory_mib: 512,
             gpu_slots: 0,
@@ -855,6 +857,7 @@ mod tests {
         assert!(direct_mode(&direct).is_ok_and(|direct| direct));
         assert!(direct_mode(&BudgetEdit {
             resources: Some(Resources {
+                codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                 cpu_millicores: 1000,
                 memory_mib: 512,
                 ..Resources::default()
@@ -890,6 +893,7 @@ mod tests {
             model_id: "v-scheduler/ollama-qa/model".into(),
             mode: None,
             resources: Some(Resources {
+                codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                 cpu_millicores: 1000,
                 memory_mib: 512,
                 ..Resources::default()
@@ -909,6 +913,7 @@ mod tests {
                 node_id: "node".into(),
                 app_id: "app".into(),
                 resources: Resources {
+                    codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                     cpu_millicores: cpu,
                     memory_mib: 512,
                     gpu_slots: 0,
@@ -916,6 +921,10 @@ mod tests {
                 },
                 upstream_urls: vec![upstream.into()],
                 placements: vec![],
+                candidate_nodes: vec![],
+                perception_level: "L1".into(),
+                heartbeat_interval_seconds: 0,
+                max_concurrency: 0,
                 retry_mode: "none".into(),
                 max_attempts: 1,
             }

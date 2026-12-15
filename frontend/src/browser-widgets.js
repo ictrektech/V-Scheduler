@@ -269,6 +269,7 @@ function mountActivity(parent,env){
   async request(path){
    try{
     const data=await env.request(path)
+    if(path.startsWith('tasks/status?'))return data
     if(path==='statistics')return data?{...data,window:{...data.window,until_ms:Date.parse(data.window.until)}}:null
     const items=data?.items??[]
     nodes=items.flatMap(item=>[item.node_id,...(item.placements??[]).map(part=>part.node_id)])

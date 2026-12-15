@@ -48,6 +48,9 @@ fn resources(bytes: i64, capacity: &Resources, unified: bool) -> Resources {
     let footprint = bytes.saturating_add(1048575) / 1048576;
     let memory = footprint.saturating_mul(2).saturating_add(1024);
     Resources {
+        codec_slots: 0,
+        npu_slots: 0,
+        input_bandwidth_mbps: 0,
         cpu_millicores: capacity.cpu_millicores,
         memory_mib: memory,
         gpu_slots: capacity.gpu_slots,
@@ -462,7 +465,7 @@ mod tests {
     use super::*;
     #[test]
     fn resident_memory_credit_keeps_incremental_budget_and_safety_floor() {
-        let cost = Resources {memory_mib:6144, cpu_millicores:1000, ..Default::default()};
+        let cost = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0, memory_mib:6144, cpu_millicores:1000, ..Default::default()};
         let report = json!({"memory_total_mib":16384,"memory_available_mib":5589,"cpu_logical_count":8,"cpu_used_percent":10,"gpus":[]});
         let loaded = json!({"models":[{"name":"qwen3.5:2b","size":3136290816_u64,"size_vram":0}]});
         let adjusted = pressure_report(&report, &cost, "qwen3.5:2b", &loaded);
@@ -485,7 +488,7 @@ mod tests {
 
     #[test]
     fn resident_gpu_credit_uses_the_correct_memory_pool() {
-        let cost = Resources {memory_mib:1024, gpu_slots:1, gpu_memory_mib:4096, ..Default::default()};
+        let cost = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0, memory_mib:1024, gpu_slots:1, gpu_memory_mib:4096, ..Default::default()};
         let loaded = json!({"models":[{"model":"chat","size":5368709120_u64,"size_vram":4294967296_u64}]});
         let mut report = json!({"memory_total_mib":16384,"memory_available_mib":2048,"gpus":[{"memory_type":"dedicated","total_mib":8192,"free_mib":409}]});
         let adjusted = pressure_report(&report, &cost, "chat", &loaded);
@@ -522,6 +525,7 @@ mod tests {
     #[test]
     fn automatic_memory_uses_one_unified_pool_and_compute_is_exclusive() {
         let capacity = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 7000,
             memory_mib: 8192,
             gpu_slots: 1,
@@ -582,7 +586,7 @@ fn idle_cost(cost: &Resources, report: &Value, model: &str, loaded: &Value) -> O
     if size == 0 || vram > size { return None; }
     let mib = |n: u64| i64::try_from(n.checked_add(1048575)? / 1048576).ok();
     let unified = report["gpus"].as_array().is_some_and(|g| g.iter().any(|v| v["memory_type"] == "unified"));
-    let idle = Resources {cpu_millicores:0, gpu_slots:0, memory_mib:mib(if unified {size} else {size-vram})?, gpu_memory_mib:if unified {0} else {mib(vram)?}};
+    let idle = Resources {cpu_millicores:0, gpu_slots:0, memory_mib:mib(if unified {size} else {size-vram})?, gpu_memory_mib:if unified {0} else {mib(vram)?}, codec_slots:0, npu_slots:0, input_bandwidth_mbps:0};
     idle.fits(&Resources::default(), cost).then_some(idle)
 }
 
@@ -591,7 +595,7 @@ mod idle_tests {
     use super::*;
     #[test]
     fn idle_memory_is_rounded_bounded_and_uses_one_unified_pool() {
-        let cost=Resources{cpu_millicores:4000,memory_mib:4096,gpu_slots:1,gpu_memory_mib:0};
+        let cost=Resources{codec_slots:0,npu_slots:0,input_bandwidth_mbps:0,cpu_millicores:4000,memory_mib:4096,gpu_slots:1,gpu_memory_mib:0};
         let report=json!({"gpus":[{"memory_type":"unified"}]});
         let loaded=json!({"models":[{"name":"test","size":1073741825_u64,"size_vram":1073741825_u64}]});
         let idle=idle_cost(&cost,&report,"test",&loaded).unwrap();

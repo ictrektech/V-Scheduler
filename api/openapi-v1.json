@@ -6070,6 +6070,218 @@
         "x-contract-source": "backend/src/controller.rs and backend/src/controller/"
       }
     },
+    "/tasks/status": {
+      "post": {
+        "operationId": "post_task_status",
+        "summary": "Report task status",
+        "description": "Applications report the latest task status. The event id deduplicates retries, extensions.sequence orders events of one execution, and progress is accepted in 0..100. A status event never changes execution rights and never releases a reservation.",
+        "x-title": {
+          "zh-CN": "上报任务状态",
+          "en": "Report task status",
+          "zh-TW": "上報任務狀態"
+        },
+        "x-description": {
+          "zh-CN": "应用上报任务的最新状态。event_id 用于去重，extensions.sequence 用于同一次执行内的排序，进度按 0–100 上报。状态事件不改变执行权，也不释放预约。",
+          "en": "Applications report the latest task status. The event id deduplicates retries, extensions.sequence orders events of one execution, and progress is accepted in 0..100. A status event never changes execution rights and never releases a reservation.",
+          "zh-TW": "應用上報任務的最新狀態。event_id 用於去重，extensions.sequence 用於同一次執行內的排序，進度按 0–100 上報。狀態事件不改變執行權，也不釋放預約。"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-role": "submitter",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskStatusReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response; data follows this operation-specific contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "accepted": {
+                              "type": "boolean"
+                            },
+                            "duplicate": {
+                              "type": "boolean"
+                            },
+                            "stale": {
+                              "type": "boolean"
+                            },
+                            "event_id": {
+                              "type": "string"
+                            },
+                            "task_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "version": {
+                              "type": "integer"
+                            },
+                            "health": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated."
+          },
+          "409": {
+            "description": "The event id belongs to another application."
+          },
+          "422": {
+            "description": "The report does not satisfy the status contract."
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_task_status_list",
+        "summary": "List task status",
+        "description": "Lists the latest reported status per business task, optionally filtered by algorithm and state.",
+        "x-title": {
+          "zh-CN": "状态列表",
+          "en": "Task status list",
+          "zh-TW": "狀態列表"
+        },
+        "x-description": {
+          "zh-CN": "按业务任务列出最新上报状态，可按算法与状态过滤。",
+          "en": "Lists the latest reported status per business task, optionally filtered by algorithm and state.",
+          "zh-TW": "按業務任務列出最新上報狀態，可按演算法與狀態過濾。"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-role": "submitter",
+        "responses": {
+          "200": {
+            "description": "Successful response; data follows this operation-specific contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/TaskStatusView"
+                              }
+                            },
+                            "next_cursor": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "type": "string",
+              "description": "Admin only, * selects all apps. 管理员可用 * 查询全部应用。"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "algorithm_id",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "RUNNING",
+                "SUCCESS",
+                "FAILED"
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false
+          }
+        ]
+      }
+    },
     "/tasks/{id}": {
       "get": {
         "operationId": "get_tasks_id",
@@ -6259,6 +6471,70 @@
           }
         ],
         "x-contract-source": "backend/src/controller.rs and backend/src/controller/"
+      }
+    },
+    "/tasks/status/{id}": {
+      "get": {
+        "operationId": "get_task_status",
+        "summary": "Read task status",
+        "description": "Reads the latest status of one task. The identifier accepts a scheduler task id, a task group id or a business task id. The algorithm state and the scheduler lifecycle are reported separately.",
+        "x-title": {
+          "zh-CN": "查询任务状态",
+          "en": "Read task status",
+          "zh-TW": "查詢任務狀態"
+        },
+        "x-description": {
+          "zh-CN": "查询单个任务的最新状态。标识可为调度任务 ID、任务组 ID 或业务任务 ID。算法状态与调度生命周期分开呈现。",
+          "en": "Reads the latest status of one task. The identifier accepts a scheduler task id, a task group id or a business task id. The algorithm state and the scheduler lifecycle are reported separately.",
+          "zh-TW": "查詢單個任務的最新狀態。標識可為調度任務 ID、任務組 ID 或業務任務 ID。演算法狀態與調度生命週期分開呈現。"
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-role": "submitter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response; data follows this operation-specific contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/TaskStatusView"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No visible task matches the identifier."
+          }
+        }
       }
     },
     "/tasks/{id}/cancel": {
@@ -15856,6 +16132,55 @@
           },
           "scheduling": {
             "$ref": "#/components/schemas/Scheduling"
+          },
+          "continuous": {
+            "type": "boolean",
+            "default": false,
+            "description": "Restart a stopped stream within the approved retry budget. 仅适用于可重试的常驻流。"
+          },
+          "input_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "maxItems": 64
+          },
+          "algorithm_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "shards": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "business_task_id",
+                "parameters"
+              ],
+              "properties": {
+                "business_task_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "parameters": {
+                  "type": "object"
+                },
+                "depends_on": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "maxItems": 64
+                }
+              }
+            }
           }
         },
         "required": [
@@ -15876,6 +16201,11 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "lanes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
           }
         },
         "required": [
@@ -16266,6 +16596,21 @@
           "gpu_memory_mib": {
             "type": "integer",
             "minimum": 0
+          },
+          "codec_slots": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "npu_slots": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "input_bandwidth_mbps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
           }
         }
       },
@@ -16572,6 +16917,11 @@
           "vos_member_id": {
             "type": "string",
             "maxLength": 96
+          },
+          "execution_lanes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
           }
         },
         "required": [
@@ -16665,6 +17015,34 @@
               "$ref": "#/components/schemas/ExecutorPlacement"
             },
             "description": "Additional compute nodes for model.infer only; exclude the primary node and duplicates. Each participant requires positive CPU/RAM and an approved fixed budget. All participants are reserved atomically. Not supported for async task execution or delegated permits."
+          },
+          "candidate_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "maxItems": 31
+          },
+          "perception_level": {
+            "type": "string",
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3"
+            ]
+          },
+          "max_concurrency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32
+          },
+          "heartbeat_interval_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
           }
         },
         "required": [
@@ -17049,6 +17427,34 @@
           },
           "max_attempts": {
             "type": "integer"
+          },
+          "candidate_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "maxItems": 31
+          },
+          "perception_level": {
+            "type": "string",
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3"
+            ]
+          },
+          "max_concurrency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32
+          },
+          "heartbeat_interval_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
           }
         },
         "required": [
@@ -20142,6 +20548,170 @@
           "error",
           "updated_at"
         ]
+      },
+      "TaskStatusReport": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "Event structure version; fixed to 1.0."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Fixed to task.status.update."
+          },
+          "event_id": {
+            "type": "string",
+            "description": "Deduplication key. The reference seq field is accepted as the same key."
+          },
+          "algorithm_id": {
+            "type": "string",
+            "description": "Logical algorithm identity, for example algo_stream_video_analyze."
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Business task identity reported by the application."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCESS",
+              "FAILED"
+            ],
+            "description": "External task state. Cancellation and loss stay in the scheduler lifecycle and are never reported as algorithm failure."
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Optional progress in 0..100."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Optional current stage."
+          },
+          "message": {
+            "type": "string",
+            "description": "Optional human readable note."
+          },
+          "extensions": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Algorithm specific metrics, for example processed_frames or last_input_frame_ts_ms."
+          },
+          "timestamp": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optional event time in Unix milliseconds."
+          }
+        },
+        "required": [
+          "version",
+          "event_type",
+          "event_id",
+          "algorithm_id",
+          "task_id",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "TaskStatusView": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "business_task_id": {
+            "type": "string"
+          },
+          "algorithm_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Progress in 0..100."
+          },
+          "stage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extensions": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "timestamp": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "perception_level": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3",
+              null
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "health": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Running health: HEALTHY, DEGRADED, STALLED, INPUT_LOST, WORKER_LOST, NODE_LOST, UNKNOWN or PAUSED."
+          },
+          "scheduler": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Scheduler lifecycle such as status, node_id, attempt_id and fence; reported separately from the algorithm state."
+          },
+          "shards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "shard_count": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
       }
     }
   }

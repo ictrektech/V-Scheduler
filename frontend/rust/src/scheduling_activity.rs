@@ -12,6 +12,12 @@ const STATS_NOTE: &str =
 const STATS_ERROR: &str = "统计暂不可用；上次数据可能已过期。";
 const HISTORY_ERROR: &str = "许可记录暂不可用；上次数据可能已过期。";
 const LABELS: &[&str] = &[
+    "视觉任务监控",
+    "搜索应用、算法、节点、相机、任务或状态",
+    "任务观测暂不可用",
+    "暂无任务上报",
+    "最近上报",
+    "任务健康",
     "负载与可靠性",
     STATS_DESCRIPTION,
     "统计时间",
@@ -120,7 +126,50 @@ pub(crate) fn update(bytes: &[u8]) -> Value {
         }
         fetch(&mut state, &mut effects, true);
     }
+    if mode == "connected"
+        && matches!(kind, "refresh" | "poll" | "load" | "init" | "context")
+        && state["cv_busy"] != true
+        && (kind == "refresh"
+            || state["cv_at"].is_null()
+            || now - state["cv_at"].as_i64().unwrap_or(0) >= 5000)
+    {
+        state["cv_pending"] = json!([]);
+        state["cv_cursor"] = json!(0);
+        queue_read(
+            &mut state,
+            &mut effects,
+            "cv",
+            "tasks/status?app=*&limit=200",
+        );
+    }
     match kind {
+        "cv-search" => state["cv_query"] = event["value"].clone(),
+        "cv" if event["generation"] == state["generation"] => {
+            state["cv_busy"] = json!(false);
+            state["cv_at"] = json!(now);
+            state["cv_error"] = json!(event["ok"] != true);
+            if event["ok"] == true {
+                let page = rows(&event["value"]["items"]);
+                let cursor = field(&event["value"]["next_cursor"])
+                    .parse::<i64>()
+                    .unwrap_or_default();
+                if let Some(items) = state["cv_pending"].as_array_mut() {
+                    items.extend_from_slice(page);
+                }
+                if page.len() == 200 && cursor > state["cv_cursor"].as_i64().unwrap_or(0) {
+                    state["cv_cursor"] = json!(cursor);
+                    queue_read(
+                        &mut state,
+                        &mut effects,
+                        "cv",
+                        &format!("tasks/status?app=*&limit=200&cursor={cursor}"),
+                    );
+                } else {
+                    state["cv_cursor"] = json!(0);
+                    state["cv"] = state["cv_pending"].take();
+                }
+            }
+        }
         "refresh" => fetch(&mut state, &mut effects, true),
         "poll" => {
             let stats =
@@ -212,11 +261,55 @@ fn render(state: &Value, labels: &Value, context: &Value) -> String {
     let history_busy = state["history_busy"] == true;
     let demo = state["mode"] == "demo";
     let disabled = |value: bool| if value { " disabled" } else { "" };
-    let mut html = format!(
+    let mut html = String::new();
+    if !demo && state["mode"] == "connected" {
+        let query = field(&state["cv_query"]);
+        let items = rows(&state["cv"]);
+        write!(html,r#"<section class="section panel"><div class="section-head"><h2>{} · {}</h2><input type="search" data-event="input" data-action="cv-search" data-focus="cv-search" value="{}" placeholder="{}" aria-label="{}"></div>"#,label("视觉任务监控"),items.len(),escape_markup(query),label("搜索应用、算法、节点、相机、任务或状态"),label("搜索应用、算法、节点、相机、任务或状态")).unwrap();
+        if state["cv_error"] == true {
+            write!(html, "<p role='alert'>{}</p>", label("任务观测暂不可用")).unwrap();
+        } else if items.is_empty() {
+            write!(html, "<p>{}</p>", label("暂无任务上报")).unwrap();
+        } else {
+            html.push_str("<div class='cv-grid'>");
+            for item in items {
+                let ext = &item["extensions"];
+                let values = [
+                    &item["app"],
+                    &item["algorithm_id"],
+                    &item["node_id"],
+                    &ext["camera_id"],
+                    &item["task_id"],
+                    &item["state"],
+                    &item["health"]["state"],
+                    &item["stage"],
+                    &item["message"],
+                ];
+                let parts = values.map(|v| escape_markup(field(v)));
+                if !parts
+                    .join(" ")
+                    .to_lowercase()
+                    .contains(&query.to_lowercase())
+                {
+                    continue;
+                }
+                let [app, algo, node, camera, task, status, health, stage, msg] = parts;
+                let tone = match health.as_str() {
+                    "HEALTHY" => "ok",
+                    "UNKNOWN" | "PAUSED" => "idle",
+                    _ => "warn",
+                };
+                write!(html,r#"<article class="cv-item {tone}"><div><strong>{task}</strong><b>{health}</b></div><small>{app} · {algo}</small><p>{node} {camera} · {status} {stage}</p><p>{msg}</p><small>{} · {}</small></article>"#,label("最近上报"),escape_markup(field(&item["observed_at"]))).unwrap();
+            }
+            html.push_str("</div>");
+        }
+        html.push_str("</section>");
+    }
+    html.push_str(&format!(
         r#"<section class="section panel activity-statistics" aria-busy="{stat_busy}"><div class="section-head"><div><h2>{}</h2><p>{}</p></div>"#,
         label("负载与可靠性"),
         label(STATS_DESCRIPTION)
-    );
+    ));
     if !stats.is_null() {
         write!(
             html,
@@ -453,6 +546,35 @@ fn render_permit(
 mod tests {
     use super::*;
 
+    #[test]
+    fn cv_monitor_escapes_reports_and_searches_camera() {
+        let run = |state: Value, event: Value| {
+            update(
+                json!({"state":state,"event":event,"context":{"connected":true,"now":1}})
+                    .to_string()
+                    .as_bytes(),
+            )
+        };
+        let load = run(Value::Null, json!({"type":"load"}));
+        assert!(
+            load["effects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["path"] == "tasks/status?app=*&limit=200")
+        );
+        let view = run(
+            load["state"].clone(),
+            json!({"type":"cv","generation":load["state"]["generation"],"ok":true,"value":{"items":[{"task_id":"<cam>","health":{"state":"WORKER_LOST"},"extensions":{"camera_id":"entry"}}]}}),
+        );
+        let html = field(&view["html"]);
+        assert!(html.contains("WORKER_LOST") && !html.contains("<cam>"));
+        let query = run(
+            view["state"].clone(),
+            json!({"type":"cv-search","value":"other"}),
+        );
+        assert!(!field(&query["html"]).contains("WORKER_LOST"));
+    }
     #[test]
     fn discards_previous_session_results_and_preserves_release_evidence_and_distributed_budget() {
         let run =

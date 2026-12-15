@@ -147,7 +147,12 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         html.push_str(r#"<div class="deployment-stats">"#);
         for (key, glyph, cn, en) in [
             ("total", "layers", "部署总数", "Deployments"),
-            ("running", "activity", "运行中", "Running"),
+            (
+                "running",
+                "activity",
+                "启动中及已启动",
+                "Starting or started",
+            ),
             ("stopped", "pause", "已停止", "Stopped"),
             ("failed", "alert", "失败", "Failed"),
         ] {
@@ -276,10 +281,36 @@ pub(crate) fn version_badge(row: &Value) -> String {
 }
 
 pub(crate) fn status_badges(row: &Value, l: Labels) -> String {
-    let status = state_label(l, field(&row["state"]));
-    let phase = esc(field(&row["state"]));
+    // Keep the controller lifecycle intact for stop, cleanup and auto-recovery.
+    let unhealthy = row["state"] == "running" && row["health_status"] == "unhealthy";
+    let detail = field(&row["last_error"]);
+    let missing = unhealthy
+        && ((detail.contains("容器") && detail.contains("未运行"))
+            || detail
+                .to_ascii_lowercase()
+                .contains("container is not running"));
+    let status = if missing {
+        l("推理容器未运行", "Inference container down")
+    } else if unhealthy {
+        l("健康检查失败", "Health check failed")
+    } else {
+        state_label(l, field(&row["state"]))
+    };
+    let phase = if unhealthy {
+        "degraded".into()
+    } else {
+        esc(field(&row["state"]))
+    };
     let health_key = esc(field(&row["health_status"]));
     let health = match field(&row["health_status"]) {
+        "unhealthy" if missing && row["auto_restart_policy"] == "never" => l(
+            "自动重启已关闭，停止后可重新启动",
+            "Auto restart off. Stop, then start again.",
+        ),
+        "unhealthy" if missing && row["auto_restart_policy"] == "unless-stop" => l(
+            "已启用自动恢复，请查看部署进度",
+            "Auto recovery enabled. Check deployment progress.",
+        ),
         "healthy" => l("健康", "Healthy"),
         "unhealthy" => l("异常", "Unhealthy"),
         "unknown" => l("健康状态未知", "Health unknown"),
@@ -779,4 +810,20 @@ fn resources(html: &mut String, state: &State, l: Labels) {
         !state.pending.is_empty(),
     );
     html.push_str("</dialog>");
+}
+
+#[cfg(test)]
+mod badge_tests {
+    use super::*;
+    #[test]
+    fn failed_probe_does_not_advertise_a_running_service() {
+        let mut row = serde_json::json!({"state":"running","health_status":"unhealthy","last_error":"[error] 容器 abc 未运行","auto_restart_policy":"never"});
+        let html = status_badges(&row, zh);
+        assert!(html.contains("推理容器未运行") && html.contains("自动重启已关闭"));
+        assert!(!html.contains("运行中"));
+        row["last_error"] = serde_json::json!("timeout");
+        assert!(status_badges(&row, en).contains("Health check failed"));
+        row["health_status"] = serde_json::json!("healthy");
+        assert!(status_badges(&row, en).contains("Running"));
+    }
 }

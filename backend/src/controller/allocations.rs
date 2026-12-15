@@ -118,6 +118,7 @@ mod tests {
         assert_eq!(current["observed_at"], old["observed_at"]);
         assert_eq!(current["gpus"], old["gpus"]);
         let request = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             memory_mib: 2048,
             ..Default::default()
         };

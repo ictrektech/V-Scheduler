@@ -821,7 +821,7 @@ mod tests {
 
     #[test]
     fn application_version_changes_preserve_the_measured_contract() {
-        let capacity = Resources { cpu_millicores: 8000, memory_mib: 16000, ..Default::default() };
+        let capacity = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 8000, memory_mib: 16000, ..Default::default() };
         for app in APPLICATIONS.iter().copied().filter(|app| app.slug != "v-music") {
             let profile = if app.slug == "desensitize" { "thor-spark" } else { "thor" };
             let task_type = if app.asynchronous { "image.generate" } else { "model.infer" };
@@ -848,7 +848,7 @@ mod tests {
     fn application_budget_binds_new_discovered_models() {
         let app = APPLICATIONS[1];
         let profile = "l4t";
-        let capacity = Resources { cpu_millicores: 8000, memory_mib: 16000, ..Default::default() };
+        let capacity = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 8000, memory_mib: 16000, ..Default::default() };
         let mut contract = json!({
             "execution_settings":{"runtime":"fixture"},
             "sync_models":[{"id":"new-model","task_type":"model.infer"}]
@@ -936,6 +936,7 @@ mod tests {
     fn image_native_origin_and_execution_adapter_have_distinct_bases() {
         let app = APPLICATIONS[2];
         let capacity = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 4000,
             memory_mib: 8192,
             ..Default::default()
@@ -982,7 +983,7 @@ mod tests {
     #[test]
     fn reference_calibration_is_reported_to_the_application() {
         let app = APPLICATIONS[2];
-        let capacity = Resources { cpu_millicores: 4000, memory_mib: 8192, ..Default::default() };
+        let capacity = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 4000, memory_mib: 8192, ..Default::default() };
         let settings = json!({"runtime": "fixture"});
         let contract = json!({"execution_settings": settings, "async_models": [
             {"id": "reference-model", "task_type": "image.generate"},
@@ -1044,6 +1045,7 @@ mod tests {
     fn discovery_without_measured_calibration_grants_nothing() {
         let app = APPLICATIONS[0];
         let capacity = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 4000,
             memory_mib: 8192,
             ..Resources::default()
@@ -1070,6 +1072,7 @@ mod tests {
     fn measured_settings_and_hardware_must_match_and_limits_persist() {
         let app = APPLICATIONS[0];
         let capacity = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 4000,
             memory_mib: 8192,
             ..Resources::default()
@@ -1143,11 +1146,15 @@ mod tests {
         );
         for definition in state["executors"].as_array().unwrap() {
             let parsed: Executor = serde_json::from_value(definition.clone()).unwrap();
-            assert_eq!(
-                *definition,
-                serde_json::to_value(parsed).unwrap(),
-                "persisted approval must match the runtime executor exactly"
-            );
+            let round_trip = serde_json::to_value(parsed).unwrap();
+            // 新增字段允许带默认值，但已保存的每一项都不得被改写或丢失。
+            for (key, value) in definition.as_object().unwrap() {
+                assert_eq!(
+                    &round_trip[key],
+                    value,
+                    "persisted approval must keep field {key} exactly"
+                );
+            }
         }
         assert_eq!(
             state["binding"]["model_limits"]["musicgen-small"]["duration_seconds"],
@@ -1209,11 +1216,15 @@ mod tests {
         let measured = approvals["approvals"].as_array().unwrap().iter().find(|v| v["app_id"] == app.id && v["architecture"] == std::env::consts::ARCH && v["profile"] == profile).unwrap();
         let report = json!({"gpus": measured["hardware"]});
         let contract = json!({"protocol_version":1,"app_id":app.id,"executor_base_url":app.origin,"upstream_url":app.origin,"binding_endpoint":"/api/v1/scheduler/binding","execution_settings":measured["execution_settings"],"sync_models":[{"id":"yue2-q8","task_type":"model.infer"}]});
-        let capacity = Resources { cpu_millicores: 16000, memory_mib: 65536, gpu_slots: 1, gpu_memory_mib: 49152 };
+        let capacity = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 16000, memory_mib: 65536, gpu_slots: 1, gpu_memory_mib: 49152 };
         let baseline = Resources::default();
         let state = build(app, "local", &capacity, &baseline, profile, &report, &contract, &approvals, None).unwrap();
         assert_eq!(state["executors"].as_array().unwrap().len(), 1);
-        assert_eq!(state["executors"][0]["resources"], measured["resources"]);
+        // 计算出的预算可以比实测清单更细，只要求实测字段逐项一致。
+        let computed = &state["executors"][0]["resources"];
+        for (key, value) in measured["resources"].as_object().unwrap() {
+            assert_eq!(&computed[key], value, "measured resource {key} must be preserved");
+        }
         if cfg!(target_arch = "aarch64") {
             assert_eq!(measured["hardware"][0]["memory_type"], "unified");
             assert_eq!(measured["resources"]["gpu_memory_mib"], 0);
@@ -1231,7 +1242,7 @@ mod tests {
         let contract=json!({"protocol_version":1,"app_id":app.id,"executor_base_url":app.origin,"upstream_url":app.origin,"binding_endpoint":"/api/v1/scheduler/binding","execution_settings":{"cpu_threads":8,"keep_loaded":false},"sync_models":[{"id":"yue2-q8","task_type":"model.infer"}]});
         declaration(app,&json!({"scheduler":contract})).unwrap();
         let mut bad=contract.clone();bad["upstream_url"]=json!(format!("{}/v1",app.origin));assert!(declaration(app,&json!({"scheduler":bad})).is_err());
-        let capacity=Resources{cpu_millicores:16000,memory_mib:65536,gpu_slots:1,gpu_memory_mib:65536};
+        let capacity=Resources{codec_slots:0,npu_slots:0,input_bandwidth_mbps:0,cpu_millicores:16000,memory_mib:65536,gpu_slots:1,gpu_memory_mib:65536};
         let baseline=Resources::default();let report=json!({"gpus":[]});
         let mut approvals=json!({"protocol_version":1,"credential_epoch":1,"approvals":[{"app_id":app.id,"architecture":std::env::consts::ARCH,"profile":"amd","hardware":[],"execution_settings":contract["execution_settings"],"model_id":"yue2-q8","task_type":"model.infer","resources":{"cpu_millicores":8000,"memory_mib":32768,"gpu_slots":1,"gpu_memory_mib":32768},"evidence":{"id":"unit-fixture-only","peak_memory_mib":16000,"peak_gpu_memory_mib":12000,"confirmed_stopped":true},"max_input_bytes":65536,"model_limits":{"duration_seconds":120,"steps":32,"prompt_characters":1024,"lyrics_characters":4096}}]});
         let state=build(app,"local",&capacity,&baseline,"amd",&report,&contract,&approvals,None).unwrap();

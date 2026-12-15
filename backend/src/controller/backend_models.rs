@@ -125,6 +125,9 @@ fn direct_policy(
         return Err(invalid());
     }
     let resources = Resources {
+        codec_slots: 0,
+        npu_slots: 0,
+        input_bandwidth_mbps: 0,
         cpu_millicores: target.cpu_millicores.map(i64::from)
             .unwrap_or_else(|| 4000.min(capacity.cpu_millicores.saturating_sub(baseline.cpu_millicores))),
         memory_mib: target.memory_mib.map(i64::from)
@@ -372,6 +375,10 @@ pub(super) async fn register(
         placements: vec![],
         retry_mode: "none".into(),
         max_attempts: 1,
+        candidate_nodes: vec![],
+        perception_level: "L1".into(),
+        heartbeat_interval_seconds: 0,
+        max_concurrency: 0,
     };
     // Serialize registration with stop/remove and concurrent requests for the same deployment.
     lock_running(&mut tx, &deployment_id).await?;
@@ -636,8 +643,8 @@ mod tests {
         assert!(model_capability(&json!({"protocol_version":1,"async_models":[row.clone(),row]}), "speech-model", false).is_none());
         let policy = direct_policy(
             &target, model,
-            &Resources { cpu_millicores: 8000, memory_mib: 4096, gpu_slots: 1, ..Resources::default() },
-            &Resources { memory_mib: 1024, ..Resources::default() },
+            &Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 8000, memory_mib: 4096, gpu_slots: 1, ..Resources::default() },
+            &Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  memory_mib: 1024, ..Resources::default() },
         ).ok().unwrap();
         assert_eq!(policy["resources"]["cpu_millicores"], 2000);
         assert_eq!(policy["resources"]["memory_mib"], 3072);

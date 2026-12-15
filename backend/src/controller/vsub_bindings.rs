@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn canonical_origin_requires_capability_and_preserves_identity() {
         let (mut discovery, approvals) = fixture();
-        let cap = Resources { cpu_millicores: 8000, memory_mib: 16000, ..Default::default() };
+        let cap = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 8000, memory_mib: 16000, ..Default::default() };
         let first = build("local", &cap, &Resources::default(), &json!({"gpus":[]}), "l4t", &discovery, &approvals, None).unwrap();
         assert_eq!(first["binding"]["url"], "http://v-router:8080/scheduler/api/v1");
         discovery["capabilities"] = json!(["canonical-v-scheduler-v1"]);
@@ -454,10 +454,10 @@ mod tests {
     #[test]
     fn lifecycle_negotiation_preserves_worker_identity_and_budget() {
         let (mut discovery, approvals) = fixture();
-        let before = build("node", &Resources { cpu_millicores: 8000, memory_mib: 8192, ..Default::default() }, &Resources::default(), &json!({}), "l4t", &discovery, &approvals, None).unwrap();
+        let before = build("node", &Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 8000, memory_mib: 8192, ..Default::default() }, &Resources::default(), &json!({}), "l4t", &discovery, &approvals, None).unwrap();
         assert!(before["binding"]["lifecycle_protocol_version"].is_null());
         discovery["lifecycle_protocol_version"] = json!(1);
-        let after = build("node", &Resources { cpu_millicores: 8000, memory_mib: 8192, ..Default::default() }, &Resources::default(), &json!({}), "l4t", &discovery, &approvals, Some(&before)).unwrap();
+        let after = build("node", &Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  cpu_millicores: 8000, memory_mib: 8192, ..Default::default() }, &Resources::default(), &json!({}), "l4t", &discovery, &approvals, Some(&before)).unwrap();
         assert_eq!(after["binding"]["lifecycle_protocol_version"], 1);
         assert_eq!(after["binding"]["binding_revision"], 2);
         assert_eq!(after["binding"]["token"], before["binding"]["token"]);
@@ -499,6 +499,7 @@ mod tests {
     fn private_models_match_real_calibration_and_restart_uses_new_ids() {
         let (mut d, a) = fixture();
         let cap = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 4500,
             memory_mib: 8192,
             ..Default::default()

@@ -12,6 +12,13 @@ pub struct Resources {
     pub gpu_slots: i64,
     #[serde(default)]
     pub gpu_memory_mib: i64,
+    /// 可选的设备预算：编解码槽位、NPU 槽位与输入带宽。未声明即不参与核算。
+    #[serde(default)]
+    pub codec_slots: i64,
+    #[serde(default)]
+    pub npu_slots: i64,
+    #[serde(default)]
+    pub input_bandwidth_mbps: i64,
 }
 impl Resources {
     pub fn valid(&self) -> bool {
@@ -20,6 +27,9 @@ impl Resources {
             self.memory_mib,
             self.gpu_slots,
             self.gpu_memory_mib,
+            self.codec_slots,
+            self.npu_slots,
+            self.input_bandwidth_mbps,
         ]
         .iter()
         .all(|x| *x >= 0)
@@ -30,12 +40,21 @@ impl Resources {
             && self.memory_mib <= capacity.memory_mib.saturating_sub(used.memory_mib)
             && self.gpu_slots <= capacity.gpu_slots.saturating_sub(used.gpu_slots)
             && self.gpu_memory_mib <= capacity.gpu_memory_mib.saturating_sub(used.gpu_memory_mib)
+            && self.codec_slots <= capacity.codec_slots.saturating_sub(used.codec_slots)
+            && self.npu_slots <= capacity.npu_slots.saturating_sub(used.npu_slots)
+            && self.input_bandwidth_mbps
+                <= capacity.input_bandwidth_mbps.saturating_sub(used.input_bandwidth_mbps)
     }
     pub fn add(&mut self, other: &Self) {
         self.cpu_millicores = self.cpu_millicores.saturating_add(other.cpu_millicores);
         self.memory_mib = self.memory_mib.saturating_add(other.memory_mib);
         self.gpu_slots = self.gpu_slots.saturating_add(other.gpu_slots);
         self.gpu_memory_mib = self.gpu_memory_mib.saturating_add(other.gpu_memory_mib);
+        self.codec_slots = self.codec_slots.saturating_add(other.codec_slots);
+        self.npu_slots = self.npu_slots.saturating_add(other.npu_slots);
+        self.input_bandwidth_mbps = self
+            .input_bandwidth_mbps
+            .saturating_add(other.input_bandwidth_mbps);
     }
     pub fn fits_observed(&self, observed: &Value) -> bool {
         let available = observed["memory_available_mib"].as_i64().unwrap_or(0);
@@ -165,7 +184,15 @@ impl Resources {
         if !force { return self.safety_floor(observed); }
         // Operator override relaxes soft headroom, never the actual model
         // budget, hardware capacity, liveness or native-stop barrier.
-        Self { cpu_millicores: 500, memory_mib: 1024, gpu_memory_mib: 256, gpu_slots: 0 }
+        Self {
+            cpu_millicores: 500,
+            memory_mib: 1024,
+            gpu_memory_mib: 256,
+            gpu_slots: 0,
+            codec_slots: 0,
+            npu_slots: 0,
+            input_bandwidth_mbps: 0,
+        }
     }
 }
 #[cfg(test)]
@@ -174,8 +201,8 @@ mod tests {
     #[test]
     fn explicit_unified_one_gib_reserve_and_force_keep_a_hard_floor() {
         let mut report = serde_json::json!({"memory_total_mib":16384,"memory_available_mib":4096,"cpu_logical_count":8,"cpu_used_percent":10,"gpus":[{"memory_type":"unified","total_mib":16384}]});
-        let cost = Resources {memory_mib:3072, ..Default::default()};
-        let reserve = Resources {memory_mib:1024, ..Default::default()};
+        let cost = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0, memory_mib:3072, ..Default::default()};
+        let reserve = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0, memory_mib:1024, ..Default::default()};
         assert!(!cost.fits_guarded(&Resources::default(),&report,&Resources::default()));
         assert!(cost.fits_guarded(&Resources::default(),&report,&reserve));
         assert!(cost.fits_guarded_with_policy(&Resources::default(),&report,&Resources::default(),true));
@@ -199,6 +226,7 @@ mod tests {
     #[test]
     fn admission_keeps_host_headroom_and_counts_unmaterialized_reservations() {
         let request = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             memory_mib: 1024,
             cpu_millicores: 1000,
             ..Resources::default()
@@ -206,6 +234,7 @@ mod tests {
         let report = serde_json::json!({"memory_total_mib":8192,"memory_available_mib":4096,"cpu_used_percent":20});
         assert!(request.fits_guarded(
             &Resources {
+                codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                 memory_mib: 1024,
                 ..Resources::default()
             },
@@ -214,6 +243,7 @@ mod tests {
         ));
         assert!(!request.fits_guarded(
             &Resources {
+                codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                 memory_mib: 1025,
                 ..Resources::default()
             },
@@ -229,12 +259,14 @@ mod tests {
             &Resources::default(),
             &report,
             &Resources {
+                codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                 memory_mib: 4096,
                 ..Resources::default()
             }
         ));
         assert!(!request.fits_guarded(
             &Resources {
+                codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
                 cpu_millicores: 1000,
                 ..Resources::default()
             },
@@ -245,6 +277,7 @@ mod tests {
     #[test]
     fn unified_memory_has_one_host_safety_reserve_and_dedicated_gpu_keeps_headroom() {
         let request = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             memory_mib: 512,
             gpu_slots: 1,
             gpu_memory_mib: 1024,
@@ -264,6 +297,7 @@ mod tests {
     #[test]
     fn thor_uses_host_pool_without_cuda_memory_counters() {
         let resources = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             cpu_millicores: 1000,
             memory_mib: 1024,
             gpu_slots: 1,
@@ -282,7 +316,7 @@ mod tests {
         let cost: Resources = serde_json::from_value(approval["resources"].clone()).unwrap();
         assert_eq!(cost.memory_mib, 2304);
         assert_eq!(cost.gpu_memory_mib, 0);
-        let reserve = Resources { memory_mib: 1024, ..Default::default() };
+        let reserve = Resources {codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,  memory_mib: 1024, ..Default::default() };
         let mut report = serde_json::json!({"memory_total_mib":15655,"memory_available_mib":3584,"cpu_logical_count":8,"cpu_used_percent":20,"gpus":[{"memory_type":"unified","total_mib":null,"free_mib":null}]});
         assert!(cost.fits_guarded(&Resources::default(), &report, &reserve));
         report["memory_available_mib"] = serde_json::json!(3327);
@@ -292,6 +326,7 @@ mod tests {
     #[test]
     fn unified_memory_shares_the_observed_host_budget() {
         let resources = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             memory_mib: 1024,
             gpu_slots: 1,
             gpu_memory_mib: 2048,
@@ -308,6 +343,7 @@ mod tests {
     #[test]
     fn gpu_slots_require_actual_telemetry_even_with_zero_memory_request() {
         let gpu = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             gpu_slots: 1,
             ..Resources::default()
         };
@@ -316,6 +352,7 @@ mod tests {
             &serde_json::json!({"memory_available_mib":1024,"gpus":[{"free_mib":512}]})
         ));
         let cpu = Resources {
+            codec_slots: 0, npu_slots: 0, input_bandwidth_mbps: 0,
             memory_mib: 128,
             ..Resources::default()
         };
@@ -339,6 +376,9 @@ pub struct Principal {
 }
 fn one() -> i64 {
     1
+}
+fn perception_l1() -> String {
+    "L1".to_string()
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -367,6 +407,19 @@ pub struct Executor {
     pub retry_mode: String,
     #[serde(default = "one")]
     pub max_attempts: i64,
+    /// 同一算法的可选副节点。node_id 仍是主节点，候选节点参与动态选址，
+    /// 最终落在哪个节点由硬约束与负载决定，不按声明顺序固定。
+    #[serde(default)]
+    pub candidate_nodes: Vec<String>,
+    /// 对外可提供的状态感知等级：L0 黑盒、L1 起止、L2 运行中、L3 进度与阶段。
+    #[serde(default = "perception_l1")]
+    pub perception_level: String,
+    /// 应用与调度器约定的状态心跳间隔（秒）。0 表示未约定心跳。
+    #[serde(default)]
+    pub heartbeat_interval_seconds: i64,
+    /// 单执行器并发上限；0 表示只受节点通道数限制。
+    #[serde(default)]
+    pub max_concurrency: i64,
 }
 impl Executor {
     pub fn allocations(&self) -> Vec<Placement> {
@@ -377,6 +430,33 @@ impl Executor {
         result.extend(self.placements.clone());
         result.sort_by(|a, b| a.node_id.cmp(&b.node_id));
         result
+    }
+    /// 动态选址的候选节点集合：主节点优先，候选节点去重后追加。
+    pub fn candidates(&self) -> Vec<String> {
+        let mut result: Vec<String> = vec![self.node_id.clone()];
+        for node in &self.candidate_nodes {
+            if !result.contains(node) {
+                result.push(node.clone());
+            }
+        }
+        result
+    }
+    /// 该执行器允许的并发条数：0 表示交给节点通道数决定。
+    pub fn concurrency_limit(&self, node_lanes: i64) -> i64 {
+        if self.max_concurrency > 0 {
+            self.max_concurrency.min(node_lanes.max(1))
+        } else {
+            node_lanes.max(1)
+        }
+    }
+    pub fn valid_cv_options(&self) -> bool {
+        let mut seen=std::collections::HashSet::new();
+        (0..=86400).contains(&self.heartbeat_interval_seconds)
+            && (0..=32).contains(&self.max_concurrency)
+            && matches!(self.perception_level.as_str(),"L0"|"L1"|"L2"|"L3")
+            && self.candidate_nodes.len()<=31
+            && (self.task_type!="model.infer" || self.candidate_nodes.is_empty())
+            && self.candidate_nodes.iter().all(|n|!n.trim().is_empty() && n.len()<=128 && n!=&self.node_id && seen.insert(n))
     }
     pub fn valid_placements(&self) -> bool {
         let mut seen = std::collections::HashSet::new();
@@ -409,6 +489,9 @@ pub struct Node {
     pub discovery_id: String,
     #[serde(default)]
     pub vos: Option<VosEndpoint>,
+    /// 节点可并行执行的命令通道数。1 表示同一时刻只持有一条命令。
+    #[serde(default = "one")]
+    pub execution_lanes: i64,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -438,6 +521,10 @@ pub struct ExecutorRef {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSubmit {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub continuous: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_nodes: Vec<String>,
     pub protocol_version: u32,
     pub app_task_id: String,
     pub executor: ExecutorRef,
@@ -448,6 +535,23 @@ pub struct TaskSubmit {
     pub idempotency_key: Option<String>,
     #[serde(default, skip_serializing_if = "Scheduling::is_default")]
     pub scheduling: Scheduling,
+    /// 离线分片：一个业务批次展开为多个可独立调度的子任务。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shards: Vec<TaskShard>,
+    /// 对外使用的算法标识，便于状态事件按算法归属。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithm_id: Option<String>,
+}
+
+/// 分片子任务：独立排队、独立占资源，父批次只做聚合视图。
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskShard {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    pub business_task_id: String,
+    #[serde(default)]
+    pub parameters: Value,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
