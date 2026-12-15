@@ -501,3 +501,32 @@ th { background:#f3f6fc;color:#536783;font-weight:650 }
   .stats .stat { flex-wrap:wrap;padding:12px }
   .stats .num,.usage-kpi-value { font-size:20px }
 }
+
+/* One heading per provider, with routing controls on the same surface. */
+.catalog-group>summary { padding:16px 18px;gap:12px;overflow-wrap:anywhere;border-radius:inherit }
+.catalog-group[open]>summary { background:var(--ws-wash);border-radius:12px 12px 0 0 }
+.catalog-group-body { padding:0 18px 18px }
+.catalog-group .source-toolbar {
+  background:transparent;border:0;padding:12px 0;align-items:center;margin:0;gap:12px;flex-wrap:wrap
+}
+.catalog-upstream+.catalog-upstream { margin-top:16px;border-top:1px solid var(--border) }
+.source-toolbar small { color:var(--muted);font-size:13px }
+.catalog-group .table-wrap { border:1px solid var(--border);border-radius:10px }
+.catalog-group .model-row-actions { gap:6px;align-items:flex-start }
+.catalog-group .model-row-actions :is(.btn,summary) {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-height:32px;
+  padding:6px 10px;color:var(--primary-2);border:1px solid var(--border);background:#fff;
+  font-size:13px;font-weight:600;line-height:18px;border-radius:8px;list-style:none
+}
+.catalog-group .model-row-actions :is(.btn,summary):hover { background:var(--primary-soft);border-color:var(--primary) }
+.catalog-actions>summary::-webkit-details-marker { display:none }
+.catalog-actions>summary::after { content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg) }
+.catalog-actions[open]>summary::after { transform:translateY(2px) rotate(225deg) }
+.catalog-actions[open] { flex-basis:100% }
+.catalog-actions[open]>div { max-width:none;padding:8px;background:var(--ws-wash);border-radius:8px }
+@media(max-width:800px) {
+  .catalog-group .source-toolbar { align-items:stretch }
+  .catalog-group>summary { padding:12px;gap:8px;flex-wrap:wrap }
+  .catalog-group>summary .pill { display:inline-flex }
+  .catalog-group-body { padding:0 12px 12px }
+}

@@ -578,8 +578,16 @@ fn group_detail(html: &mut String, group: &Value, context: &Value, l: Localizer<
     write!(html,r#"<details class="catalog-group" data-group="{}" data-toggle="group" data-key="{}"{open}><summary><span class="source-mark">{mark}</span><span class="source-heading"><strong>{label}</strong><small>{source}</small></span><span class="source-count">{} {}</span>{health}</summary><div class="catalog-group-body">"#,
         esc(field(group_key)),esc(field(group_key)),group["count"],l("个模型")).unwrap();
     for upstream in upstreams {
-        write!(html,r#"<section class="catalog-upstream"><div class="source-toolbar"><div><strong>{}</strong>{}"#,
-            l(default(field(&upstream["name"]),field(&upstream["id"]))),pill("",&l(field(&upstream["source_label"])))).unwrap();
+        html.push_str(r#"<section class="catalog-upstream"><div class="source-toolbar"><div>"#);
+        let name = l(default(field(&upstream["name"]), field(&upstream["id"])));
+        let kind = l(field(&upstream["source_label"]));
+        let single = upstreams.len() == 1;
+        if !single || name != label {
+            write!(html, "<strong>{name}</strong>").unwrap();
+        }
+        if !kind.is_empty() && kind != name && (!single || (kind != label && kind != source)) {
+            html.push_str(&pill("", &kind));
+        }
         if upstream["virtual"] == true {
             write!(html,r#"<p class="hint">{}</p>"#,l("Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。")).unwrap();
         } else {
@@ -605,9 +613,12 @@ fn group_detail(html: &mut String, group: &Value, context: &Value, l: Localizer<
                     }
                 )
             };
+            if !single || address != source {
+                write!(html, "<code>{address}</code>").unwrap();
+            }
             write!(
                 html,
-                "<code>{address}</code><small>{} · {status}</small>",
+                "<small>{} · {status}</small>",
                 esc(field(&upstream["protocol"]))
             )
             .unwrap();

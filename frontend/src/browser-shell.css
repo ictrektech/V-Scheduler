@@ -44,8 +44,38 @@
 &.resource-queue .task-list-footer>span{flex:1;min-width:180px}
 }
 
-[data-view="remote_ollama"] {
-&.remote-ollama-view .ollama-nodes{display:grid;gap:1rem}.remote-ollama-view .toolbar,.remote-ollama-view .controls,.remote-ollama-view .row-actions{display:flex;align-items:end;flex-wrap:wrap;gap:.65rem}.remote-ollama-view .toolbar h2,.remote-ollama-view .toolbar h3{margin:0;margin-inline-end:auto}.remote-ollama-view label{display:grid;gap:.35rem}.remote-ollama-view .controls input,.remote-ollama-view .controls select{max-width:100%;min-width:10rem}.remote-ollama-view .notes,.remote-ollama-view .empty,.remote-ollama-view small{color:#607188}.remote-ollama-view small{display:block}.remote-ollama-view .failure{color:#a0232a}.remote-ollama-view .remote-node-heading{margin-top:.5rem}.remote-ollama-view .remote-node-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem}.remote-ollama-view .remote-node-tabs{display:flex;flex-wrap:wrap;gap:.65rem}.remote-ollama-view .remote-node-progress{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.remote-ollama-view progress{vertical-align:middle;max-width:100%;accent-color:#087f86}.remote-ollama-view .remote-node-toggle{display:flex;align-items:center;gap:.7rem;max-width:100%;padding:.7rem .85rem;border:1px solid #d5dfec;border-radius:.6rem;background:#f6f8fb;color:inherit;text-align:start}.remote-ollama-view .remote-node-toggle:hover,.remote-ollama-view .remote-node-toggle[aria-expanded="true"]{background:#eaf0f7}.remote-ollama-view .remote-node-name{flex:1;min-width:0;overflow-wrap:anywhere}.remote-ollama-view .remote-node-status{text-align:end}.remote-ollama-view .remote-node-chevron{font-size:1.35rem;line-height:1}.remote-ollama-view .remote-node-toggle[aria-expanded="true"] .remote-node-chevron{transform:rotate(90deg)}.remote-ollama-view .remote-node-details{min-width:0;padding:.45rem 1rem 1rem;border:1px solid #d5dfec;border-radius:.6rem}.remote-ollama-view .remote-node-details .remote-node-heading{justify-content:end}.remote-ollama-view .remote-node-details .notes{margin-inline-end:auto}.remote-ollama-view .remote-node-section{overflow-x:auto;margin-top:.75rem;border-top:1px solid #d5dfec}.remote-ollama-view .remote-node-section summary{cursor:pointer;padding:.7rem 0;font-weight:600}.remote-ollama-view .remote-node-section summary small{display:inline;margin-inline-start:.4rem;font-weight:400}.remote-ollama-view .runtime{display:grid;gap:.3rem;padding:.75rem;border:1px solid #d5dfec;border-radius:.5rem}.remote-ollama-view .runtime li{margin:.25rem 0}.remote-ollama-view .runtime li button{margin-inline-start:.75rem}.remote-ollama-view code{overflow-wrap:anywhere}.remote-ollama-view .data{width:100%;text-align:left}.remote-ollama-view dialog form,.remote-ollama-view .toolbar{margin-top:.35rem}
+[data-view="remote_ollama"].remote-ollama-view {
+.ollama-nodes{display:grid;gap:1rem}
+.toolbar,.controls,.row-actions{display:flex;align-items:end;flex-wrap:wrap;gap:.65rem}
+.toolbar h2,.toolbar h3{margin:0;margin-inline-end:auto}
+label{display:grid;gap:.35rem}
+.controls input,.controls select{max-width:100%;min-width:10rem}
+.notes,.empty,small{color:#607188}
+small{display:block}
+.failure{color:#a0232a}
+.remote-node-heading{margin-top:.5rem}
+.remote-node-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem}
+.remote-node-tabs{display:flex;flex-wrap:wrap;gap:.65rem}
+.remote-node-progress{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+progress{vertical-align:middle;max-width:100%;accent-color:#087f86}
+.remote-node-toggle{display:flex;align-items:center;gap:.7rem;max-width:100%;padding:.7rem .85rem;border:1px solid #d5dfec;border-radius:.6rem;background:#f6f8fb;color:inherit;text-align:start}
+.remote-node-toggle:hover,.remote-node-toggle[aria-expanded="true"]{background:#eaf0f7}
+.remote-node-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.remote-node-status{text-align:end}
+.remote-node-chevron{font-size:1.35rem;line-height:1}
+.remote-node-toggle[aria-expanded="true"] .remote-node-chevron{transform:rotate(90deg)}
+.remote-node-details{min-width:0;padding:.45rem 1rem 1rem;border:1px solid #d5dfec;border-radius:.6rem}
+.remote-node-details .remote-node-heading{justify-content:end}
+.remote-node-details .notes{margin-inline-end:auto}
+.remote-node-section{overflow-x:auto;margin-top:.75rem;border-top:1px solid #d5dfec}
+.remote-node-section summary{cursor:pointer;padding:.7rem 0;font-weight:600}
+.remote-node-section summary small{display:inline;margin-inline-start:.4rem;font-weight:400}
+.runtime{display:grid;gap:.3rem;padding:.75rem;border:1px solid #d5dfec;border-radius:.5rem}
+.runtime li{margin:.25rem 0}
+.runtime li button{margin-inline-start:.75rem}
+code{overflow-wrap:anywhere}
+.data{width:100%;text-align:left}
+dialog form,.toolbar{margin-top:.35rem}
 }
 
 [data-view="scheduling_activity"] {
@@ -308,17 +338,18 @@ p,small{font-size:12px;color:#64748b}small{display:block}td{overflow-wrap:anywhe
 }
 
 [data-view="weight_layout"] {
-.weight-layout{ padding: 1.25rem; }
+.weight-layout{ container-type: inline-size; min-width: 0; padding: 1.25rem; overflow-wrap: anywhere; }
 .weight-layout h2{ margin-top: 0; }
-.weight-layout dl{ margin: 1rem 0; border: 1px solid #d6e0eb; border-radius: 8px; }
-.weight-layout dl > div{ display: grid; grid-template-columns: minmax(10rem,1fr) 3fr; gap: .5rem 1rem; padding: .75rem 1rem; }
+/* Each source owns a complete row, unlike the global dt/dd grid. */
+.weight-layout dl{ display: block; margin: 1rem 0; border: 1px solid #d6e0eb; border-radius: 8px; }
+.weight-layout dl > div{ display: grid; grid-template-columns: minmax(13rem, 24%) minmax(0, 1fr); gap: .5rem 1rem; padding: .75rem 1rem; }
 .weight-layout dl > div + div{ border-top: 1px solid #d6e0eb; }
-.weight-layout dt{ font-weight: 600; }
-.weight-layout dt code{ display: block; font-weight: 400; }
+.weight-layout dt{ color: #1b3354; font-weight: 600; }
+.weight-layout dt code{ display: block; color: #617491; font-weight: 400; }
 .weight-layout dd{ margin: 0; }
-.weight-layout code{ overflow-wrap: anywhere; white-space: pre-wrap; }
+.weight-layout code{ overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; }
 .weight-layout li + li{ margin-top: .5rem; }
-@media(max-width:600px){ .weight-layout dl > div{ grid-template-columns: 1fr; } }
+@container (max-width: 42rem){ .weight-layout dl > div{ grid-template-columns: minmax(0, 1fr); } }
 }
 
 [data-region][hidden], [data-view][hidden], .runtime-workspace [hidden] {display:none !important}

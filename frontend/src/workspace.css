@@ -118,3 +118,24 @@
   .shell .table-toolbar .search { min-width:0;max-width:100% }
   .shell .model-hub .hub-card { padding:14px }
 }
+
+.shell .remote-ollama-view {
+  .controls { padding:16px;background:var(--ws-wash);border:1px solid var(--ws-line);border-radius:12px }
+  .controls label { min-width:0;max-width:100% }
+  .controls select { min-height:38px;border:1px solid var(--ws-line);background:white;color:var(--ws-ink);border-radius:8px;padding:7px 10px }
+  .controls button[type=submit] { background:var(--ws-active);color:white;min-height:38px }
+  .remote-node-tabs { margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px }
+  .remote-node-toggle { padding:14px;gap:12px;color:var(--ws-ink);background:white;border-radius:12px;line-height:1.5 }
+  .remote-node-toggle:is(:hover,[aria-expanded=true]) { border-color:var(--ws-blue);background:#f2f5ff }
+  .remote-node-name strong { font-size:14px }
+  .remote-node-status { min-width:0;overflow-wrap:anywhere }
+  .remote-node-toggle small { margin-top:4px;font-size:12px;font-weight:400;color:var(--ws-muted) }
+  .remote-node-chevron { color:var(--ws-blue) }
+}
+.shell .model-hub :is(.model-downloads button.primary,.model-runtime button[data-action=start],.model-runtime button[data-action=start_typed]) {
+  background:var(--ws-active);color:white;border-color:transparent;border-radius:9px
+}
+.shell .model-hub :is(.hub-check,.hub-scope,.hub-file-list,.preload) input:is([type=checkbox],[type=radio]) {
+  flex:none;width:16px;min-width:0;height:16px;margin:0
+}
+.shell .model-hub .hub-check { justify-content:flex-start }

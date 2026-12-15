@@ -94,7 +94,7 @@ const LABELS: &[&str] = &[
     "在目标节点运行独立后端，使用专用端口和权重卷。已部署的同一后端可直接继续使用。",
     "此 Profile 暂不支持部署。",
     "正在应用权重方式…",
-    "旧版接入 · 目标主服务",
+    "复用节点已有服务",
     "由本机部署",
     "权重方式待应用。",
     "主节点 NFS（只读）",
@@ -1402,7 +1402,7 @@ fn render(state: &Value, labels: &Value, original: &Value) -> String {
                     html,
                     "<small>{}</small>",
                     l(if mode == "existing" {
-                        "旧版接入 · 目标主服务"
+                        "复用节点已有服务"
                     } else {
                         "由本机部署"
                     })
