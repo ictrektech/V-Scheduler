@@ -1,7 +1,43 @@
 {
-  "视觉任务监控": [
-    "Vision tasks",
-    "視覺任務監控"
+  "任务管理": [
+    "Task management",
+    "任務管理"
+  ],
+  "状态与统计": [
+    "Status & statistics",
+    "狀態與統計"
+  ],
+  "节点与资源": [
+    "Nodes & resources",
+    "節點與資源"
+  ],
+  "任务统计": [
+    "Task overview",
+    "任務統計"
+  ],
+  "按应用统计": [
+    "By application",
+    "依應用統計"
+  ],
+  "按执行节点统计": [
+    "By execution node",
+    "依執行節點統計"
+  ],
+  "每个业务任务只显示最新上报。取消和重试请到「任务管理」操作。": [
+    "Latest report per business task. Use Task management to cancel or retry scheduled jobs.",
+    "每個業務任務只顯示最新回報。請在「任務管理」取消或重試。"
+  ],
+  "应用自行执行的任务请到「状态与统计」查看上报进度。": [
+    "View progress reported by apps in Status & statistics.",
+    "應用自行執行的任務請到「狀態與統計」查看回報進度。"
+  ],
+  "没有匹配的上报": [
+    "No matching reports",
+    "沒有符合的回報"
+  ],
+  "应用任务上报": [
+    "Application task reports",
+    "應用任務回報"
   ],
   "搜索应用、算法、节点、相机、任务或状态": [
     "Search app, algorithm, node, camera, task or status",

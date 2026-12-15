@@ -2,7 +2,7 @@
 mod about;
 #[cfg(any(target_arch = "wasm32", test))]
 mod activity;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod api_contract;
 #[cfg(any(target_arch = "wasm32", test))]
 mod api_keys;
@@ -92,7 +92,7 @@ mod remote_ollama;
 mod resource_board;
 #[cfg(any(target_arch = "wasm32", test))]
 mod runtime_workspace;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod scheduler_docs;
 #[cfg(any(target_arch = "wasm32", test))]
 mod scheduling_activity;

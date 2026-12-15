@@ -75,6 +75,7 @@ pub(super) fn tasks(input: &Value) -> Value {
     let now = input["now"].as_i64().unwrap_or_default();
     let mut nodes = BTreeMap::new();
     let mut shown = Vec::new();
+    let mut counts = BTreeMap::new();
     let mut lanes: BTreeMap<&str, Lane> = BTreeMap::new();
 
     for (index, entry) in input["tasks"].as_array().into_iter().flatten().enumerate() {
@@ -88,10 +89,7 @@ pub(super) fn tasks(input: &Value) -> Value {
             node => node,
         };
         nodes.insert(task_id, node);
-        if !(status_filter.is_empty() || status_filter == "all" || status_filter == status)
-            || !app.is_empty() && app != task_app
-            || !node_filter.is_empty() && node_filter != node
-        {
+        if !app.is_empty() && app != task_app || !node_filter.is_empty() && node_filter != node {
             continue;
         }
         let searchable = [task_id, field(&task["app_task_id"]), task_app, executor]
@@ -99,6 +97,10 @@ pub(super) fn tasks(input: &Value) -> Value {
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>();
         if !query.is_empty() && !searchable.join(" ").to_lowercase().contains(&query) {
+            continue;
+        }
+        *counts.entry(status).or_insert(0usize) += 1;
+        if !status_filter.is_empty() && status_filter != "all" && status_filter != status {
             continue;
         }
         shown.push(index);
@@ -153,7 +155,7 @@ pub(super) fn tasks(input: &Value) -> Value {
             )
         })
         .collect();
-    json!({"shown": shown, "nodes": nodes, "lanes": lanes})
+    json!({"counts": counts, "shown": shown, "nodes": nodes, "lanes": lanes})
 }
 
 #[derive(Default)]

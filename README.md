@@ -743,8 +743,15 @@ GET /registry/host-images → data.enabled (bool), items[] {reference, id, size,
 
 `POST /registry/host-images/import` — `{"reference":"alpine:latest","id":"sha256:<host-digest>","registry_id":null}`
 
-### 视觉任务监控与恢复 / Vision task monitoring and recovery
+### 任务管理、状态与统计 / Task management, status and statistics
 
-在「资源与任务 → 视觉任务监控」按应用、节点、相机或健康状态搜索。巡检失败的推理部署会显示故障，若提示容器未运行且自动重启关闭，确认没有请求后停止部署，编辑自动重启策略为「除非手动停止」并重新启动。未确认原执行已停止时，调度器保留预约，防止重复执行。
+在「资源与任务 → 状态与统计 → 应用任务上报」按应用、节点、相机或健康状态搜索。巡检失败的推理部署会显示故障，若提示容器未运行且自动重启关闭，确认没有请求后停止部署，编辑自动重启策略为「除非手动停止」并重新启动。未确认原执行已停止时，调度器保留预约，防止重复执行。
 
-Use Resources & Tasks → Vision tasks to inspect reports. For a stopped container with automatic recovery disabled, confirm the deployment is idle, stop it, select **Unless manually stopped** in the deployment editor and start it again. See the [CV guide](docs/cv-task-scheduling.md) and [API reference](docs/api-reference.md) for input locality, streams, retry fencing and dependent shards.
+Use Resources & Tasks → Status & statistics → Application task reports to inspect reports. For a stopped container with automatic recovery disabled, confirm the deployment is idle, stop it, select **Unless manually stopped** in the deployment editor and start it again. See the [CV guide](docs/cv-task-scheduling.md) and [API reference](docs/api-reference.md) for input locality, streams, retry fencing and dependent shards.
+
+
+#### 通用任务管理 / General task management
+
+在「资源与任务 → 任务管理」点击状态、应用或节点筛选已加载任务，选择任务名称查看事件和执行记录。按状态取消、重试或删除已停止的记录。「状态与统计」分开展示业务上报与近 24 小时的执行统计。仅上报不会创建任务。转写、索引、视觉等任务都可接入，执行需要已登记的执行器。打开「API 文档 → 任务调度与状态上报」查看接入示例、权限和错误处理。接口与权限不变。
+
+In Resources & Tasks → Task management, filter loaded jobs by status, app or node. Select a name to inspect events and attempts. Cancel, retry or delete stopped records as permitted by state. Status & statistics separates business reports from 24-hour execution statistics. Reporting alone does not submit work. Transcription, indexing and vision jobs all use registered executors. Open API docs → Task scheduling and status reports for examples, permissions and troubleshooting. API contracts and permissions are unchanged.

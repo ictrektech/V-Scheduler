@@ -754,7 +754,7 @@ V-Scheduler 兼容扩展 include 可省略，也可填 null、空数组或只包
 
 ### CV scheduling and monitoring / 视觉调度与监控
 
-Open Resources & Tasks → Vision tasks. Search by app, algorithm, camera, node, task or health. Refreshing from cursor zero also detects silent workers. 在资源与任务的视觉任务监控中搜索应用、算法、相机、节点、任务或健康状态。页面定期重新获取当前快照，避免漏掉无新事件的失联任务。
+Open Resources & Tasks → Status & statistics → Application task reports. Search by app, algorithm, camera, node, task or health. Refreshing from cursor zero also detects silent workers. 在资源与任务 → 状态与统计 → 应用任务上报中搜索应用、算法、相机、节点、任务或健康状态。页面定期重新获取当前快照，避免漏掉无新事件的失联任务。
 
 Use the existing authenticated scheduler API base and scoped bearer credentials. Follow the OpenAPI schema for JSON field types. 使用调度服务原有地址和应用身份，字段类型见 OpenAPI。
 
@@ -769,3 +769,10 @@ Use the existing authenticated scheduler API base and scoped bearer credentials.
 | Errors / 错误 | 422 INPUT_NOT_REACHABLE or STREAM_RESTART_NOT_SUPPORTED requires correcting the source nodes or executor settings. 429 WAIT_RESOURCE_OR_NODE means wait for a healthy candidate with sufficient capacity. 输入节点或重试设置错误时修正请求，无候选资源时等待后重试。 |
 
 A failed inference probe displays the failure instead of a green running badge. For automatic recovery, stop an idle deployment and choose Edit → Restart policy → Unless manually stopped, then start it. 手动停止会终止自动恢复。修改策略前确认没有在途请求。该显示调整沿用原有部署接口和状态字段。
+
+
+#### 通用任务管理 / General task management
+
+在「资源与任务 → 任务管理」点击状态、应用或节点筛选已加载任务，选择任务名称查看事件和执行记录。按状态取消、重试或删除已停止的记录。「状态与统计」分开展示业务上报与近 24 小时的执行统计。仅上报不会创建任务。转写、索引、视觉等任务都可接入，执行需要已登记的执行器。打开「API 文档 → 任务调度与状态上报」查看接入示例、权限和错误处理。接口与权限不变。
+
+In Resources & Tasks → Task management, filter loaded jobs by status, app or node. Select a name to inspect events and attempts. Cancel, retry or delete stopped records as permitted by state. Status & statistics separates business reports from 24-hour execution statistics. Reporting alone does not submit work. Transcription, indexing and vision jobs all use registered executors. Open API docs → Task scheduling and status reports for examples, permissions and troubleshooting. API contracts and permissions are unchanged.

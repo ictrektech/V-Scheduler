@@ -1,0 +1,25 @@
+<details class="task-guide"><summary>任务调度与状态上报 · 接入示例、管理操作与统计口径</summary>
+<h3>先选择执行方式</h3>
+<p>打开「资源与任务 → 任务管理」。通过 POST /tasks 提交的转写、索引、视觉等任务由调度器分配。点击状态、应用或节点筛选，点击任务名查看执行记录和事件。计数仅覆盖已加载记录。状态卡按搜索、应用、节点计数，下方分布再应用状态条件。待分配表示尚无执行节点。</p>
+<p>应用自行执行时只需上报进度，在「状态与统计」查看每项业务任务的最新状态。上报不会创建调度任务，也不会自动获得取消或重试能力。「节点与资源」查看节点容量与预约。常驻模型在「推理部署」管理，在线许可释放不代表推理成功。</p>
+<h3>1　提交并跟踪任务</h3>
+<p>VOS 同源基址为 <code>/api/com.ictrek.v-scheduler/scheduler/api/v1</code>，保留设备路径前缀。容器直连如下。使用分配给应用的调度服务令牌，submitter 仅管理本应用，admin 可跨应用查看和操作。请勿把令牌写进网页。先 GET /executors，替换示例的执行器 ID、契约版本、任务类型和参数，三项标识必须与登记值一致。</p>
+<pre>BASE=http://v-scheduler:38120/api/v1
+curl "$BASE/executors" -H "Authorization: Bearer $TOKEN"
+curl "$BASE/tasks" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: audio-42' \
+  -d '{"protocol_version":1,"app_task_id":"audio-42","algorithm_id":"asr","executor":{"id":"transcriber","contract_version":"1","task_type":"audio.transcribe"},"parameters":{"file_id":"f42"},"inputs":[]}'</pre>
+<p>单任务首次提交返回 HTTP 202，保存 data.task_id 作为下文 {id}。网络超时用原请求和同一键重发，返回 200。键长 1–256 字节，同键换内容会报 409 IDEMPOTENCY_CONFLICT。inputs 留空，parameters 为对象。可选 input_nodes 最多 64 项，限制输入所在节点。continuous 默认 false，持续任务不能同时传 shards。分片任务用 1–64 个唯一 business_task_id，depends_on 只能引用前面的分片。</p>
+<p>GET /tasks?cursor=0&amp;limit=50 按创建时间倒序返回 data.items。cursor 是非负偏移，limit 为 1–200，传回 data.next_cursor 直至 null。GET /tasks/{id} 查 status、node_id、attempt_count、progress、result。GET /tasks/{id}/attempts 查历次执行，GET /tasks/{id}/events 查时间线。</p>
+<p>queued 排队 → assigned 已预约 → running 执行中 → succeeded 成功或 failed 失败。retry_wait 等待自动重试，recovering 正在核验失联执行是否停止。POST /tasks/{id}/cancel 无需正文，排队任务可直接 cancelled，执行中进入 cancelling 后应继续查询，直到确认取消。</p>
+<p>POST /tasks/{id}/retry 不需要正文，每次新操作传独立 Idempotency-Key，重放同一键返回当前记录。仅 failed 且支持幂等、尚有次数、无未释放预约时可重试，否则返回 409 RETRY_NOT_ALLOWED。DELETE /tasks/{id} 只软删除无占用的 succeeded、failed、cancelled 记录，成功返回 task_id 和 deleted=true。409 TASK_NOT_STOPPED 时先等待停止确认。</p>
+<h3>2　上报应用进度</h3>
+<pre>curl "$BASE/tasks/status" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"version":"1.0","event_type":"task.status.update","event_id":"audio-42-1","algorithm_id":"asr","task_id":"audio-42","state":"RUNNING","progress":37.5,"stage":"decode","extensions":{"producer_epoch":0,"sequence":1}}'</pre>
+<p>此处 task_id 是业务 ID，与 app_task_id 对应。必填 event_id、algorithm_id、task_id 分别为不含控制字符的非空字符串，最多 128、128、256 字节。version 和 event_type 固定如上。state 必填，可取 PENDING 等待、RUNNING 执行、SUCCESS 成功、FAILED 失败。progress 可省略，范围 0–100。可选 stage、message 最多 128、512 字节，timestamp 为 Unix 毫秒整数。extensions 为可选对象，同一 producer_epoch 内递增 sequence，生产者重启后增加 epoch。worker 身份不能上报。</p>
+<p>检查 data.accepted、version 和 task_id（未绑定时为空）。相同事件重发返回 duplicate=true，迟到事件 stale=true 时不会替换最新状态。同 ID 不同内容报 EVENT_ID_CONFLICT，多条匹配报 AMBIGUOUS_TASK，请核对算法和业务 ID。上报状态不代替调度生命周期。</p>
+<p>GET /tasks/status?cursor=0&amp;limit=50 支持 state 和 algorithm_id。默认本应用，管理员可指定 app 或 app=*。按事件游标 next_cursor 继续，遇到不足一页即停止，定期从 0 重读以发现静默超时。GET /tasks/status/{id} 可用调度、任务组或业务 ID。health.state 是观测健康度，UNKNOWN 表示指标不足，不能据此判失败。</p>
+<h3>3　核对统计与错误</h3>
+<p>GET /statistics 汇总近 24 小时，界面每 30 秒更新。首次等待只计第一次分配，占用包含预约和停止核验。执行失败率按失败次数除以成功与失败次数之和，重试逐次计入，取消不计。无样本显示空值，P95 至少需要 20 个样本。</p>
+<p>JSON 响应包含 code、msg、category、version、request_id、data。成功 code=OK，空列表如 data={"items":[],"next_cursor":null}。失败查看 error.code、error.message 并保留 request_id。401 检查令牌，403 核对角色和执行器归属，404 核对 ID 与应用范围，409 刷新状态，422 INVALID_REQUEST 修正字段，503 恢复依赖后重试。下方按路径查看字段和响应结构。本页沿用现有 API 与权限。</p></details>

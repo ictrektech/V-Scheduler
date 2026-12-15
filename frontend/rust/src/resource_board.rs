@@ -5,6 +5,9 @@ use crate::{
 use serde_json::{Value, json};
 use std::fmt::Write;
 
+#[path = "resource_board_summary.rs"]
+mod summary;
+
 const ACTIVE: &[&str] = &["assigned", "running", "cancelling", "recovering"];
 pub(super) const WAITING: &[&str] = &["queued", "retry_wait"];
 pub(super) const STOPPED: &[&str] = &["failed", "succeeded", "cancelled"];
@@ -97,6 +100,13 @@ pub(super) const LABELS: &[&str] = &[
     "主节点（本机）",
     "未命名设备",
     "待分配",
+    "应用自行执行的任务请到「状态与统计」查看上报进度。",
+    "任务管理",
+    "状态与统计",
+    "节点与资源",
+    "任务统计",
+    "按应用统计",
+    "按执行节点统计",
     "任务队列",
     "筛选任务状态",
     "全部状态",
@@ -315,7 +325,10 @@ fn project(context: &Value, filters: &Value) -> Value {
     let mut input = filters.clone();
     input["now"] = context["now"].clone();
     input["tasks"] = json!(tasks);
-    input["nodes"] = context["nodes"].clone();
+    // Only the placement view may show a predicted lane before assignment.
+    if context["region"] != "queue" {
+        input["nodes"] = context["nodes"].clone();
+    }
     task_experience::tasks(&input)
 }
 
@@ -381,6 +394,9 @@ fn handle(state: &mut Value, effects: &mut Vec<Value>, event: &Value, context: &
             if state["filters"].get(key).is_some() {
                 state["filters"][key] = id.clone();
             }
+        }
+        "task-tab" if matches!(field(id), "queue" | "activity" | "pool") => {
+            state["tab"] = id.clone()
         }
         "reset" => state["filters"] = filters(),
         "cancel" | "retry" | "delete" if mode == "pool" => {
@@ -735,6 +751,8 @@ fn lanes(html: &mut String, state: &Value, labels: &Value, context: &Value, boar
         let lane = &board["lanes"][id];
         let title = if id == "unassigned" {
             l(labels, "待分配")
+        } else if record(&context["nodes"], "id", &json!(id)).is_null() {
+            escape_markup(id)
         } else {
             name(context, labels, id)
         };
@@ -1046,9 +1064,15 @@ fn render_queue(state: &Value, labels: &Value, context: &Value) -> String {
         return String::new();
     }
     let mut html = String::new();
+    summary::navigation(&mut html, state, labels, context["demo"] == true);
+    if matches!(field(&state["tab"]), "activity" | "pool") {
+        confirm_dialog(&mut html, state, labels);
+        return html;
+    }
     let filters = &state["filters"];
     let tasks = rows(&context["tasks"]);
     let board = project(context, filters);
+    summary::summary(&mut html, context, labels, filters, &board);
     let query = plain(&filters["query"]);
     let title = l(labels, "搜索业务任务、任务 ID、应用或执行器");
     let busy = context["busy"] == true;
@@ -1090,9 +1114,21 @@ fn render_queue(state: &Value, labels: &Value, context: &Value) -> String {
         ("", "全部节点"),
         &filters["node"],
     );
-    for (id, _) in node_lanes(context, &board) {
+    let mut ids = node_lanes(context, &board)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect::<std::collections::BTreeSet<_>>();
+    ids.extend(
+        tasks
+            .iter()
+            .filter_map(|t| t["node_id"].as_str())
+            .filter(|s| !s.is_empty()),
+    );
+    for id in ids {
         let title = if id == "unassigned" {
             l(labels, "待分配")
+        } else if record(&context["nodes"], "id", &json!(id)).is_null() {
+            escape_markup(id)
         } else {
             name(context, labels, id)
         };
@@ -1143,7 +1179,13 @@ fn render_queue(state: &Value, labels: &Value, context: &Value) -> String {
             "",
             false,
         );
-        write!(html, "<small>{}</small>", plain(&task["app_id"])).unwrap();
+        write!(
+            html,
+            "<small>{} · {}</small>",
+            plain(&task["app_id"]),
+            plain(&task["executor_id"])
+        )
+        .unwrap();
         stage(&mut html, task);
         write!(html, "</td><td>{}", status(labels, &task["status"], true)).unwrap();
         if WAITING.contains(&phase) {
@@ -1156,6 +1198,8 @@ fn render_queue(state: &Value, labels: &Value, context: &Value) -> String {
         let node = board["nodes"][task_id].as_str().unwrap_or("unassigned");
         let target = if node == "unassigned" {
             l(labels, "待分配")
+        } else if record(&context["nodes"], "id", &json!(node)).is_null() {
+            escape_markup(node)
         } else {
             name(context, labels, node)
         };
@@ -1178,6 +1222,14 @@ fn render_queue(state: &Value, labels: &Value, context: &Value) -> String {
             html,
             r#"<p class="empty">{}</p>"#,
             l(labels, "此状态下没有任务。")
+        )
+        .unwrap();
+    }
+    if tasks.is_empty() && context["demo"] != true {
+        write!(
+            html,
+            r#"<button type="button" data-action="task-tab" data-value="activity">{}</button>"#,
+            l(labels, "应用自行执行的任务请到「状态与统计」查看上报进度。")
         )
         .unwrap();
     }

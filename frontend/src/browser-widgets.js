@@ -291,11 +291,12 @@ function mountActivity(parent,env){
   },
   notify(name,value){if(name==='expired')recordDiagnostic('AUTH_REQUEST_REJECTED',value)},
  },'scheduling-activity')
+ parent.prepend(view.element)
  return {localize(){queue.localize();view.localize()},dispose(){view.dispose();queue.dispose()}}
 }
 
 export function mountResourceBoard(parent,env){
- const pool=addElement(parent),activity=addElement(parent),queue=addElement(parent)
+ const queue=addElement(parent),activity=addElement(parent),pool=addElement(parent)
  let filters,pending,history
  const context=(region,event)=>({
   region,tasks:env.tasks(),nodes:env.nodes(),reservations:env.reservations(),
@@ -313,6 +314,9 @@ export function mountResourceBoard(parent,env){
  const tasks=mountView(queue,'resource_board',{
   ...shared,context:event=>context('queue',event),
   receive(current){
+   const online=env.connected()||env.demo()
+   pool.hidden=online&&current.tab!=='pool'
+   activity.hidden=!online||current.tab!=='activity'
    const changed=JSON.stringify([filters,pending])!==JSON.stringify([current.filters,current.pending])
    filters=current.filters
    pending=current.pending

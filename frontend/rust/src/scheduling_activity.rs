@@ -12,7 +12,9 @@ const STATS_NOTE: &str =
 const STATS_ERROR: &str = "统计暂不可用；上次数据可能已过期。";
 const HISTORY_ERROR: &str = "许可记录暂不可用；上次数据可能已过期。";
 const LABELS: &[&str] = &[
-    "视觉任务监控",
+    "每个业务任务只显示最新上报。取消和重试请到「任务管理」操作。",
+    "没有匹配的上报",
+    "应用任务上报",
     "搜索应用、算法、节点、相机、任务或状态",
     "任务观测暂不可用",
     "暂无任务上报",
@@ -265,13 +267,24 @@ fn render(state: &Value, labels: &Value, context: &Value) -> String {
     if !demo && state["mode"] == "connected" {
         let query = field(&state["cv_query"]);
         let items = rows(&state["cv"]);
-        write!(html,r#"<section class="section panel"><div class="section-head"><h2>{} · {}</h2><input type="search" data-event="input" data-action="cv-search" data-focus="cv-search" value="{}" placeholder="{}" aria-label="{}"></div>"#,label("视觉任务监控"),items.len(),escape_markup(query),label("搜索应用、算法、节点、相机、任务或状态"),label("搜索应用、算法、节点、相机、任务或状态")).unwrap();
+        write!(html,r#"<section class="section panel"><div class="section-head"><h2>{} · {}</h2><input type="search" data-event="input" data-action="cv-search" data-focus="cv-search" value="{}" placeholder="{}" aria-label="{}"></div>"#,label("应用任务上报"),items.len(),escape_markup(query),label("搜索应用、算法、节点、相机、任务或状态"),label("搜索应用、算法、节点、相机、任务或状态")).unwrap();
         if state["cv_error"] == true {
             write!(html, "<p role='alert'>{}</p>", label("任务观测暂不可用")).unwrap();
         } else if items.is_empty() {
             write!(html, "<p>{}</p>", label("暂无任务上报")).unwrap();
         } else {
-            html.push_str("<div class='cv-grid'>");
+            write!(
+                html,
+                "<p>{}</p><div class='report-counts'>",
+                label("每个业务任务只显示最新上报。取消和重试请到「任务管理」操作。")
+            )
+            .unwrap();
+            for key in ["PENDING", "RUNNING", "SUCCESS", "FAILED"] {
+                let count = items.iter().filter(|v| v["state"] == key).count();
+                write!(html, "<span>{key} <b>{count}</b></span>").unwrap();
+            }
+            html.push_str("</div><div class='cv-grid' data-scroll='reports'>");
+            let mut matched = 0;
             for item in items {
                 let ext = &item["extensions"];
                 let values = [
@@ -285,7 +298,7 @@ fn render(state: &Value, labels: &Value, context: &Value) -> String {
                     &item["stage"],
                     &item["message"],
                 ];
-                let parts = values.map(|v| escape_markup(field(v)));
+                let parts = values.map(field);
                 if !parts
                     .join(" ")
                     .to_lowercase()
@@ -293,13 +306,22 @@ fn render(state: &Value, labels: &Value, context: &Value) -> String {
                 {
                     continue;
                 }
-                let [app, algo, node, camera, task, status, health, stage, msg] = parts;
+                let [app, algo, node, camera, task, status, health, stage, msg] =
+                    parts.map(escape_markup);
+                matched += 1;
+                let progress = item["progress"]
+                    .as_f64()
+                    .map(|n| format!(" · {n}%"))
+                    .unwrap_or_default();
                 let tone = match health.as_str() {
                     "HEALTHY" => "ok",
                     "UNKNOWN" | "PAUSED" => "idle",
                     _ => "warn",
                 };
-                write!(html,r#"<article class="cv-item {tone}"><div><strong>{task}</strong><b>{health}</b></div><small>{app} · {algo}</small><p>{node} {camera} · {status} {stage}</p><p>{msg}</p><small>{} · {}</small></article>"#,label("最近上报"),escape_markup(field(&item["observed_at"]))).unwrap();
+                write!(html,r#"<article class="cv-item {tone}"><div><strong>{task}</strong><b>{health}</b></div><small>{app} · {algo}</small><p>{status}{progress} {stage}</p><p>{node} {camera}</p><p>{msg}</p><small>{} · {}</small></article>"#,label("最近上报"),escape_markup(field(&item["observed_at"]))).unwrap();
+            }
+            if matched == 0 {
+                write!(html, "<p>{}</p>", label("没有匹配的上报")).unwrap();
             }
             html.push_str("</div>");
         }
@@ -545,6 +567,24 @@ fn render_permit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_report_without_camera_displays_percent_and_health_separately() {
+        let html = render(
+            &json!({"mode":"connected","cv":[{"task_id":"recording","algorithm_id":"asr","state":"RUNNING","health":{"state":"UNKNOWN"},"progress":37.5}]}),
+            &Value::Null,
+            &Value::Null,
+        );
+        for key in [
+            "recording",
+            "RUNNING · 37.5%",
+            "UNKNOWN",
+            "RUNNING <b>1",
+            "应用任务上报",
+        ] {
+            assert!(html.contains(key));
+        }
+    }
 
     #[test]
     fn cv_monitor_escapes_reports_and_searches_camera() {
