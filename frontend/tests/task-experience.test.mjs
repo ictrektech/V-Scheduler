@@ -14,9 +14,12 @@ test('the task board filters business IDs and sorts inferred-node lanes by prior
  const tasks=[task('high','high',0),task('background','background',1000),task('aged','background',90000)]
  const filters={query:' REPORT-2048 ',app:'fixture',node:'node-1',status:'all'}
  assert.deepEqual(board(tasks,nodes,filters,now),{
-  shown:[0,1,2],nodes:{high:'node-1',background:'node-1',aged:'node-1'},
+  counts:{queued:3},shown:[0,1,2],nodes:{high:'node-1',background:'node-1',aged:'node-1'},
   lanes:{'node-1':{current:[],waiting:[2,0,1],recent:[]}},
  })
+ const failed=board(tasks,nodes,{...filters,status:'failed'},now)
+ assert.deepEqual(failed.shown,[])
+ assert.deepEqual(failed.counts,{queued:3})
  assert.deepEqual(board(tasks,nodes,{...filters,query:' IMAGE.GENERATE '},now).shown,[0,1,2])
  assert.deepEqual(board(tasks,nodes,{...filters,app:'another-app'},now).shown,[])
  assert.deepEqual(board(tasks,nodes,{...filters,node:'node-2'},now).shown,[])
