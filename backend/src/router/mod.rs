@@ -513,8 +513,13 @@ async fn dispatch(g: Arc<Gateway>, mut request: Request) -> Api<Response> {
         if !id.service_app.is_empty()
             && !(path == "/v1/models" && request.method() == "GET"
                 || request.method() == "POST"
-                    && ["/v1/chat/completions", "/v1/embeddings", "/v1/rerank"]
-                        .contains(&path.as_str()))
+                    && [
+                        "/v1/chat/completions",
+                        "/v1/embeddings",
+                        "/v1/rerank",
+                        "/v1/audio/transcriptions",
+                    ]
+                    .contains(&path.as_str()))
         {
             return Err(Failure::new(
                 403,

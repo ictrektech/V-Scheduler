@@ -962,7 +962,7 @@ const app = {
     const managed = u.source !== "api";
     $("routingDirect").disabled = managed && this.state.status?.is_admin !== true;
     VRouterI18n.bind($("routingDirectHint"), "textContent", () => managed
-      ? VRouterI18n.t("该上游由 V-Scheduler 或应用托管；直接放行会让其下所有模型跳过模型预算与调度准入，仅管理员可设置。")
+      ? VRouterI18n.t("该上游由 V-Scheduler 或应用托管；直接放行仅跳过网关层预算与并发限制，应用内部本地推理准入仍受设备内存余量保护，仅管理员可设置。")
       : VRouterI18n.t("直接放行会跳过并发上限、熔断、模型预算与调度准入，并在有多个可用上游时优先选择；暂停仍然生效。外部云端 API 通常应直接放行。"));
     $("routingError").textContent = ""; this.updateRoutingDirect(); $("routingDialog").showModal();
   },

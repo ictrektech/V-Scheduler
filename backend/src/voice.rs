@@ -612,6 +612,7 @@ fn build_voice_binding(
                 .as_array().is_some_and(|devices| devices.iter().any(|gpu| gpu["memory_type"] == "dedicated"))
             { 4096 } else { 0 },
         };
+        let has_default_resources = approvals.get("default_resources").is_some();
         if let Some(resources) = approvals.get("default_resources") {
             let configured: Resources = serde_json::from_value(resources.clone())?;
             ensure!(configured.valid() && configured.cpu_millicores > 0
@@ -619,20 +620,57 @@ fn build_voice_binding(
                 "invalid shared V-Voice budget");
             fallback = configured;
         }
+        let light_fallback = Resources {
+            memory_mib: fallback.memory_mib.min(2304),
+            gpu_memory_mib: fallback.gpu_memory_mib.min(2048),
+            ..fallback.clone()
+        };
+        let is_lightweight_sync = |model: &str| {
+            !has_default_resources
+                && matches!(
+                    model,
+                    "sensevoice-int8"
+                        | "whisper-tiny"
+                        | "zipformer-en-streaming"
+                        | "kokoro-multilang"
+                        | "speaker-campplus-zh-en"
+                )
+        };
         let shared_budget_fits = fallback.fits(&node.resident_baseline, &node.capacities);
+        let light_budget_fits = light_fallback.fits(&node.resident_baseline, &node.capacities);
         for (list, ready, task, suffix) in [
             ("sync_models", "_ready_sync", "model.infer", "infer"),
             ("async_models", "_ready_async", "voice.generate", "generate"),
             ("dialogue_models", "_ready_dialogue", "model.dialogue", "dialogue"),
-        ].into_iter().filter(|_| shared_budget_fits) {
+        ] {
+            if !shared_budget_fits && !(task == "model.infer" && light_budget_fits) {
+                continue;
+            }
             let Some(ready) = contract[ready].as_array() else { continue };
             let Some(declared) = contract[list].as_array() else { continue };
             let executor = format!("v-voice.auto.discovered.{suffix}");
             let gateway = "v-scheduler.voice.discovered.infer";
+            let light_executor = "v-voice.auto.discovered.infer-light";
+            let light_gateway = "v-scheduler.voice.discovered.infer-light";
             let mut has_models = false;
+            let mut has_light_models = false;
             for item in declared {
                 let Some(model) = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)) else { continue };
                 if item["task_type"] != task || !ready.contains(&item["id"]) || models.contains_key(model) || dialogue_models.contains_key(model) {
+                    continue;
+                }
+                if task == "model.infer" && is_lightweight_sync(model) && light_budget_fits {
+                    has_light_models = true;
+                    models.insert(model.to_owned(), json!(light_executor));
+                    legacy_unbounded_models.insert(model.to_owned());
+                    gateway_executors.insert(model.to_owned(), json!(light_gateway));
+                    policies.insert(format!("app-v-voice/{model}"), json!({
+                        "mode":"permit","executor_id":light_gateway,"node_id":node_id,"completion":"synchronous",
+                        "max_input_bytes":33554432,"limits":{}
+                    }));
+                    continue;
+                }
+                if !shared_budget_fits {
                     continue;
                 }
                 has_models = true;
@@ -650,6 +688,13 @@ fn build_voice_binding(
                         "max_input_bytes":33554432,"limits":{}
                     }));
                 }
+            }
+            if has_light_models {
+                executors.push(json!({"id":light_executor,"app_id":APP,"node_id":node_id,"contract_version":"1","task_type":"model.infer","resources":light_fallback,"upstream_urls":[UPSTREAM],"retry_mode":"none","max_attempts":1}));
+                adapters.push(json!({"id":light_executor,"url":ORIGIN,"token":executor_token,"health_url":format!("{ORIGIN}/health")}));
+                gateway_ids.push(light_gateway.to_owned());
+                executors.push(json!({"id":light_gateway,"app_id":"v-scheduler.voice-gateway","node_id":node_id,"contract_version":"1","task_type":"model.infer","resources":light_fallback,"upstream_urls":[UPSTREAM],"retry_mode":"none","max_attempts":1}));
+                adapters.push(json!({"id":light_gateway,"url":ORIGIN,"token":executor_token,"health_url":format!("{ORIGIN}/health")}));
             }
             if !has_models {
                 continue;
