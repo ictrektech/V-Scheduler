@@ -23,6 +23,7 @@ const LIMITS: [(&str, &str); 6] = [
     ("options.num_gpu", "GPU 层数上限"),
 ];
 const LABELS: &[&str] = &[
+    "本地模型",
     "搜索模型",
     "all",
     "ready",
@@ -659,6 +660,18 @@ fn render(state: &Value, labels: &Value) -> String {
             l(key)
         )
         .unwrap();
+    }
+    if let Some(models) = state["models"].as_array() {
+        let count = |phase: &str| Some(models.iter().filter(|m| m["status"] == phase).count());
+        crate::workspace::metrics(
+            &mut html,
+            &[
+                (label(labels, "本地模型"), Some(models.len()), "total"),
+                (label(labels, "ready"), count("ready"), "success"),
+                (label(labels, "pulling"), count("pulling"), "warning"),
+                (label(labels, "failed"), count("failed"), "danger"),
+            ],
+        );
     }
     let query = field(&state["search"]);
     write!(html,r#"<section class="panel hub-toolbar"><input data-action="search" data-focus="search" data-event="input" placeholder="{}" value="{}"><select data-action="status" data-focus="status">"#,

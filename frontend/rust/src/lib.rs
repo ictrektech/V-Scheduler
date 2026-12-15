@@ -1,6 +1,8 @@
 #[cfg(any(target_arch = "wasm32", test))]
 mod about;
 #[cfg(any(target_arch = "wasm32", test))]
+mod workspace;
+#[cfg(any(target_arch = "wasm32", test))]
 mod activity;
 #[cfg(any(target_arch = "wasm32", test))]
 mod api_contract;

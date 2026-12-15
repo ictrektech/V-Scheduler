@@ -1,0 +1,120 @@
+/* Shared by the Rust views and the embedded gateway's shadow tree. */
+:root {
+  --ws-bg:#f5f7fb;
+  --ws-ink:#132544;
+  --ws-muted:#586b87;
+  --ws-line:#dbe4f2;
+  --ws-blue:#465edb;
+  --ws-green:#07856d;
+  --ws-active:linear-gradient(120deg,#3547b7,#4968df);
+  --ws-wash:linear-gradient(110deg,#6196f014,#26aba809);
+  --ws-lift:0 4px 12px #4158d629;
+  accent-color:var(--ws-blue);
+}
+.shell main { min-width:0;color:var(--ws-ink) }
+.shell :is(button,a.button,input,textarea,select,summary):focus-visible { outline:3px solid #8799f0;outline-offset:2px }
+.shell .panel { border-color:var(--ws-line);border-radius:13px;min-width:0 }
+.shell :is(.section-head,.section-title,.hub-card-title) { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap }
+.shell :is(.section-head,.section-title) h2 { margin:0;font-size:17px;line-height:1.45 }
+.shell :is(.documentation-tabs,.hub-tabs,.task-switch,.management-tabs) {
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding:0;background:transparent;border:0
+}
+.shell nav:is(.documentation-tabs,.hub-tabs) button.current::before { content:none }
+.shell main :is(.documentation-tabs,.hub-tabs,.task-switch,.management-tabs)>button:where([role=tab],[data-action]):not([data-action=refresh]) {
+  background:transparent;color:var(--ws-ink);font-size:14px;line-height:20px;font-weight:600;
+  padding:10px 16px;border:0;border-radius:10px;box-shadow:none;white-space:normal;max-width:100%;
+}
+.shell main :is(.documentation-tabs,.hub-tabs,.task-switch,.management-tabs)>button:where([role=tab],[data-action]):not([data-action=refresh]):not(.current,[aria-pressed=true],[aria-selected=true]):hover { background:#e8edff }
+.shell main :is(.documentation-tabs,.hub-tabs,.task-switch,.management-tabs)>button:is(.current,[aria-pressed=true],[aria-selected=true]):not([data-action=refresh]),
+.shell .configure-models,.shell .registry-actions [data-operation=pull],.shell .compute-nodes button[data-action=add],
+.shell .model-hub .hub-toolbar button[data-action=pull],.shell .auto-section button[type=submit],
+.shell .inference-deployments button[data-action=new],.shell .card-library button[data-action=upload] {
+  background:var(--ws-active);color:white;border-color:transparent;box-shadow:var(--ws-lift);border-radius:10px
+}
+.shell .configure-models { font-size:14px;padding:10px 16px }
+.shell .overview-entry { background:var(--ws-wash);border-color:var(--ws-line);padding:18px;margin-bottom:14px }
+.shell .overview-entry-tabs { justify-content:space-between }
+.shell .overview-entry p { margin-top:8px }
+.shell .unified-summary { gap:10px;padding:14px;flex-wrap:wrap }
+.shell .unified-summary button { border-radius:9px;color:#354eaa;background:#f3f6ff;border-color:#dee5fb }
+
+/* Keep totals independent from table filters and preserve unavailable values. */
+.workspace-metrics,.shell .deployment-stats,.shell .activity-metrics,.shell .task-summary {
+  padding:16px;background:var(--ws-wash);border:1px solid #d4dff1;border-radius:16px
+}
+.workspace-metrics { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin:16px 0 }
+.workspace-metrics>div,.shell .activity-metrics article,.shell .inference-deployments .deployment-stats>div {
+  min-width:0;background:#ffffffd9;border:1px solid #dfe6f1;border-radius:12px;padding:14px 16px
+}
+.workspace-metrics>div { display:grid;gap:7px;text-align:center;align-content:center }
+.workspace-metrics dt { font-size:13px;line-height:1.45;color:#475973;font-weight:600 }
+.workspace-metrics dd { margin:0;font-size:24px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums;color:var(--ws-muted) }
+.workspace-metrics [data-tone=total] dd { color:var(--ws-blue) }
+.workspace-metrics [data-tone=success] dd { color:var(--ws-green) }
+.workspace-metrics [data-tone=warning] dd { color:#b76c0a }
+.workspace-metrics [data-tone=danger] dd { color:#cc3954 }
+.shell .task-totals button { justify-items:center;text-align:center }
+.shell .task-totals span { align-self:end }
+.shell .task-totals strong { align-self:start }
+.shell .table-toolbar :is(input,select),.shell .hub-toolbar :is(input,select),.shell .registry-search input,
+.shell .auto-settings :is(select,input:not([type=checkbox])),.shell .registry-address select {
+  min-height:38px;max-width:100%;min-width:0;border:1px solid #d3deef;background-color:#fff;
+  color:var(--ws-ink);border-radius:9px;padding:8px 12px;font-size:14px
+}
+.shell .table-toolbar .search input { border:0;padding-inline:0;min-height:0 }
+.shell :is(.table-wrap,.table-scroll,.registry-table,.deployment-table) { border:1px solid var(--ws-line);border-radius:11px;overflow:auto }
+.shell :is(.table-wrap,.table-scroll,.registry-table,.deployment-table) th { background:#f3f6fc;color:#516584;font-size:13px;font-weight:650 }
+.shell :is(.table-wrap,.table-scroll,.registry-table,.deployment-table) tbody tr:hover { background-color:#f7f9ff }
+.shell :is(.table-wrap,.table-scroll,.registry-table) tr:last-child td { border-bottom:0 }
+.shell :is(.registry-actions,.node-actions,.hub-actions,.auto-actions,.deployment-actions) { display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100% }
+.shell :is(.hub-actions,.hub-path,.hub-toolbar,.node-actions,.auto-actions,.registry-actions) button:not(.danger,[data-action=remove]):not([data-action=pull]):not([data-operation=pull]) {
+  background:#fff;border:1px solid #d6e0ef;color:#354f9a;border-radius:8px;padding:8px 12px;font-size:13px
+}
+.shell :is(.hub-actions,.node-actions,.registry-actions,.auto-actions,.hub-path) button:not(:disabled):not(.danger,[data-action=remove]):not([data-operation=pull]):hover {
+  background:#ecf1ff;border-color:#a9b9f0;color:#253faa
+}
+.shell .hub-actions button.danger,.shell :is(.node-actions,.registry-actions) button[data-action=remove] {
+  color:#bb2948;background:#fff6f7;border:1px solid #f2ced5;padding:8px 12px;border-radius:8px
+}
+.shell .compute-nodes .compute-node { padding:16px 4px;gap:12px;flex-wrap:wrap;border-color:#e3eaf5 }
+.compute-node>div:first-child { display:grid;gap:5px;min-width:0;overflow-wrap:anywhere }
+.compute-node>div:first-child>div,.compute-node small { color:var(--ws-muted);font-size:13px }
+.compute-node strong { font-size:15px }
+.shell .integrations h3 { margin:22px 0 10px;font-size:14px }
+.shell .registry-console .section-title { margin-bottom:18px }
+.shell .registry-console .registry-address,.shell .auto-settings,.shell .management-intro,.shell .hub-toolbar.panel {
+  background:var(--ws-wash);border:1px solid var(--ws-line);border-radius:13px;padding:16px
+}
+.shell .registry-address { gap:12px;flex-wrap:wrap }
+.shell .registry-address code { min-width:0;overflow-wrap:anywhere }
+.shell .registry-search { display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block:16px }
+.shell .registry-search input { flex:1 1 220px }
+.shell .registry-console h3 { font-size:15px;margin:22px 0 12px }
+.shell .model-hub .hub-cards { gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr)) }
+.shell .model-hub .hub-card { display:flex;flex-direction:column;align-items:stretch;padding:18px;gap:9px;overflow-wrap:anywhere }
+.shell .hub-card .hub-card-title { align-items:flex-start;margin:0 }
+.shell .hub-card-title h3 { flex:1 1 180px;font-size:16px;line-height:1.4;margin:0;overflow-wrap:anywhere }
+.shell .hub-card>p,.shell .hub-card>code { margin:0;line-height:1.55;color:var(--ws-muted);overflow-wrap:anywhere;white-space:normal }
+.shell .hub-card .hub-path { border-radius:9px;background:#f4f7fc;min-width:0 }
+.shell .hub-card .hub-path code { overflow-wrap:anywhere;white-space:normal;min-width:0 }
+.shell .hub-card>.hub-actions:last-child { margin-top:auto;padding-top:13px;border-top:1px solid #e6ecf6 }
+.shell .hub-state { border-radius:8px;padding:4px 9px;font-weight:600 }
+.shell .hub-state.ready { background:#dcf7ee;color:#05745e }
+.shell .hub-state.failed { background:#ffebee;color:#b52949 }
+.shell .auto-routing .auto-settings { margin:16px 0;gap:16px }
+.shell .auto-routing fieldset { border:1px solid var(--ws-line);border-radius:12px;padding:16px;min-width:0;margin:16px 0 }
+.shell .candidate-list .candidate { padding:13px;border-radius:11px;border-color:var(--ws-line);overflow-wrap:anywhere }
+.shell .candidate-list .candidate:has(input:checked) { border-color:#8296eb;background:#f1f4ff }
+.shell .diagnostic-logs .section-head { padding-bottom:14px;border-bottom:1px solid var(--ws-line) }
+.shell .diagnostic-scroll { border-radius:11px;max-width:100%;overflow:auto }
+.shell :is(.api-intro,.integration-guide,.hub-guide) { overflow-wrap:anywhere;min-width:0 }
+.shell .task-guide summary { background:var(--ws-wash);border:1px solid var(--ws-line);padding:16px;color:#354eaf }
+@media(max-width:800px) {
+  .workspace-metrics,.shell .embedded-inference .deployment-stats { grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:8px }
+  .workspace-metrics>div,.shell .inference-deployments .deployment-stats>div { padding:12px }
+  .registry-console .workspace-metrics>div:last-child { grid-column:1/-1 }
+  .shell .registry-console .section-title,.shell .compute-node { align-items:flex-start }
+  .shell .model-hub .hub-toolbar input,.shell .registry-search input { width:100%;flex-basis:100% }
+  .shell .table-toolbar .search { min-width:0;max-width:100% }
+  .shell .model-hub .hub-card { padding:14px }
+}

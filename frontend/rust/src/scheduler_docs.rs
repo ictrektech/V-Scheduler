@@ -554,9 +554,9 @@ fn render(state: &Value, labels: &Value, context: &Value, transfer_only: bool) -
         l("正式 host alias : 内部端口"),l("兼容别名"),l("网关代理"),l("兼容")).unwrap();
     if !transfer_only {
         html.push_str(if field(&context["locale"]).starts_with("zh") {
-            include_str!("task_guide.zh.html")
+            concat!("<p>节点管理按 SSH 节点统计在线与离线数量，未绑定 SSH 的集群成员单列。权重管理统计全部已加载的本地模型，镜像仓库分别统计仓库、标签与宿主机镜像。搜索只筛选列表。宿主机镜像数量为 — 时请检查宿主机访问权限。这些汇总复用原有接口和权限。</p>", include_str!("task_guide.zh.html"))
         } else {
-            include_str!("task_guide.en.html")
+            concat!("<p>Nodes counts online and offline SSH nodes separately from cluster members without an SSH binding. Model weights counts all loaded local models. The registry counts repositories, tags and host images separately. Search filters the lists only. If the host image count is —, check host access. These summaries use existing APIs and permissions.</p>", include_str!("task_guide.en.html"))
         });
         html.push_str(if field(&context["locale"]).starts_with("zh") {
             "<p>推理部署 → 部署列表显示最近错误（last_error）。打开详情，在「运行与步骤」查看每次运行及节点步骤的 error。自动刷新会保留各错误框的滚动位置和步骤日志的展开状态。启动失败后若系统自动清理成功，状态显示已停止，列表仍显示失败步骤的错误，详情默认定位到失败的启动记录。其他情况下默认跟随最新运行，手动选择历史运行后保留该选择。仅调整界面，接口及权限不变。</p>"

@@ -207,6 +207,29 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         };
         write!(html, r#"<p role="status">{message}</p>"#).unwrap();
     }
+    if state.repository.is_empty() && state.error.is_null() && !state.loading {
+        let tags = state
+            .images
+            .iter()
+            .map(|row| items(&row["tags"]).len())
+            .sum();
+        let host = state.host["items"]
+            .as_array()
+            .filter(|_| state.host["enabled"] == true)
+            .map(Vec::len);
+        crate::workspace::metrics(
+            &mut html,
+            &[
+                (
+                    &l("已入库", "Managed repositories"),
+                    Some(state.images.len()),
+                    "total",
+                ),
+                (&l("镜像标签", "Image tags"), Some(tags), "success"),
+                (&l("宿主机镜像", "Host images"), host, "muted"),
+            ],
+        );
+    }
     address(&mut html, state, l);
     if state.repository.is_empty() {
         list(&mut html, state, l);

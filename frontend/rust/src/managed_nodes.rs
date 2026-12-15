@@ -835,6 +835,22 @@ fn render(state: &Value, zh: bool) -> String {
                 .is_some_and(|id| !id.is_empty())
         })
         .collect::<Vec<_>>();
+    if loaded && !list_failed {
+        let online = ssh.iter().filter(|n| n["status"] == "online").count();
+        crate::workspace::metrics(
+            &mut html,
+            &[
+                (l("SSH 节点", "SSH nodes"), Some(ssh.len()), "total"),
+                (l("在线", "Online"), Some(online), "success"),
+                (l("离线", "Offline"), Some(ssh.len() - online), "warning"),
+                (
+                    l("未绑定 SSH 的集群成员", "Members without SSH binding"),
+                    Some(cluster.len()),
+                    "muted",
+                ),
+            ],
+        );
+    }
     if loaded && !list_failed && ssh.is_empty() && cluster.is_empty() {
         write!(
             html,

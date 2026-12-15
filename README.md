@@ -755,3 +755,9 @@ Use Resources & Tasks → Status & statistics → Application task reports to in
 在「资源与任务 → 任务管理」点击状态、应用或节点筛选已加载任务，选择任务名称查看事件和执行记录。按状态取消、重试或删除已停止的记录。「状态与统计」分开展示业务上报与近 24 小时的执行统计。仅上报不会创建任务。转写、索引、视觉等任务都可接入，执行需要已登记的执行器。打开「API 文档 → 任务调度与状态上报」查看接入示例、权限和错误处理。接口与权限不变。
 
 In Resources & Tasks → Task management, filter loaded jobs by status, app or node. Select a name to inspect events and attempts. Cancel, retry or delete stopped records as permitted by state. Status & statistics separates business reports from 24-hour execution statistics. Reporting alone does not submit work. Transcription, indexing and vision jobs all use registered executors. Open API docs → Task scheduling and status reports for examples, permissions and troubleshooting. API contracts and permissions are unchanged.
+
+#### 页面统计 / Page totals
+
+节点管理分别显示 SSH 节点总数、在线、离线及未绑定 SSH 的集群成员。权重管理按已加载的本地模型统计就绪、下载中和失败数量。镜像仓库分别统计仓库、标签和宿主机镜像。搜索和筛选只改变这两个页面的列表。宿主机镜像数为「—」时，检查宿主机访问权限和连接。统计复用已有接口，API 和权限不变。
+
+Node management shows total, online and offline SSH nodes and cluster members without an SSH binding. Model weights summarizes ready, downloading and failed local models. The registry counts repositories, tags and host images separately. Filters on these inventory pages affect the lists only. If the host image count is unavailable (—), check host access and connectivity. These summaries use the existing APIs and permissions.

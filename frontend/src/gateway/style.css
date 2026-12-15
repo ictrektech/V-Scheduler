@@ -445,3 +445,59 @@ summary:focus-visible, #nav button:focus-visible { outline: 2px solid var(--prim
 .catalog-notice { margin: 0 0 16px; color: var(--muted, #62748a); }
 .catalog-notice p { margin: 0 0 6px; }
 .catalog-notice button { margin-inline-end: 8px; }
+
+/* The embedded gateway inherits the workspace palette across its shadow root. */
+:host {
+  color-scheme: light;
+  --bg: var(--ws-bg);
+  --card: #fff;
+  --border: var(--ws-line);
+  --border-soft: #e8edf6;
+  --text: var(--ws-ink);
+  --muted: var(--ws-muted);
+  --primary: var(--ws-blue);
+  --primary-2: #3449b0;
+  --primary-grad: var(--ws-active);
+  --primary-soft: #eef2ff;
+  --info-bg: #edf2ff;
+  --info-fg: #384ebc;
+  --shadow: 0 2px 5px #20365c05;
+  --radius: 12px;
+  font-family: inherit;
+}
+.shell { background: transparent }
+.topbar .user-chip .avatar,.btn.primary,.usage-period button.active { background:var(--ws-active);color:white }
+.hero,.stats,.catalog-filter,.pg-side,.usage-kpis {
+  background:var(--ws-wash);border:1px solid var(--ws-line);border-radius:16px;padding:16px;min-width:0
+}
+.hero { color:var(--text);box-shadow:none;margin-bottom:14px }
+.hero h2 { color:var(--text);font-size:18px;letter-spacing:0 }
+.hero .hero-sub { color:var(--muted);margin:8px 0 14px;opacity:1 }
+.hero .endpoint-chip { background:#ffffffdc;border-color:var(--border);color:var(--text);border-radius:9px;overflow-wrap:anywhere;max-width:100% }
+.hero .copy,.source-mark,.stat .stat-icon { color:var(--primary);background:var(--primary-soft) }
+.hero .copy:hover { background:#d9e1ff }
+.stats,.usage-kpis { gap:10px }
+.stats .stat,.usage-kpis .usage-kpi { background:#ffffffd9;border:1px solid var(--border);border-radius:12px;min-width:0;padding:16px;min-height:0 }
+.stats .num,.usage-kpi-value { font-size:23px;color:var(--ws-blue);overflow-wrap:anywhere }
+.stats .stat:nth-child(2) :is(.stat-icon,.num) { color:var(--ws-green) }
+.stats .stat:nth-child(2) .stat-icon { background:#e1f7f1 }
+.stats .stat .label { font-size:13px;margin-top:6px }
+.usage-overview .usage-kpis { border-radius:0;border-inline:none }
+section.card h2,.usage-head h2 { font-size:16px;letter-spacing:0 }
+th { background:#f3f6fc;color:#536783;font-weight:650 }
+.catalog-intro h2 { font-size:18px;line-height:1.4 }
+.catalog-filter :is(input,select),.pg-side :is(input:not([type=checkbox],[type=radio]),select,textarea) { background:#fff;min-height:38px }
+.catalog-group { border-color:var(--border);border-radius:12px }
+.catalog-group>summary:hover,.catalog-group[open]>summary { background:#f1f5ff }
+.catalog-group .source-mark { color:var(--primary);background:#e9efff;border-radius:11px }
+.pg-layout { grid-template-columns:minmax(215px,260px) minmax(0,1fr) }
+.pg-layout>* { min-width:0 }
+.chat-box { border-radius:14px;border-color:var(--border);background:#f7f9ff }
+.pg-input textarea { min-width:0 }
+@media(max-width:780px) {
+  .pg-layout { grid-template-columns:1fr }
+  .catalog-intro { flex-wrap:wrap;gap:12px }
+  .hero,.stats,.usage-kpis { padding:12px }
+  .stats .stat { flex-wrap:wrap;padding:12px }
+  .stats .num,.usage-kpi-value { font-size:20px }
+}
