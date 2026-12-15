@@ -141,7 +141,7 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                 .fold(0.0, f64::max);
             write!(html,r##"<svg viewBox="0 0 480 104" role="img" aria-label="{name}"><path d="M10 8v86h460" fill="none" stroke="#cbd5e1"/>"##).unwrap();
             for (i, points) in samples.iter().enumerate() {
-                let color = ["#087e8b", "#4354bc", "#a25021", "#8651a0"][i % 4];
+                let color = ["#465edb", "#3977ac", "#a25021", "#8651a0"][i % 4];
                 write!(
                     html,
                     r#"<polyline fill="none" stroke="{color}" stroke-width="2" points=""#

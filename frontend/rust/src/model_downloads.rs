@@ -602,13 +602,18 @@ fn render_tasks(state: &Value, translation: &Value) -> String {
         let id = escape_markup(field(&task["task_id"]));
         let phase = field(&task["phase"]);
         let progress = task["progress"].as_f64().unwrap_or_default();
-        let eta = task["eta"]
-            .as_f64()
-            .filter(|value| *value != 0.0)
-            .map_or_else(|| "—".into(), |value| format!("{:.0}s", value.ceil()));
-        write!(html,r#"<article class="panel hub-card"><div class="hub-card-title"><h3>{}</h3><span class="hub-state {}">{}</span></div><progress value="{progress}" max="1"></progress><p>{:.1}% · {}/s · ETA {eta}</p><code>{id}</code>"#,
-            escape_markup(field(&task["model_id"])),escape_markup(&phase.to_lowercase()),label(phase),progress*100.0,
-            size(task["speed"].as_f64())).unwrap();
+        let model = escape_markup(field(&task["model_id"]));
+        let mut summary = format!("{:.1}%", progress * 100.0);
+        if !matches!(phase, "READY" | "FAILED" | "CANCELLED" | "CANCELED") && progress < 1.0 {
+            if let Some(speed) = task["speed"].as_f64().filter(|v| *v > 0.0) {
+                write!(summary, " · {}/s", size(Some(speed))).unwrap();
+            }
+            if let Some(eta) = task["eta"].as_f64().filter(|v| *v > 0.0) {
+                write!(summary, " · ETA {:.0}s", eta.ceil()).unwrap();
+            }
+        }
+        write!(html,r#"<article class="panel hub-card"><div class="hub-card-title"><h3>{model}</h3><span class="hub-state {}">{}</span></div><progress aria-label="{model}" value="{progress}" max="1"></progress><p>{summary}</p><code>{id}</code>"#,
+            escape_markup(&phase.to_lowercase()),label(phase)).unwrap();
         if let Some(files) = task["files"].as_array() {
             write!(
                 html,
@@ -655,6 +660,20 @@ fn render_tasks(state: &Value, translation: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn show_only_available_transfer_rates_and_estimates() {
+        let mut state = json!({"tasks":[{"phase":"READY","model_id":"org/a","progress":1.0,"eta":42,"speed":2048}]});
+        let done = render_tasks(&state, &Value::Null);
+        assert!(done.contains("100.0%</p>"));
+        state["tasks"][0]["phase"] = json!("DOWNLOADING");
+        state["tasks"][0]["progress"] = json!(0.25);
+        let active = render_tasks(&state, &Value::Null);
+        assert!(active.contains("25.0% · 2.0 KiB/s · ETA 42s"));
+        state["tasks"][0]["eta"] = Value::Null;
+        state["tasks"][0]["speed"] = Value::Null;
+        assert!(render_tasks(&state, &Value::Null).contains("25.0%</p>"));
+    }
+
     #[test]
     fn ignores_obsolete_repository_listing_and_submits_exact_appended_files() {
         let run = |state: Value, event: Value| {

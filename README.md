@@ -61,9 +61,9 @@ Use the language menu in the top right of V-Scheduler. The default **Follow VOS*
 
 ## Model Hub 权重路径与应用接入 / Weight paths and application integration
 
-在「权重管理 → 路径与应用接入」按来源查看模型 ID 和相对路径。节点管理的「分节点后端」中，「复用节点已有服务」表示接入目标节点已有的 V-Scheduler（`mode=existing`），撤销接入会保留该服务。「由本机部署」表示本机部署独立后端（`mode=managed`）。在「模型与上游」展开来源即可查看路由、测试模型或打开模型设置。上述显示调整不改变接口或权限。
+在「权重管理 → 路径与应用接入」按来源查看模型 ID 和相对路径。节点管理的「分节点后端」中，「复用节点已有服务」表示接入目标节点已有的 V-Scheduler（`mode=existing`），撤销接入会保留该服务。「由本机部署」表示本机部署独立后端（`mode=managed`）。在「模型与上游」展开来源即可查看路由、测试模型或打开模型设置。窗口较窄时，模型按字段分行，操作位于模型下方。「权重管理 → 下载任务」中，蓝紫色进度条显示下载进度，速度和剩余时间仅在传输中且数值可用时显示。上述显示调整不改变接口或权限。
 
-Under Model Weights → Paths and app integration, match the model ID to its relative path by source. In Node Management → Remote Node Backends, “Use existing node service” means the target already runs V-Scheduler (`mode=existing`). Disconnecting preserves that service. A managed backend (`mode=managed`) is deployed separately by this controller. Expand a source in Models & Providers to inspect routing, test a model or open its settings. These presentation changes leave APIs and permissions unchanged.
+Under Model Weights → Paths and app integration, match the model ID to its relative path by source. In Node Management → Remote Node Backends, “Use existing node service” means the target already runs V-Scheduler (`mode=existing`). Disconnecting preserves that service. A managed backend (`mode=managed`) is deployed separately by this controller. Expand a source in Models & Providers to inspect routing, test a model or open its settings. Narrow views show each model’s actions below its fields. In Model Weights, download progress is shown in indigo. Speed and time estimates appear only for active transfers with available values. These presentation changes leave APIs and permissions unchanged.
 
 主节点和分节点采用同一个 Model Hub 目录结构。Model Hub 容器以 `/data` 为根目录，Scheduler 为应用后端挂载时以 `/modelhub-shared` 为根目录。部署端可自行选择宿主机目录或 Docker 卷。使用相对于根目录的路径接入。
 

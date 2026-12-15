@@ -2,10 +2,14 @@
 :root {
   --ws-bg:#f5f7fb;
   --ws-ink:#132544;
-  --ws-muted:#586b87;
+  --ws-muted:#50617b;
+  --ws-caption:max(12px,.9rem);
+  --ws-body:max(13px,1rem);
+  font-optical-sizing:auto;
   --ws-line:#dbe4f2;
   --ws-blue:#465edb;
   --ws-green:#07856d;
+  --ws-progress:linear-gradient(90deg,#4055cc,#657ff1);
   --ws-active:linear-gradient(120deg,#3547b7,#4968df);
   --ws-wash:linear-gradient(110deg,#6196f014,#26aba809);
   --ws-lift:0 4px 12px #4158d629;
@@ -139,3 +143,47 @@
   flex:none;width:16px;min-width:0;height:16px;margin:0
 }
 .shell .model-hub .hub-check { justify-content:flex-start }
+
+/* Preserve native indeterminate animations and progress semantics. */
+progress { accent-color:var(--ws-blue);max-width:100%;vertical-align:middle }
+progress[value] {
+  appearance:none;border:0;background:#e6ebf6;border-radius:999px;overflow:hidden;height:8px
+}
+progress[value]::-webkit-progress-bar { background:#e6ebf6;border-radius:inherit }
+progress[value]::-webkit-progress-value { background:var(--ws-progress);border-radius:inherit }
+progress[value]::-moz-progress-bar { background:var(--ws-progress);border-radius:inherit }
+input[type=file]::file-selector-button {
+  color:#3449b0;background:#eef2ff;border:1px solid #d6def9;border-radius:6px;
+  font:inherit;font-weight:600;padding:4px 10px;margin-inline-end:10px;cursor:pointer
+}
+input[type=file]::file-selector-button:hover { background:#e1e8ff }
+
+/* Keep captions legible in dense inventories and wide monitoring tables. */
+.shell main :is(h1,h2,h3) { line-height:1.35;text-wrap:balance }
+.shell main :is(p,td,th,small,.notes,.hint,.hub-check) { line-height:1.55 }
+.shell main :is(td,time,.hub-state,.status,.workspace-metrics,.task-summary,.summary,.hub-card>p) { font-variant-numeric:tabular-nums }
+.shell main :is(.notes,.hint,.task-guide p,.weight-layout p,.weight-layout li,.hub-form label,.diagnostic-scroll td) { font-size:var(--ws-body);line-height:1.6 }
+.shell .weight-layout :is(p,ol) { max-width:86ch;margin-block:.7rem 1rem }
+.shell .weight-layout h3 { font-size:1.13rem;margin-block:1.4rem .6rem }
+.shell .weight-layout dl { font-size:var(--ws-body) }
+.shell .weight-layout dt code,.shell .weight-layout dd code { font-size:.95rem;line-height:1.65 }
+.shell .model-downloads .hub-card>code { font-size:var(--ws-caption);color:var(--ws-muted) }
+.shell .model-downloads .hub-card>progress { margin-block:3px }
+.shell .model-downloads .hub-form :is(input,select) { width:100%;min-height:40px;align-self:end }
+.shell .model-downloads .hub-form input[type=file] { padding:5px 8px }
+.shell .model-downloads .hub-form label { grid-template-rows:auto 1fr;min-width:0 }
+.shell main :is(.hub-actions,.node-actions,.registry-actions,.deployment-actions,.table-toolbar,.remote-node-heading) button { min-height:34px }
+.shell :is(button,summary,a.button) { touch-action:manipulation }
+.shell button:enabled:active { filter:brightness(.93) }
+.shell main :is(button,input,textarea,select,a,summary):focus-visible { outline:2px solid #344bbb;outline-offset:2px }
+.shell :is(dialog,.drawer,.deploy-reason) { overscroll-behavior:contain }
+@media(pointer:coarse) {
+  .shell main :is(button,select,summary,.hub-check) { min-height:44px }
+}
+@media(prefers-contrast:more) {
+  :root { --ws-muted:#2d405d;--ws-line:#7889a5 }
+  .shell main :is(input,textarea,select,button,.panel,td,th) { border-color:var(--ws-line) }
+}
+@media(prefers-reduced-motion:reduce) {
+  .shell .meter>div,.shell .remote-node-chevron { transition:none }
+}

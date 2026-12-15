@@ -652,18 +652,23 @@ fn group_detail(html: &mut String, group: &Value, context: &Value, l: Localizer<
                 ));
             }
         }
+        let headings = [
+            "模型与能力",
+            "类型",
+            "位置",
+            "执行节点",
+            "上游",
+            "资源预算",
+            "操作",
+        ]
+        .map(l);
+        for cells in &mut rows {
+            for (heading, cell) in headings.iter().zip(cells).skip(1) {
+                *cell = format!(r#"<span class="compact-heading" aria-hidden="true">{heading}</span>{cell}"#);
+            }
+        }
         html.push_str(&table(
-            [
-                "模型与能力",
-                "类型",
-                "位置",
-                "执行节点",
-                "上游",
-                "资源预算",
-                "操作",
-            ]
-            .map(l)
-            .to_vec(),
+            headings.to_vec(),
             rows,
             &[],
             &l("尚未发现模型，可编辑上游或刷新模型列表。"),

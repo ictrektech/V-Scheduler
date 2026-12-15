@@ -263,7 +263,7 @@ fn cores(html: &mut String, report: &Value, label: impl Fn(&str) -> String) {
 
 fn history(html: &mut String, values: &Value, gpu: bool, label: impl Fn(&str) -> String) {
     write!(html,"<div class=\"resource-history\"><div><span>{}</span><small>{}</small></div><svg viewBox=\"0 0 100 40\" preserveAspectRatio=\"none\" role=\"img\" aria-label=\"{}\"><path d=\"M0 36H100\" stroke=\"#e5ecf1\" stroke-width=\".5\"/>",label("history"),label("interval"),label("chart_aria")).unwrap();
-    for (kind, color) in [("cpu", "#078a8c"), ("gpu", "#6964db")] {
+    for (kind, color) in [("cpu", "#465edb"), ("gpu", "#6964db")] {
         let points = values
             .as_array()
             .into_iter()
