@@ -312,8 +312,11 @@ export function mountResourceBoard(parent,env){
  const shared={request:env.request,translate:env.translate,notify,dateLocale:env.locale,dateFormat,errorMessage:userErrorMessage,errorFlags:authFlags}
  const hardware=mountView(pool,'resource_board',{...shared,context:event=>context('pool',event)},'resource-pool')
  const tasks=mountView(queue,'resource_board',{
-  ...shared,context:event=>context('queue',event),
+  // Focusing the VOS iframe starts a refresh between pointerdown and click.
+  // Update just the two load controls so a busy transition keeps the click target.
+  ...shared,context:event=>({...context('queue',event),busy:false}),
   receive(current){
+   for(const button of queue.querySelectorAll('button[data-action="refresh"],button[data-action="more"]'))button.disabled=env.busy()
    const online=env.connected()||env.demo()
    pool.hidden=online&&current.tab!=='pool'
    activity.hidden=!online||current.tab!=='activity'
