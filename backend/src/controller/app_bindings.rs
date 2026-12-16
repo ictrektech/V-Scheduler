@@ -587,6 +587,31 @@ pub(super) async fn persist(
     Ok(())
 }
 
+async fn installation(client: &reqwest::Client, application: Application) -> anyhow::Result<(Value, String)> {
+    let context_token = std::fs::read_to_string("/var/lib/vos-context/access-token")?;
+    let vos = crate::identity::base().context("VOS identity endpoint required")?;
+    crate::identity::application(client, &vos, &context_token, "com.ictrek.v-scheduler").await?;
+    let installed = bounded_vos_installation(
+        client
+            .get(format!(
+                "{}/v1000/app/detail?app_id={}",
+                vos.trim_end_matches('/'),
+                application.id
+            ))
+            .bearer_auth(context_token.trim())
+            .send()
+            .await?,
+    )
+    .await?;
+    ensure!(
+        installed["code"] == 0 && installed["data"]["state"] == "installed",
+        "application must be installed on this VOS"
+    );
+    Ok((installed, context_token))
+}
+
+mod ml_server;
+
 async fn reconcile(
     shared: &SharedApp,
     configuration: &Path,
@@ -607,25 +632,7 @@ async fn reconcile(
     {
         return Ok(());
     }
-    let context_token = std::fs::read_to_string("/var/lib/vos-context/access-token")?;
-    let vos = crate::identity::base().context("VOS identity endpoint required")?;
-    crate::identity::application(client, &vos, &context_token, "com.ictrek.v-scheduler").await?;
-    let installed = bounded_vos_installation(
-        client
-            .get(format!(
-                "{}/v1000/app/detail?app_id={}",
-                vos.trim_end_matches('/'),
-                application.id
-            ))
-            .bearer_auth(context_token.trim())
-            .send()
-            .await?,
-    )
-    .await?;
-    ensure!(
-        installed["code"] == 0 && installed["data"]["state"] == "installed",
-        "application must be installed on this VOS"
-    );
+    let (installed, context_token) = installation(client, application).await?;
     let discovery = bounded_json(
         client
             .get(format!("{}{}", application.origin, application.discovery))
@@ -773,6 +780,9 @@ pub(super) fn start(shared: SharedApp, configuration: PathBuf) {
             .build()
             .expect("application binding client");
         loop {
+            if let Err(error) = ml_server::reconcile(&shared, &client).await {
+                eprintln!("ML Server binding pending: {}", safe_failure(&error));
+            }
             let result = (|| -> anyhow::Result<Value> {
                 let path = configuration
                     .parent()

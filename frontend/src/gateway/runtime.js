@@ -560,12 +560,13 @@ const app = {
     return result ? `${t(resultLabels[result.outcome])} · ${new Date(result.at).toLocaleString(VRouterI18n.locale)}` : t("尚未测试");
   },
 
-  showTestFailure(upstream, result) {
+  showTestFailure(upstream, result, detail = []) {
     const host = upstreamHost(upstream?.base_url);
     const name = upstream?.name || upstream?.id;
     const t = key => VRouterI18n.t(key);
     this.pgAppend("error", [
       t(resultLabels[result.outcome]),
+      ...detail,
       `${t("选中的上游")}：${[name, host].filter(Boolean).join(" · ") || t("未确认")}`,
       `${t("上游可达性")}：${t(reachabilityLabels[result.reachability])}`,
     ].join("\n"));
@@ -600,7 +601,7 @@ const app = {
     }
   },
   openModelKey(upstreamId, model) { options.manageKey?.(upstreamId, model); },
-  openModelCall(qualified, upstreamId, placementId = "") {
+  openModelCall(qualified, upstreamId, placementId = "", mode = "key") {
     const model = this.state.models.find(m => m.qualified === qualified && m.upstream_id === upstreamId);
     if (!model) return;
     const upstream = this.state.upstreams.find(u => u.id === upstreamId);
@@ -610,15 +611,29 @@ const app = {
       return;
     }
     const bases = this.state.status?.base_urls || {};
-    const {examples,deployment,voice,pinned,declared}=examplesOperation(JSON.stringify({
-      model,upstream,placement,base:bases.internal||undefined,api:window.location.origin+API,
+    const voiceOnly = placement && upstreamId === "app-v-voice";
+    if (voiceOnly && mode === "key") mode = "vos";
+    const {hostname} = window.location;
+    const needsHost = !API || Boolean(vosAccessPrefix(API)) || ["localhost","127.0.0.1","[::1]"].includes(hostname);
+    const origin = needsHost ? "https://<vos-host>:1180" : window.location.origin;
+    const base = mode === "vos" ? origin + (bases.same_origin || "/api/com.ictrek.v-scheduler/v1")
+      : mode === "key" ? lanBaseURL(bases, needsHost ? "<vos-host>" : hostname) : bases.internal || "http://v-scheduler:8080/v1";
+    const {examples,deployment,voice,pinned,declared,login}=examplesOperation(JSON.stringify({
+      model,upstream,placement,base,mode,origin,api:base.replace(/\/v1\/?$/, ""),
     }));
+    for (const button of $("modelCallModes").querySelectorAll("button")) {
+      button.disabled = Boolean(voiceOnly && button.dataset.mode === "key");
+      button.setAttribute("aria-pressed", String(mode === button.dataset.mode));
+      button.onclick = () => this.openModelCall(qualified, upstreamId, placementId, button.dataset.mode);
+    }
+    $("modelCallHostHint").hidden = mode === "internal" || !needsHost;
     $("modelCallPlacementField").hidden=upstreamId!=="app-image-studio" && !voice && !deployment;
     VRouterI18n.bind($("modelCallPlacementName"),"textContent",()=>deployment
       ? model.execution_placement.node_name || model.execution_placement.node_id
       : placement ? (voice ? placement.node_id : this.studioPlacementName(placement)) : VRouterI18n.t("主节点"));
     const output = $("modelCallExamples");
     output.replaceChildren();
+    if (login && examples.length) examples.unshift({title:"POST /v1000/user/login", command:login});
     for (const example of examples) {
       const section = document.createElement("section");
       const title = document.createElement("h4");
@@ -630,19 +645,21 @@ const app = {
       copy.className = "btn";
       copy.textContent = VRouterI18n.t("复制");
       copy.onclick = () => this.copyText(example.command);
-      section.append(title, pre, copy);
+      title.append(copy);
+      section.append(title, pre);
       output.append(section);
     }
     $("modelCallName").textContent = [model.name || qualified, upstream?.name || model.upstream_name].filter(Boolean).join(" · ");
-    $("modelCallLAN").textContent = lanBaseURL(bases);
     $("modelCallDeclared").textContent = declared;
-    $("modelCallAuthHint").hidden=Boolean(placement);
-    VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(placement
-      ? "指定远端部署时，ACCESS_TOKEN 填写 VOS 用户 token。"
-      : deployment
-      ? "部署使用完整模型 ID，ACCESS_TOKEN 可填写 VOS 用户 token 或允许该部署的 V-Scheduler Key。"
-      : pinned
-      ? "示例已指定当前上游；ACCESS_TOKEN 可用 VOS token 或 V-Scheduler Key，模型使用上游原生 ID。"
+    VRouterI18n.bind($("modelCallAuthHint"), "textContent", () => VRouterI18n.t(mode === "vos"
+      ? "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。"
+      : mode === "key"
+      ? "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。"
+      : voice ? "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。"
+      : "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。"));
+    VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(voice
+      ? "指定远端转写节点时，仅支持 VOS 用户令牌。"
+      : pinned ? "已指定当前上游，使用模型原生 ID。"
       : "示例使用目录中的完整模型 ID，由网关选路。"));
     $("modelCallNoExample").hidden = examples.length > 0;
     if (!$("modelCallDialog").open) $("modelCallDialog").showModal();
@@ -1660,25 +1677,33 @@ const app = {
     let resolvedModel = native;
     let scope;
     const save = result => rememberModelTest(scope, selected?.id, resolvedModel, result, selected?.base_url);
-    const failure = result => { save(result); out.remove(); this.showTestFailure(selected, result); };
+    const failure = (result, detail) => {
+      headersReceived = true;
+      $("pgMeta").textContent = "";
+      save(result);
+      out.remove();
+      this.showTestFailure(selected, result, detail);
+    };
     const queueId = crypto.randomUUID();
     this.pgQueueId = queueId;
     VRouterI18n.bind($("pgSend"), "textContent", () => VRouterI18n.t("停止"));
     const stream = endpoint.stream && $("pgStream").checked;
     const started = performance.now();
     let firstToken = null;
-    let phase = "等待排队或服务响应";
+    let phase = "等待服务响应";
     let queuePoll = false;
     let headersReceived = false;
     let queuePosition = null;
+    let queueReason = "";
     let reasoningLength = 0;
     let answer = "";
     const showProgress = () => {
       const status=playground({operation:'progress',label:VRouterI18n.t(phase),position:queuePosition,
         elapsed:performance.now()-started,reasoning:reasoningLength,reasoning_label:VRouterI18n.t("思考字符"),
       });
-      $("pgMeta").textContent = status;
-      if (!answer) out.textContent = status;
+      const progress = queuePosition && queueReason ? status + " · " + queueReason : status;
+      $("pgMeta").textContent = progress;
+      if (!answer) out.textContent = progress;
     };
     showProgress();
     const progressTimer = setInterval(() => {
@@ -1686,10 +1711,12 @@ const app = {
       if(queuePoll||controller.signal.aborted||timeout.signal.aborted||headersReceived)return;
       queuePoll=true;
       void this.api('GET','/api/v1/inference-queue').then(data=>{
-        if(controller.signal.aborted||headersReceived)return;
+        if(controller.signal.aborted||headersReceived||this.pgQueueId!==queueId)return;
         const entry=data.items.find(item=>item.request_id===queueId);
         queuePosition=entry?.position??null;
-        if(entry)phase="等待计算资源";
+        phase = entry ? "排队中" : "等待服务响应";
+        queueReason = entry?.reason || "";
+        showProgress();
       }).catch(()=>{}).finally(()=>{queuePoll=false});
     }, 1000);
     try {
@@ -1727,7 +1754,24 @@ const app = {
         if (!upstreamResponded && result.outcome === "failed" && res.status === 503 && selected?.status?.state === "auth_failed") {
           result = {outcome:"auth", reachability:"reachable"};
         }
-        failure(result);
+        const code = String(payload?.error?.code || payload?.code || "");
+        const requestId = res.headers.get("X-Request-ID") || payload?.request_id;
+        const hint = {
+          SCHEDULER_BINDING_MISSING:"缺少资源绑定，未排队。请检查执行节点是否在线、资源是否足够，以及模型是否已绑定执行器。",
+          SCHEDULER_BINDING_INVALID:"资源绑定无效，未排队。请管理员核对上游地址并重新绑定。",
+          MODEL_BINDING_PENDING:"模型资源尚未就绪，未排队。请等待自动发现并检查节点容量。",
+          MODEL_RESOURCE_POLICY_NOT_APPROVED:"模型资源策略未获批，未排队。请管理员检查模型预算。",
+          QUEUE_TIMEOUT:"排队超时，未开始推理。请稍后重试。",
+          QUEUE_FULL:"队列已满，未排队。请稍后重试。",
+          WAIT_MEMORY_HEADROOM:"可用内存不足，请卸载空闲模型或选择更小的模型配置",
+        }[code];
+        const reason = payload?.error?.message || payload?.msg || payload?.detail;
+        failure(result, [
+          [model, "HTTP " + res.status, code].filter(Boolean).join(" · "),
+          hint ? VRouterI18n.t(hint) : "",
+          typeof reason === "string" ? reason.slice(0, 1200) : "",
+          requestId ? "X-Request-ID: " + requestId : "",
+        ].filter(Boolean));
         return;
       }
       headersReceived=true;

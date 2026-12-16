@@ -25,6 +25,26 @@ pub(crate) fn render(input: &Value) -> Value {
         .iter()
         .map(|value| playground_routes::normalize(field(value)))
         .collect();
+    let mode = field(&input["mode"]);
+    let vos = mode == "vos";
+    let token = match mode {
+        "vos" => "VOS_TOKEN",
+        "key" => "API_KEY",
+        _ => "ACCESS_TOKEN",
+    };
+    let login = if vos {
+        let url = shell(&format!(
+            "{}/v1000/user/login",
+            field(&input["origin"]).trim_end_matches('/')
+        ));
+        format!(
+            r#"VOS_TOKEN=$(jq -n '{{username:env.VOS_USERNAME,password:env.VOS_PASSWORD,application:"nas"}}' |
+  curl -fsS {url} -H 'Content-Type: application/json' --data-binary @- |
+  jq -er '.data.access_token | strings | select(length > 0)')"#
+        )
+    } else {
+        String::new()
+    };
     let base = input["base"]
         .as_str()
         .unwrap_or("http://v-scheduler:8080/v1")
@@ -38,6 +58,10 @@ pub(crate) fn render(input: &Value) -> Value {
         ("/messages", json!({"messages":chat,"max_tokens":128})),
         ("/responses", json!({"input":"Hello","store":false})),
         ("/completions", json!({"prompt":"Hello","max_tokens":128})),
+        (
+            "/ml/video/structure",
+            json!({"asset_id":"example","video_path":"/data/example.mp4"}),
+        ),
         ("/embeddings", json!({"input":"Example text"})),
         (
             "/rerank",
@@ -67,6 +91,7 @@ pub(crate) fn render(input: &Value) -> Value {
         ),
     ];
     let multipart_requests: &[(&str, &[&str])] = &[
+        ("/ml/predictions", &["image=@image.png"]),
         ("/ocr", &["image=@image.png"]),
         ("/audio/transcriptions", &["file=@audio.wav"]),
         ("/audio/translations", &["file=@audio.wav"]),
@@ -105,14 +130,17 @@ pub(crate) fn render(input: &Value) -> Value {
         } else {
             (format!("{base}{path}"), format!("POST /v1{path}"))
         };
-        let mut command = vec![format!("curl -fsS {}", shell(&url))];
-        if path == "/messages" {
-            command.extend([
-                r#"-H "x-api-key: $ACCESS_TOKEN""#.to_owned(),
-                "-H 'anthropic-version: 2023-06-01'".into(),
-            ]);
+        let header = if path == "/messages" && !vos {
+            "x-api-key:"
         } else {
-            command.push(r#"-H "Authorization: Bearer $ACCESS_TOKEN""#.into());
+            "Authorization: Bearer"
+        };
+        let mut command = vec![
+            format!("curl --fail-with-body -sS {}", shell(&url)),
+            format!(r#"-H "{header} ${{{token}:?set {token}}}""#),
+        ];
+        if path == "/messages" {
+            command.push("-H 'anthropic-version: 2023-06-01'".into());
         }
         if pinned && !voice {
             command.push(format!(
@@ -161,6 +189,7 @@ pub(crate) fn render(input: &Value) -> Value {
         }
     }
     json!({
+        "login": login,
         "examples": examples,
         "deployment": deployment,
         "voice": voice,
@@ -184,6 +213,40 @@ mod tests {
         let command = field(&examples[0]["command"]);
         assert!(command.contains(r"X-VRouter-Upstream: node'\''s"));
         assert!(command.contains(r#""model":"chat""#));
+    }
+
+    #[test]
+    fn lan_examples_preserve_routes_and_separate_credentials() {
+        for (mode, base, token) in [
+            (
+                "vos",
+                "https://vos:1180/api/com.ictrek.v-scheduler/v1",
+                "VOS_TOKEN",
+            ),
+            ("key", "http://host:24567/v1", "API_KEY"),
+        ] {
+            let result = render(&json!({
+                "mode":mode,"base":base,"origin":"https://vos:1180",
+                "model":{"id":"native","qualified":"ml/native","upstream_id":"app-ml-server",
+                         "endpoints":["embeddings","ml/predictions","ml/video/structure"]},
+                "upstream":{"protocol":"ml_server"},
+            }));
+            assert_eq!(
+                field(&result["login"]).contains("https://vos:1180/v1000/user/login"),
+                mode == "vos"
+            );
+            let rows = result["examples"].as_array().unwrap();
+            assert_eq!(rows.len(), 3);
+            for row in rows {
+                let cmd = field(&row["command"]);
+                assert!(
+                    cmd.contains(base)
+                        && cmd.contains(token)
+                        && cmd.contains("X-VRouter-Upstream: app-ml-server")
+                );
+                assert!(cmd.contains("native") && !cmd.contains("ml/native"));
+            }
+        }
     }
 
     #[test]

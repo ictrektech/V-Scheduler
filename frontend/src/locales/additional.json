@@ -5512,7 +5512,17 @@
       "配置候选与策略": "Configurer les candidats et la politique",
       "Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。": "Routes automatiques en utilisant les candidats et les politiques, sans URL de service distinct.Candidats vides sélectionnent automatiquement; les candidats explicites restreignent la piscine.",
       "结构化决策分类器（OpenAI Decisions／System One）": "Classification structurée des décisions (OpenAI Décisions / System One)",
-      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI Decisions utilise l'API native Decisions; Jev utilise System One. Ajouter le fournisseur, puis sélectionnez son modèle de classification ci-dessous."
+      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI Decisions utilise l'API native Decisions; Jev utilise System One. Ajouter le fournisseur, puis sélectionnez son modèle de classification ci-dessous.",
+      "局域网 · Key 直连": "LAN · Clé",
+      "局域网 · VOS 登录": "LAN · Connexion VOS",
+      "VOS 内部": "Dans VOS",
+      "请将示例地址替换为客户端能访问的 VOS 局域网地址，保留对应端口。": "Utilisez l’adresse LAN de VOS et conservez le port correspondant.",
+      "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。": "Exportez VOS_USERNAME et VOS_PASSWORD. Obtenez VOS_TOKEN avec jq dans le même terminal ou utilisez un jeton existant.",
+      "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。": "Sur un LAN de confiance, utilisez une clé personnelle ou du modèle dans API_KEY, sans connexion VOS.",
+      "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。": "Définissez ACCESS_TOKEN avec un jeton utilisateur VOS pour la transcription.",
+      "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。": "Dans le réseau VOS, utilisez un jeton VOS ou une clé autorisée pour ACCESS_TOKEN.",
+      "指定远端转写节点时，仅支持 VOS 用户令牌。": "La transcription distante exige un jeton utilisateur VOS.",
+      "已指定当前上游，使用模型原生 ID。": "La requête cible la source sélectionnée avec son ID de modèle natif."
     },
     "ja": {
       "图像生成成功": "イメージ生産が成功",
@@ -6240,7 +6250,17 @@
       "配置候选与策略": "候補者と政策の設定",
       "Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。": "自動ルートは候補者とポリシーを使用し、別々のサービスURLはありません 空き候補者は自動的に選択します 明示的な候補者はプールを制限します。",
       "结构化决策分类器（OpenAI Decisions／System One）": "構造化された意思決定分類(OpenAI Decisions/System One)",
-      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI Decisions は本地の Decisions API を使用します; Jev は System One を使用します. プロバイダーを追加して、その分類モデルを選択します. クラウド分類には別々の同意が必要です。"
+      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI Decisions は本地の Decisions API を使用します; Jev は System One を使用します. プロバイダーを追加して、その分類モデルを選択します. クラウド分類には別々の同意が必要です。",
+      "局域网 · Key 直连": "LAN · キー接続",
+      "局域网 · VOS 登录": "LAN · VOS ログイン",
+      "VOS 内部": "VOS 内部",
+      "请将示例地址替换为客户端能访问的 VOS 局域网地址，保留对应端口。": "VOS の LAN アドレスに置き換え、ポートは維持してください。",
+      "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。": "VOS_USERNAME と VOS_PASSWORD をエクスポートし、jq で VOS_TOKEN を取得して同じ端末で実行します。既存のトークンも使えます。",
+      "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。": "信頼できる LAN で API_KEY に個人キーかモデルキーを指定します。VOS ログインは不要です。",
+      "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。": "文字起こしには ACCESS_TOKEN に VOS ユーザートークンを指定します。",
+      "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。": "VOS コンテナ内で ACCESS_TOKEN に VOS トークンまたは許可されたキーを指定します。",
+      "指定远端转写节点时，仅支持 VOS 用户令牌。": "リモート文字起こしには VOS ユーザートークンが必要です。",
+      "已指定当前上游，使用模型原生 ID。": "選択した上流とネイティブモデル ID を使用します。"
     },
     "ko": {
       "图像生成成功": "이미지 생성 성공",
@@ -6968,7 +6988,17 @@
       "配置候选与策略": "후보자 및 정책 설정",
       "Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。": "후보자와 정책을 사용하여 자동 경로, 별도의 서비스 URL 없음 빈 후보자를 자동으로 선택; 명시적인 후보자는 수영장을 제한합니다.",
       "结构化决策分类器（OpenAI Decisions／System One）": "구조화된 결정 분류기 (OpenAI 결정 / 시스템 1)",
-      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI 결정은 원주민 결정 API를 사용합니다; Jev는 System One를 사용합니다. 공급자를 추가한 다음 아래의 분류 모델을 선택합니다. 클라우드 분류는 별도의 동의를 필요로합니다."
+      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI 결정은 원주민 결정 API를 사용합니다; Jev는 System One를 사용합니다. 공급자를 추가한 다음 아래의 분류 모델을 선택합니다. 클라우드 분류는 별도의 동의를 필요로합니다.",
+      "局域网 · Key 直连": "LAN · 키 연결",
+      "局域网 · VOS 登录": "LAN · VOS 로그인",
+      "VOS 内部": "VOS 내부",
+      "请将示例地址替换为客户端能访问的 VOS 局域网地址，保留对应端口。": "접속 가능한 VOS LAN 주소로 바꾸고 포트는 유지하세요.",
+      "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。": "VOS_USERNAME 및 VOS_PASSWORD를 내보낸 뒤 jq로 VOS_TOKEN을 얻어 같은 터미널에서 호출하세요. 기존 토큰도 사용할 수 있습니다.",
+      "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。": "신뢰할 수 있는 LAN에서 API_KEY에 개인 또는 모델 키를 설정하세요. VOS 로그인은 필요 없습니다.",
+      "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。": "전사 시 ACCESS_TOKEN에 VOS 사용자 토큰을 지정하세요.",
+      "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。": "VOS 컨테이너에서 ACCESS_TOKEN에 VOS 토큰 또는 허용된 키를 지정하세요.",
+      "指定远端转写节点时，仅支持 VOS 用户令牌。": "원격 전사에는 VOS 사용자 토큰이 필요합니다.",
+      "已指定当前上游，使用模型原生 ID。": "선택한 업스트림과 원래 모델 ID를 사용합니다."
     },
     "ru": {
       "图像生成成功": "Изображения поколения успели",
@@ -7696,7 +7726,17 @@
       "配置候选与策略": "Конфигурирование кандидатов и политики",
       "Auto 根据候选模型与策略选型，无需独立服务地址。候选留空时自动选择；指定后仅使用已选模型。": "Автоматические маршруты с использованием кандидатов и политики, без отдельных сервисных URL. Пустые кандидаты выбираются автоматически; явные кандидаты ограничивают бассейн.",
       "结构化决策分类器（OpenAI Decisions／System One）": "Структурный классификатор решений (OpenAI Decisions / System One)",
-      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI Decisions использует API Native Decisions; Jev использует System One. Добавьте поставщика, а затем выберите модель классификации ниже. Классификация в облаке требует отдельного согласия."
+      "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": "OpenAI Decisions использует API Native Decisions; Jev использует System One. Добавьте поставщика, а затем выберите модель классификации ниже. Классификация в облаке требует отдельного согласия.",
+      "局域网 · Key 直连": "LAN · Ключ",
+      "局域网 · VOS 登录": "LAN · Вход в VOS",
+      "VOS 内部": "Внутри VOS",
+      "请将示例地址替换为客户端能访问的 VOS 局域网地址，保留对应端口。": "Укажите доступный адрес VOS в локальной сети, сохранив порт.",
+      "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。": "Экспортируйте VOS_USERNAME и VOS_PASSWORD. Получите VOS_TOKEN через jq в том же терминале или используйте имеющийся токен.",
+      "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。": "В доверенной сети задайте личный ключ или ключ модели в API_KEY. Вход в VOS не требуется.",
+      "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。": "Для транскрипции укажите токен пользователя VOS в ACCESS_TOKEN.",
+      "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。": "В сети контейнеров VOS задайте токен VOS или разрешённый ключ в ACCESS_TOKEN.",
+      "指定远端转写节点时，仅支持 VOS 用户令牌。": "Для удалённой транскрипции требуется токен пользователя VOS.",
+      "已指定当前上游，使用模型原生 ID。": "Используются выбранный источник и исходный ID модели."
     }
   },
   "modelhub": {

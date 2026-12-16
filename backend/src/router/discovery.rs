@@ -488,6 +488,74 @@ async fn image_studio(g: &Gateway) {
     }
     g.registry.lock().unwrap().put(u, rows);
 }
+pub(crate) fn ml_model_ids(spec: &Value) -> Vec<String> {
+    ml_models(spec).into_iter().map(|row| row.id).collect()
+}
+
+fn ml_models(spec: &Value) -> Vec<Model> {
+    let mut rows = vec![];
+    if spec["paths"].get("/predict").is_some() {
+        for (name, kind, caps, endpoints) in [
+            (
+                "qwen3-embedding-0.6b",
+                "embedding",
+                vec!["embedding"],
+                vec!["embeddings"],
+            ),
+            (
+                "ViT-B-16-SigLIP2__webli",
+                "embedding",
+                vec!["embedding", "image_embedding", "vision"],
+                vec!["embeddings", "ml/predictions"],
+            ),
+            (
+                "buffalo_l",
+                "vision",
+                vec!["face_recognition", "vision"],
+                vec!["ml/predictions"],
+            ),
+            (
+                "osnet_ain_x1_0",
+                "vision",
+                vec!["person_reid", "vision"],
+                vec!["ml/predictions"],
+            ),
+            (
+                "PP-OCRv5_server",
+                "vision",
+                vec!["ocr", "vision"],
+                vec!["ml/predictions"],
+            ),
+        ] {
+            rows.push(Model {
+                id: name.into(),
+                kind: kind.into(),
+                capabilities: caps.into_iter().map(str::to_owned).collect(),
+                endpoints: endpoints.into_iter().map(str::to_owned).collect(),
+                owned_by: "immich-ml-server".into(),
+                ..Default::default()
+            });
+        }
+    }
+    if spec["paths"].get("/api/v1/video/structure").is_some()
+        && spec["paths"]
+            .get("/api/v1/video/structure/tasks/{task_id}")
+            .is_some()
+    {
+        rows.push(Model {
+            id: "video-structure".into(),
+            kind: "video".into(),
+            capabilities: vec!["video_structure".into()],
+            endpoints: vec![
+                "ml/video/structure".into(),
+                "ml/video/structure/tasks".into(),
+            ],
+            ..Default::default()
+        });
+    }
+    rows
+}
+
 async fn ml_server(g: &Gateway) {
     for base in env(
         "V_ROUTER_ML_SERVER_URLS",
@@ -506,66 +574,7 @@ async fn ml_server(g: &Gateway) {
         let Some(spec) = get(g, format!("{base}/openapi.json"), None).await else {
             continue;
         };
-        let mut rows = vec![];
-        if spec["paths"].get("/predict").is_some() {
-            for (name, kind, caps, endpoints) in [
-                (
-                    "qwen3-embedding-0.6b",
-                    "embedding",
-                    vec!["embedding"],
-                    vec!["embeddings"],
-                ),
-                (
-                    "ViT-B-16-SigLIP2__webli",
-                    "embedding",
-                    vec!["embedding", "image_embedding", "vision"],
-                    vec!["embeddings", "ml/predictions"],
-                ),
-                (
-                    "buffalo_l",
-                    "vision",
-                    vec!["face_recognition", "vision"],
-                    vec!["ml/predictions"],
-                ),
-                (
-                    "osnet_ain_x1_0",
-                    "vision",
-                    vec!["person_reid", "vision"],
-                    vec!["ml/predictions"],
-                ),
-                (
-                    "PP-OCRv5_server",
-                    "vision",
-                    vec!["ocr", "vision"],
-                    vec!["ml/predictions"],
-                ),
-            ] {
-                rows.push(Model {
-                    id: name.into(),
-                    kind: kind.into(),
-                    capabilities: caps.into_iter().map(str::to_owned).collect(),
-                    endpoints: endpoints.into_iter().map(str::to_owned).collect(),
-                    owned_by: "immich-ml-server".into(),
-                    ..Default::default()
-                });
-            }
-        }
-        if spec["paths"].get("/api/v1/video/structure").is_some()
-            && spec["paths"]
-                .get("/api/v1/video/structure/tasks/{task_id}")
-                .is_some()
-        {
-            rows.push(Model {
-                id: "video-structure".into(),
-                kind: "video".into(),
-                capabilities: vec!["video_structure".into()],
-                endpoints: vec![
-                    "ml/video/structure".into(),
-                    "ml/video/structure/tasks".into(),
-                ],
-                ..Default::default()
-            });
-        }
+        let rows = ml_models(&spec);
         let u = Upstream {
             id: "app-ml-server".into(),
             name: "ML Server".into(),

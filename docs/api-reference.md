@@ -776,3 +776,21 @@ A failed inference probe displays the failure instead of a green running badge. 
 在「资源与任务 → 任务管理」点击状态、应用或节点筛选已加载任务，选择任务名称查看事件和执行记录。按状态取消、重试或删除已停止的记录。「状态与统计」分开展示业务上报与近 24 小时的执行统计。仅上报不会创建任务。转写、索引、视觉等任务都可接入，执行需要已登记的执行器。打开「API 文档 → 任务调度与状态上报」查看接入示例、权限和错误处理。接口与权限不变。
 
 In Resources & Tasks → Task management, filter loaded jobs by status, app or node. Select a name to inspect events and attempts. Cancel, retry or delete stopped records as permitted by state. Status & statistics separates business reports from 24-hour execution statistics. Reporting alone does not submit work. Transcription, indexing and vision jobs all use registered executors. Open API docs → Task scheduling and status reports for examples, permissions and troubleshooting. API contracts and permissions are unchanged.
+
+### 模型与上游 → 调用方式 / Models & Providers → API usage
+
+- 局域网 Key 直连 / Direct LAN key — `http://<vos-host>:<gateway-port>/v1` (default 22888). Use a personal key or an authorized model key on a trusted network. 在可信网络将个人 Key 或对应模型 Key 设为 `API_KEY`。无需 VOS 登录。直连网关仍执行调度准入。Direct gateway access still enforces scheduling.
+- 局域网 VOS 登录 / VOS login — POST JSON to the VOS origin at `/v1000/user/login` with string fields `username`, `password`, `application: "nas"`. Use the returned `data.access_token` as a Bearer token for `/api/com.ictrek.v-scheduler/v1`. 通过可信 HTTPS 地址登录 VOS，取返回值作为令牌。已有有效令牌时可跳过登录。Skip login with an existing token.
+- VOS 内部 / Inside VOS — `http://v-scheduler:8080/v1` on the container network. 容器内使用 VOS 令牌或已授权的 Key。Use a VOS token or authorized key. V-Voice 专用远端转写接口仅接受 VOS 用户令牌。The dedicated remote V-Voice transcription route requires a VOS user token.
+
+使用弹窗生成的原生模型 ID 和 X-VRouter-Upstream，不要混用不同来源的凭据。Use the generated native model ID and X-VRouter-Upstream header together. For example / 例如
+
+```sh
+curl --fail-with-body -sS 'http://<vos-host>:22888/v1/embeddings' \
+  -H "Authorization: Bearer $API_KEY" -H 'X-VRouter-Upstream: app-ml-server' \
+  -H 'Content-Type: application/json' -d '{"model":"qwen3-embedding-0.6b","input":"Example text"}'
+```
+
+本机 ML Server 经安装、服务和容量检查后自动建立模型绑定，初始预留 4096 MiB 内存，独立 GPU 另预留 4096 MiB 显存。统一内存不重复计算。管理员自定义调度配置优先。503 的 SCHEDULER_BINDING_MISSING、SCHEDULER_BINDING_INVALID 和 MODEL_BINDING_PENDING 均发生在准入前，请检查节点心跳、资源预算和执行器。调用方应保留 error.code、error.message 与 X-Request-ID。网关默认不等待，已认证调用方可设置 X-VScheduler-Queue-Wait-Seconds（整数 0–300 秒）。试聊等待上限 120 秒，排队时显示序号和原因。QUEUE_FULL 表示未入队，QUEUE_TIMEOUT 表示等待超时。
+
+Local ML Server bindings require verified installation, service identity and node capacity. The initial estimate reserves 4096 MiB RAM and, on discrete GPUs, 4096 MiB VRAM. Unified memory counts once. Explicit scheduler configuration takes precedence. HTTP 503 SCHEDULER_BINDING_MISSING, SCHEDULER_BINDING_INVALID and MODEL_BINDING_PENDING occur before admission. Check node heartbeat, resource budget and executor. Retain error.code, error.message and X-Request-ID. The gateway defaults to no wait. Authenticated callers may set X-VScheduler-Queue-Wait-Seconds (integer 0–300). The playground waits up to 120 seconds and shows queue position and reason. QUEUE_FULL rejects entry. QUEUE_TIMEOUT ends the wait.

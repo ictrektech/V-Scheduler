@@ -343,6 +343,7 @@ pub(super) fn resume(g: Arc<Gateway>) -> Vec<tokio::task::JoinHandle<()>> {
         let binding = match upstream {
             "app-v-voice" => root.join("voice-scheduler.local.json"),
             "app-image-studio" => root.join("app-bindings/image-studio.json"),
+            "app-ml-server" if !root.join("scheduler.local.json").exists() => root.join("app-bindings/ml-server.json"),
             "app-v-music" => root.join("app-bindings/v-music.json"),
             _ => root.join("scheduler.local.json"),
         };

@@ -12,6 +12,7 @@ mod anthropic_bridge;
 mod bridge;
 mod browser_session;
 mod discovery;
+pub(crate) use discovery::ml_model_ids;
 mod domains;
 mod jobs;
 mod lease;

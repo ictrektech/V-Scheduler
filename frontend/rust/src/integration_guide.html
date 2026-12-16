@@ -13,6 +13,7 @@
   <h3>{@label:本地与云端模型@}</h3>
   <p>{@label:本地和纳管远端模型先取得资源许可；云端供应商模型不占本地资源预约。资源忙时遵守重试提示，不能绕过网关直接启动同一次计算。@}</p>
   <h3 id="integration-keys" tabindex="-1">{@label:API Key 设置与修改@}</h3>
+  <p>{@label:在「模型与上游 → 调用方式」选择局域网 Key 直连、VOS 登录或 VOS 内部。登录用 POST /v1000/user/login 获取 data.access_token，经 /api/com.ictrek.v-scheduler/v1 调用。个人或模型 Key 直连网关 /v1。本机 ML Server 自动按节点容量建立默认绑定，初始内存预算为 4 GiB，可在模型设置调整。试聊排队时显示位置。503 SCHEDULER_BINDING_MISSING 表示请求未排队，请核对节点、资源与服务状态。接口和权限不变。@}</p>
   <p>{@label:在顶栏「API Key → 个人 Key」管理本人凭据。在「模型与上游 → 模型访问 Key」管理所选模型的凭据。两处都可命名、设置有效期、生成多把 Key 并按行撤销。复制生成结果中的 Base URL、Key 和模型 ID。完整 Key 只显示一次。@}</p>
   <p>{@label:从远程入口打开时，将 Base URL 的主机名改成客户端可访问的 VOS 局域网地址。@}</p>
   <p>{@label:个人 Key 继承所属 VOS 用户的模型权限；模型专用 Key 仅授权指定模型。两者只允许推理和模型发现。创建、设置与撤销 Key 使用 VOS 账户 token，不能使用另一把 Key 代替。VOS 用户鉴权继续支持，不需要同时发送 token 和 Key。@}</p>

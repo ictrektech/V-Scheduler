@@ -2887,5 +2887,77 @@
   "OpenAI Decisions 使用原生 Decisions 接口，Jev 使用 System One 接口。先添加对应上游，再在下方选择分类模型；云端分类需要单独许可。": {
     "en": "OpenAI Decisions uses the native Decisions API; Jev uses System One. Add the provider, then select its classifier model below. Cloud classification requires separate consent.",
     "zh-TW": "OpenAI Decisions 使用原生 Decisions 介面，Jev 使用 System One 介面。先新增對應上游，再於下方選擇分類模型；雲端分類需要單獨許可。"
+  },
+  "局域网 · Key 直连": {
+    "en": "LAN · Direct key",
+    "zh-TW": "區域網路 · Key 直連"
+  },
+  "局域网 · VOS 登录": {
+    "en": "LAN · VOS login",
+    "zh-TW": "區域網路 · VOS 登入"
+  },
+  "VOS 内部": {
+    "en": "Inside VOS",
+    "zh-TW": "VOS 內部"
+  },
+  "请将示例地址替换为客户端能访问的 VOS 局域网地址，保留对应端口。": {
+    "en": "Replace the example host with a reachable VOS LAN address and keep the corresponding port.",
+    "zh-TW": "請將範例主機替換為可連線的 VOS 區域網路位址，保留對應連接埠。"
+  },
+  "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。": {
+    "en": "Export VOS_USERNAME and VOS_PASSWORD. Use jq to obtain VOS_TOKEN and run the request in the same shell. Skip login if you have a token.",
+    "zh-TW": "匯出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登入取得 VOS_TOKEN，在同一終端機呼叫。已有權杖可跳過登入。"
+  },
+  "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。": {
+    "en": "Set API_KEY to a personal key or a key for this model. Use only on a trusted LAN. No VOS login required.",
+    "zh-TW": "將 API_KEY 設為個人 Key 或該模型的存取 Key。僅在可信區域網路使用，無需登入 VOS。"
+  },
+  "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。": {
+    "en": "Set ACCESS_TOKEN to a VOS user token for this transcription endpoint.",
+    "zh-TW": "此轉寫介面僅接受 VOS 使用者權杖，請設為 ACCESS_TOKEN。"
+  },
+  "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。": {
+    "en": "On the VOS container network, set ACCESS_TOKEN to a VOS token or an authorized gateway key.",
+    "zh-TW": "在 VOS 容器網路內，將 ACCESS_TOKEN 設為 VOS 權杖或已授權的閘道 Key。"
+  },
+  "指定远端转写节点时，仅支持 VOS 用户令牌。": {
+    "en": "Remote transcription requires a VOS user token.",
+    "zh-TW": "指定遠端轉寫節點時僅支援 VOS 使用者權杖。"
+  },
+  "已指定当前上游，使用模型原生 ID。": {
+    "en": "This request pins the selected upstream and uses its native model ID.",
+    "zh-TW": "已指定目前上游，使用模型原生 ID。"
+  },
+  "排队中": {
+    "en": "Queued",
+    "zh-TW": "排隊中"
+  },
+  "缺少资源绑定，未排队。请检查执行节点是否在线、资源是否足够，以及模型是否已绑定执行器。": {
+    "en": "No resource binding. Not queued. Check node health, capacity and executor binding.",
+    "zh-TW": "缺少資源繫結，未排隊。請檢查節點狀態、容量及執行器。"
+  },
+  "资源绑定无效，未排队。请管理员核对上游地址并重新绑定。": {
+    "en": "Invalid binding. Not queued. Ask an administrator to verify the upstream and rebind.",
+    "zh-TW": "資源繫結無效，未排隊。請管理員核對上游並重新繫結。"
+  },
+  "模型资源尚未就绪，未排队。请等待自动发现并检查节点容量。": {
+    "en": "Model resources pending. Not queued. Wait for discovery and check node capacity.",
+    "zh-TW": "模型資源尚未就緒，未排隊。請等待自動探索並檢查節點容量。"
+  },
+  "模型资源策略未获批，未排队。请管理员检查模型预算。": {
+    "en": "Resource policy not approved. Not queued. Ask an administrator to check the budget.",
+    "zh-TW": "資源策略未獲核准，未排隊。請管理員檢查預算。"
+  },
+  "排队超时，未开始推理。请稍后重试。": {
+    "en": "Queue timeout. Inference did not start. Retry later.",
+    "zh-TW": "排隊逾時，未開始推理。請稍後再試。"
+  },
+  "队列已满，未排队。请稍后重试。": {
+    "en": "Queue full. Not queued. Retry later.",
+    "zh-TW": "佇列已滿，未排隊。請稍後再試。"
+  },
+  "可用内存不足，请卸载空闲模型或选择更小的模型配置": {
+    "en": "Insufficient memory. Unload idle models or reduce model size or context.",
+    "zh-TW": "可用記憶體不足，請卸載閒置模型或縮小模型與上下文。"
   }
 }

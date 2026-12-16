@@ -561,3 +561,12 @@ th { background:#f3f6fc;color:#536783;font-weight:650 }
 @media(prefers-reduced-motion:reduce) {
   .shell :is(.btn,button,tbody tr,.catalog-group>summary::after) { transition:none }
 }
+
+#modelCallDialog { width:min(760px,calc(100vw - 24px)); max-height:90vh; overflow:auto }
+#modelCallModes { display:flex; flex-wrap:wrap; gap:4px; margin:16px 0 12px; padding:4px; background:#eef2fa; border-radius:12px }
+#modelCallModes button { flex:1 0 auto; border:none; border-radius:9px; background:transparent; padding:9px 12px; font:inherit; font-weight:600; color:#405273; cursor:pointer }
+#modelCallModes button[aria-pressed=true] { background:var(--ws-blue,#4054cc); color:white }
+#modelCallModes button:disabled { opacity:.6; cursor:not-allowed }
+#modelCallExamples h4 { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; overflow-wrap:anywhere }
+#modelCallExamples pre { margin:0; line-height:1.55; font-size:13px; background:#f3f6fc; color:#1e3256 }
+#modelCallHostHint { color:#905414 }

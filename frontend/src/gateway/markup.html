@@ -372,8 +372,13 @@
     <p class="mono" id="modelCallName"></p>
     <p class="hint" id="modelCallHint"></p>
     <p class="hint" id="modelCallPlacementField" hidden><span>执行节点</span> · <strong id="modelCallPlacementName"></strong></p>
-    <p class="hint" id="modelCallAuthHint">ACCESS_TOKEN 可填写 VOS 账户 token、个人 Key 或模型访问 Key；public 模型也接受不带 Key 或任意 Key。</p>
-    <p class="hint"><span>局域网调用</span> <code id="modelCallLAN"></code></p>
+    <div id="modelCallModes" role="group" aria-labelledby="modelCallTitle">
+      <button type="button" data-mode="key">局域网 · Key 直连</button>
+      <button type="button" data-mode="vos">局域网 · VOS 登录</button>
+      <button type="button" data-mode="internal">VOS 内部</button>
+    </div>
+    <p class="hint" id="modelCallAuthHint"></p>
+    <p class="hint" id="modelCallHostHint" hidden>请将示例地址替换为客户端能访问的 VOS 局域网地址，保留对应端口。</p>
     <p class="hint" id="modelCallNoExample">该模型接口的请求字段请查阅 API 文档。</p>
     <p class="mono" id="modelCallDeclared"></p>
     <div id="modelCallExamples" class="model-call-examples"></div>

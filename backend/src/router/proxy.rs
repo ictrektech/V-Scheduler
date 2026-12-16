@@ -788,7 +788,15 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     let approval = if compute_deployment_id.is_some() {
         None
     } else {
-        lease::approval(&g, &u, &native, method.as_str(), &suffix, is_websocket)?
+        lease::approval(&g, &u, &native, method.as_str(), &suffix, is_websocket)
+            .map_err(|mut failure| {
+                failure.upstream = Some(u.id.clone());
+                if failure.status == StatusCode::SERVICE_UNAVAILABLE {
+                    failure.message = format!("{} / {}: {}. Request was not queued or sent to the upstream.",
+                        u.id, native, failure.message);
+                }
+                failure
+            })?
     };
     let asynchronous = jobs::creation(&u, &suffix, &value, method.as_str());
     let native_ollama_responses = method == "POST" && suffix == "/responses"

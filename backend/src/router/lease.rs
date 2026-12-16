@@ -435,15 +435,39 @@ pub(super) fn approval(
         cfg
     } else {
         let configured = env("V_ROUTER_SCHEDULER_CONFIG", "");
-        let path = if configured.is_empty() {
+        let default_path = configured.is_empty();
+        let path = if default_path {
             root.join("scheduler.local.json")
         } else {
             PathBuf::from(configured)
         };
-        if !path.exists() && !required {
-            return Ok(None);
+        if !path.exists() && u.id == "app-ml-server" && u.source == "ml-server"
+            && u.protocol == "ml_server" && u.base_url == "http://ml-server:3003"
+            && default_path
+        {
+            let snapshot = root.join("app-bindings/ml-server.json");
+            let cfg = bounded_config(g, &snapshot).map_err(|mut err| {
+                if !snapshot.exists() {
+                    err.message = "automatic resource binding is not ready. Check local node heartbeat, CPU/GPU capacity and ML Server installation, then retry".into();
+                }
+                err
+            })?;
+            let policy = &cfg["models"][&key];
+            if cfg["require_model_policy"] != true || policy["upstream_url"] != u.base_url
+                || !text(policy,"executor_id").starts_with("app-gateway-ml-server-")
+                || policy["mode"] != "permit"
+            {
+                let mut error = Failure::new(503, "waiting for an approved ML Server executor. Check resource bindings");
+                error.code = Some("MODEL_BINDING_PENDING".into());
+                return Err(error);
+            }
+            cfg
+        } else {
+            if !path.exists() && !required {
+                return Ok(None);
+            }
+            bounded_config(g, &path)?
         }
-        bounded_config(g, &path)?
     };
     if text(&config, "token").len() < 32 {
         return Err(Failure::new(503, "invalid scheduler identity"));
@@ -893,6 +917,33 @@ pub(super) fn resume(
 #[cfg(test)]
 mod binding_error_tests {
     use super::*;
+    #[test]
+    fn ml_budget_only_applies_to_discovered_local_models() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = super::super::tests::temp();
+        let g = super::super::tests::gateway(&root, Router::new());
+        let mut u = Upstream {
+            id: "app-ml-server".into(), source: "ml-server".into(),
+            protocol: "ml_server".into(), base_url: "http://ml-server:3003".into(),
+            kind: "local".into(), ..Default::default()
+        };
+        let probe = |u: &Upstream, model: &str| approval(&g, u, model, "POST", "/embeddings", false);
+        assert_eq!(probe(&u, "demo").err().unwrap().code.as_deref(), Some("SCHEDULER_BINDING_MISSING"));
+        let dir = root.join("app-bindings");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ml-server.json");
+        let cfg = json!({"token":"a".repeat(64),"require_model_policy":true,"models":{
+            "app-ml-server/demo":{"mode":"permit","upstream_url":u.base_url,"executor_id":"app-gateway-ml-server-test"}
+        }});
+        std::fs::write(&path, cfg.to_string()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(matches!(probe(&u, "demo"), Ok(Some(_))));
+        assert_eq!(probe(&u, "other").err().unwrap().code.as_deref(), Some("MODEL_BINDING_PENDING"));
+        u.base_url = "http://other:3003".into();
+        assert!(!matches!(probe(&u, "demo"), Ok(Some(_))));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn missing_and_invalid_bindings_have_actionable_distinct_codes() {
         let root = super::super::tests::temp();
