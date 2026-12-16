@@ -91,7 +91,10 @@ VOS_TOKEN=$(
             "/videos/generations",
             json!({"prompt":"A mountain at sunrise"}),
         ),
-        ("/audio/speech", json!({"input":"Hello","voice":"alloy"})),
+        (
+            "/audio/speech",
+            json!({"input":"Hello","voice":if upstream_id == "app-v-voice" { "default" } else { "alloy" }}),
+        ),
         ("/moderations", json!({"input":"Example text"})),
         (
             "/systemone",
@@ -167,6 +170,9 @@ VOS_TOKEN=$(
                 "-H {}",
                 shell(&format!("X-VRouter-Upstream: {upstream_id}"))
             ));
+        }
+        if path == "/audio/speech" {
+            command.push("--output speech.mp3".into());
         }
         command.extend(fields);
         examples.push(json!({"title":title,"command":command.join(" \\\n  ")}));
@@ -276,6 +282,20 @@ mod tests {
                 );
                 assert!(cmd.contains("native") && !cmd.contains("ml/native"));
             }
+        }
+    }
+
+    #[test]
+    fn local_speech_uses_provider_default_without_prompting_apps() {
+        for mode in ["key", "vos", "internal"] {
+            let result = render(&json!({
+                "mode":mode,
+                "model":{"id":"tts","qualified":"v-voice/tts","upstream_id":"app-v-voice","endpoints":["audio/speech"]},
+                "upstream":{"protocol":"openai"}
+            }));
+            let cmd = field(&result["examples"][0]["command"]);
+            assert!(cmd.contains(r#""voice":"default""#) && cmd.contains("--output speech.mp3"));
+            assert!(!cmd.contains("read ") && !cmd.contains("alloy"));
         }
     }
 

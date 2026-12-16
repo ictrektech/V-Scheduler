@@ -108,6 +108,13 @@ pub(super) async fn json_request(
     }
     if !status.is_success() {
         let mut failure = Failure::new(status.as_u16(), "upstream request failed");
+        if exchange.u.id == "app-image-studio" && exchange.u.base_url == "http://image-studio-backend:5000"
+            && status == StatusCode::UNPROCESSABLE_ENTITY
+            && serde_json::from_slice::<Value>(&bytes).is_ok_and(|body| body["detail"] == "Runtime parameters are not calibrated for this model")
+        {
+            failure = Failure::new(422, "Image Studio rejected these parameters before scheduling. Check reference image support and model calibration on this node.");
+            failure.code = Some("IMAGE_PARAMETERS_NOT_CALIBRATED".into());
+        }
         if explicit_image_placement && status == StatusCode::CONFLICT
             && serde_json::from_slice::<Value>(&bytes).is_ok_and(|body| body["detail"] == "COMPUTE_MODEL_NOT_REGISTERED")
         {
@@ -565,14 +572,26 @@ async fn image(
         return Err(Failure::new(400, "prompt is required"));
     }
     let journal = jobs::prepare(&e, format!("{api}/generate"), &headers)?;
-    let (status, job) = json_request(
+    let (status, job) = match json_request(
         &e,
         axum::http::Method::POST,
         format!("{api}/generate"),
         &headers,
         Some(payload),
     )
-    .await?;
+    .await {
+        Ok(result) => result,
+        Err(error) if error.code.as_deref() == Some("IMAGE_PARAMETERS_NOT_CALIBRATED") => {
+            if let Some(lease) = e.lease.as_mut() {
+                lease.complete("image_validation_rejected");
+                if lease.release_confirmed("image_validation_rejected").await {
+                    if let Some(record) = &journal { jobs::remove(&g, record); }
+                }
+            }
+            return Err(error);
+        }
+        Err(error) => return Err(error),
+    };
     e.status = status.as_u16();
     jobs::receipt(&mut e, journal, &job).await?;
     Ok((StatusCode::ACCEPTED,Json(json!({"id":job["job_id"],"object":"image_studio.generation.job","status":job["status"],"model":e.native,"image_studio_job":job}))).into_response())

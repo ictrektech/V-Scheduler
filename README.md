@@ -626,6 +626,8 @@ Auto 选用 Ollama 时默认关闭隐式思考，让输出 token 用于正文。
 
 先进入 Bash（fish、zsh 请先运行 bash），安装 jq 和 curl。已有 VOS_TOKEN 可直接执行模型命令。否则任选一种登录，命令原样复制。交互登录按提示输入账号和密码（不回显）。脚本登录由环境注入 VOS_USERNAME 和 VOS_PASSWORD。看到 VOS login OK 后在同一终端调用。自签名证书需先信任或设置 VOS_TLS=(--cacert /证书实际路径)。
 
+文件上传时保留 @，替换后面的文件名。V-Voice 合成示例使用默认音色，输出到当前目录的 speech.mp3，会覆盖同名文件。Image Studio 的 Jetson Thor、Orin 和 CPU 配置自动匹配原有校准记录，仍需硬件与执行参数一致。已校准的本机模型仅在支持参考图时提供编辑示例。收到 422 IMAGE_PARAMETERS_NOT_CALIBRATED 时请核对节点校准参数或改用文生图。
+
 应用间非交互调用。在 VOS 容器网络中，由调用应用注入 ACCESS_TOKEN（VOS 用户令牌或已授权的网关 Key）。保留变量名，无需在终端登录。
 
 界面顶栏「API Key」支持生成、列出和撤销个人 Key。模型设置中的「模型访问 Key」可为所选模型生成多把具名 Key、设置有效期并逐把撤销。已有 Key 升级后继续有效。 由 VOS 应用身份注册或配置的模型，由当前 VOS 管理员签发并管理专用 Key。 V-Voice 执行位置查询被拒绝时，模型列表和 Key 管理继续使用当前 VOS 登录会话。生成或设置成功后，可复制 OpenAI 兼容客户端需要的局域网 Base URL、API Key 和完整模型 ID。通过远程入口访问 VOS 时，将 Base URL 的主机改为客户端可达的局域网地址。外部 Agent 仅填写 V-Scheduler 的 Key 即可推理；VOS token 鉴权继续支持。个人 Key 跟随所属 VOS 用户的模型权限，模型 Key 仅授权指定模型；Key 不能管理配置。

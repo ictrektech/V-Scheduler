@@ -451,6 +451,35 @@ pub(super) async fn vsub(g: &Gateway, token: &str, id: &Identity) {
     }
     remove(g, &upstream);
 }
+fn filter_image_references(rows: &mut [Model], binding: &Value) {
+    let Some(allowed) = binding["reference_models"].as_array() else { return };
+    for model in rows {
+        if binding["models"][format!("app-image-studio/{}", model.id)]["mode"] == "delegated"
+            && !allowed.iter().any(|id| id == &model.id)
+        {
+            model.endpoints.retain(|path| path != "images/edits");
+            model.capabilities.retain(|cap| !matches!(cap.as_str(),
+                "image_edit" | "img2img" | "image2image" | "image_to_image" | "edit"));
+        }
+    }
+}
+
+#[test]
+fn reference_images_require_matching_calibration() {
+    let mut rows = [Model { id: "test".into(), endpoints: vec!["images/generations".into(), "images/edits".into()],
+        capabilities: vec!["image_edit".into()], ..Default::default() }];
+    let mut cfg = json!({"models":{"app-image-studio/test":{"mode":"delegated"}}});
+    filter_image_references(&mut rows, &cfg);
+    assert_eq!(rows[0].endpoints.len(), 2);
+    cfg["reference_models"] = json!(["test"]);
+    filter_image_references(&mut rows, &cfg);
+    assert_eq!(rows[0].endpoints.len(), 2);
+    cfg["reference_models"] = json!([]);
+    filter_image_references(&mut rows, &cfg);
+    assert_eq!(rows[0].endpoints, ["images/generations"]);
+    assert!(rows[0].capabilities.is_empty());
+}
+
 async fn image_studio(g: &Gateway) {
     let base = env(
         "V_ROUTER_IMAGE_STUDIO_URL",
@@ -470,7 +499,14 @@ async fn image_studio(g: &Gateway) {
         remove(g, "app-image-studio");
         return;
     };
-    let rows = image_models(&doc);
+    let mut rows = image_models(&doc);
+    if base == "http://image-studio-backend:5000" {
+        if let Some(root) = g.state_path.parent() {
+            if let Ok(binding) = private_json(&root.join("app-bindings/image-studio.json"), 262144) {
+                filter_image_references(&mut rows, &binding);
+            }
+        }
+    }
     let u = Upstream {
         id: "app-image-studio".into(),
         name: "Image Studio".into(),

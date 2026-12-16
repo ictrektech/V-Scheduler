@@ -650,6 +650,14 @@ const app = {
       copy.onclick = () => this.copyText(example.command);
       title.append(copy);
       section.append(title, pre);
+      if (example.command.includes("--output speech.mp3") || /@(image[.]png|audio[.]wav)/.test(example.command)) {
+        const note = document.createElement("p");
+        note.className = "hint";
+        note.textContent = VRouterI18n.t(example.command.includes("--output speech.mp3")
+          ? "输出保存到当前目录的 speech.mp3，已有文件会被覆盖。"
+          : "将 @ 后的文件名替换为本地文件路径，保留 @。");
+        section.insertBefore(note, pre);
+      }
       output.append(section);
     }
     $("modelCallName").textContent = [model.name || qualified, upstream?.name || model.upstream_name].filter(Boolean).join(" · ");

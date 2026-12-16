@@ -56,7 +56,7 @@ fn save_locked(g: &Gateway, job: &Value) -> Api<()> {
     }
     Ok(())
 }
-fn remove(g: &Gateway, job: &Value) {
+pub(super) fn remove(g: &Gateway, job: &Value) {
     let id = text(job, "permit_id");
     if !id.is_empty() && !id.contains(['/', '\\']) {
         let _ = std::fs::remove_file(root(g).join(format!("{id}.json")));

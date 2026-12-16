@@ -78,6 +78,17 @@ fn execution_settings_match(application: Application, expected: &Value, actual: 
     expected == actual
 }
 
+// Image Studio reports canonical VOS names. Its measured policies use the original names.
+fn calibration_profile(application: Application, profile: &str) -> &str {
+    match (application.slug, profile) {
+        ("image-studio", "jetson-thor") => "thor",
+        ("image-studio", "jetson-orin") => "l4t",
+        ("image-studio", "amd-cpu") => "amd",
+        ("image-studio", "arm-cpu") => "arm",
+        _ => profile,
+    }
+}
+
 fn supported_profile(application: Application, profile: &str) -> bool {
     let profiles: &[&str] = if application.slug == "desensitize" || application.native_permit_only {
         &[
@@ -103,6 +114,7 @@ pub(super) fn remote_image_approval(
     approvals: &Value,
 ) -> Option<(String, Value)> {
     let application = APPLICATIONS.iter().copied().find(|application| application.slug == "image-studio")?;
+    let profile = calibration_profile(application, profile);
     if !supported_profile(application, profile) || contract["protocol_version"] != 1
         || approvals["protocol_version"] != 1 {
         return None;
@@ -370,6 +382,7 @@ fn build(
     if application.asynchronous {
         reference_models.sort();
         state["binding"]["reference_models"] = json!(reference_models);
+        state["gateway"]["reference_models"] = json!(reference_models);
     }
     if application.native_permit_only {
         state["binding"]["url"] = json!("http://v-scheduler:8080/scheduler/api/v1");
@@ -663,6 +676,7 @@ async fn reconcile(
     let profile = installed["data"]["configs_current"]["VOS_APP_PROFILES"]
         .as_str()
         .context("actual application installation profile required")?;
+    let profile = calibration_profile(application, profile);
     ensure!(
         supported_profile(application, profile),
         "unsupported application profile"
@@ -897,6 +911,19 @@ mod tests {
     }
 
     #[test]
+    fn image_profile_aliases_preserve_hardware_boundaries() {
+        let image = APPLICATIONS[2];
+        for (name, expected) in [
+            ("jetson-thor", "thor"), ("jetson-orin", "l4t"),
+            ("amd-cpu", "amd"), ("arm-cpu", "arm"),
+            ("dgx-spark", "dgx-spark"), ("amd-cuda", "amd-cuda"),
+        ] {
+            assert_eq!(calibration_profile(image, name), expected);
+            assert_eq!(calibration_profile(APPLICATIONS[0], name), name);
+        }
+    }
+
+    #[test]
     fn target_application_profiles_are_not_scheduler_profile_names() {
         let music = APPLICATIONS[0];
         let desensitize = APPLICATIONS[1];
@@ -1013,6 +1040,7 @@ mod tests {
         ]});
         let state = build(app, "node", &capacity, &Resources::default(), "thor", &json!({}), &contract, &approvals, None).unwrap();
         assert_eq!(state["binding"]["reference_models"], json!(["alpha-model", "reference-model"]));
+        assert_eq!(state["gateway"]["reference_models"], state["binding"]["reference_models"]);
         let mut reordered = approvals.clone();
         reordered["approvals"].as_array_mut().unwrap().reverse();
         let next = build(app, "node", &capacity, &Resources::default(), "thor", &json!({}), &contract, &reordered, Some(&state)).unwrap();
