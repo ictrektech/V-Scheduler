@@ -20,6 +20,334 @@
     }
   ],
   "paths": {
+    "/deployment-policies": {
+      "get": {
+        "summary": "List approved executor policies / 查看已批准执行器的部署策略",
+        "description": "Admin only / 仅管理员",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List approved executor policies / 查看已批准执行器的部署策略",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "executor_id": {
+                                "type": "string"
+                              },
+                              "model_id": {
+                                "type": "string"
+                              },
+                              "deployment_id": {
+                                "type": "string"
+                              },
+                              "app_id": {
+                                "type": "string"
+                              },
+                              "node_id": {
+                                "type": "string"
+                              },
+                              "direct": {
+                                "type": [
+                                  "boolean",
+                                  "null"
+                                ],
+                                "description": "Null inherits the previous policy / 空值沿用原有策略"
+                              },
+                              "mode": {
+                                "enum": [
+                                  "automatic",
+                                  "calibrated"
+                                ]
+                              },
+                              "capacity": {
+                                "$ref": "#/components/schemas/ResourceBudget"
+                              },
+                              "resources": {
+                                "$ref": "#/components/schemas/ResourceBudget"
+                              },
+                              "default_resources": {
+                                "$ref": "#/components/schemas/ResourceBudget"
+                              }
+                            },
+                            "required": [
+                              "executor_id",
+                              "model_id",
+                              "deployment_id",
+                              "app_id",
+                              "node_id",
+                              "direct",
+                              "mode",
+                              "capacity",
+                              "resources",
+                              "default_resources"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要登录"
+          },
+          "403": {
+            "description": "Admin required / 需要管理员权限"
+          },
+          "503": {
+            "description": "Controller storage unavailable / 存储不可用"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update one binding for future assignments / 更新单个绑定，对后续分配生效",
+        "description": "Admin only / 仅管理员",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Update one binding for future assignments / 更新单个绑定，对后续分配生效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "executor_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "executor_id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要登录"
+          },
+          "403": {
+            "description": "Admin required / 需要管理员权限"
+          },
+          "503": {
+            "description": "Controller storage unavailable / 存储不可用"
+          },
+          "400": {
+            "description": "Malformed JSON / JSON 格式错误"
+          },
+          "415": {
+            "description": "Expected JSON / 需要 JSON"
+          },
+          "409": {
+            "description": "BACKEND_STATE_CONFLICT: reload the binding / 重新获取绑定"
+          },
+          "422": {
+            "description": "Invalid selection or budget / 无效操作或预算"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "executor_id": {
+                    "type": "string"
+                  },
+                  "model_id": {
+                    "type": "string"
+                  },
+                  "deployment_id": {
+                    "type": "string"
+                  },
+                  "direct": {
+                    "type": "boolean"
+                  },
+                  "resources": {
+                    "type": "object",
+                    "properties": {
+                      "cpu_millicores": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "memory_mib": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "gpu_slots": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "gpu_memory_mib": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "cpu_millicores",
+                      "memory_mib",
+                      "gpu_slots",
+                      "gpu_memory_mib"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "restore": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "executor_id",
+                  "model_id",
+                  "deployment_id"
+                ],
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "direct"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "resources"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "restore"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Choose direct (skip soft pressure only), resources within available capacity retaining GPU slots, or restore the budget. / 任选直接放行（仅跳过软压力）、容量内且保留所需 GPU 槽位的预算、恢复默认预算。"
+        }
+      }
+    },
+    "/deployment-policies/{id}/history": {
+      "get": {
+        "summary": "Last 30 successful attempts, newest first, excluding queue time / 最近 30 次成功执行，倒序，不计排队",
+        "description": "Admin only / 仅管理员",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Last 30 successful attempts, newest first, excluding queue time / 最近 30 次成功执行，倒序，不计排队",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 30,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "duration_ms"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required / 需要登录"
+          },
+          "403": {
+            "description": "Admin required / 需要管理员权限"
+          },
+          "503": {
+            "description": "Controller storage unavailable / 存储不可用"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "executor_id",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/backend-deployments/{id}/model-hub": {
       "get": {
         "summary": "Check read-only Model Hub access / 检查只读 Model Hub",

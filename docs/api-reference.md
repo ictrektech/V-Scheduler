@@ -436,6 +436,9 @@ Base: `http://v-scheduler:38120/api/v1`. [Complete OpenAPI](../api/openapi-v1.js
 | GET | `/backend-deployment-access` | List application grants / 列出应用授权 |
 | GET | `/backend-deployment-access/{app_id}` | Read application backend access / 读取应用后端部署授权 |
 | PUT | `/backend-deployment-access/{app_id}` | Grant application backend access / 设置应用后端部署授权 |
+| GET | `/deployment-policies` | List approved executor policies / 查看已批准执行器的部署策略 |
+| PUT | `/deployment-policies` | Update one binding for future assignments / 更新单个绑定，对后续分配生效 |
+| GET | `/deployment-policies/{id}/history` | Last 30 successful attempts, newest first, excluding queue time / 最近 30 次成功执行，倒序，不计排队 |
 | GET | `/backend-deployments` | List application backend deployments / 列出应用后端部署 |
 | POST | `/backend-deployments` | Deploy an application backend / 创建应用后端部署 |
 | GET | `/backend-deployments/{id}` | Read a backend deployment / 读取一个应用后端部署 |
