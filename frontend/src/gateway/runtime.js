@@ -633,6 +633,12 @@ const app = {
       : placement ? (voice ? placement.node_id : this.studioPlacementName(placement)) : VRouterI18n.t("主节点"));
     const output = $("modelCallExamples");
     output.replaceChildren();
+    if (examples.length) {
+      const fields = document.createElement("p");
+      fields.className = "hint";
+      fields.textContent = VRouterI18n.t("模型、上游和节点参数已按当前选择生成。试跑可保留示例文本，正式调用时换成你的内容。只有看到 <vos-host> 时才需要将它连同尖括号换成 VOS 主机地址。接口和权限不变。");
+      output.append(fields);
+    }
     if (login && examples.length) examples.unshift(
       {title:VRouterI18n.t("交互登录") + " · POST /v1000/user/login", command:login},
       {title:VRouterI18n.t("脚本登录") + " · POST /v1000/user/login", command:scriptLogin}
@@ -649,7 +655,14 @@ const app = {
       copy.textContent = VRouterI18n.t("复制");
       copy.onclick = () => this.copyText(example.command);
       title.append(copy);
-      section.append(title, pre);
+      const help = document.createElement("p");
+      help.className = "call-setup";
+      help.textContent = VRouterI18n.t(example.command === login ? "交互登录｜整段照抄。出现 username 时输入 VOS 用户名，出现 password 时输入密码（不显示）。保留 $user、$pass 和 @-。"
+        : example.command === scriptLogin ? "脚本登录｜在运行脚本的环境中设置两个变量。VOS_USERNAME 填 VOS 用户名，VOS_PASSWORD 由密钥管理工具注入登录密码。env. 表示读取环境变量，变量名不带这个前缀。命令里的 env.VOS_USERNAME 和 env.VOS_PASSWORD 原样保留。"
+        : mode === "vos" ? "登录成功后在同一个 Bash 窗口运行。VOS_TOKEN 已自动填入，保留 $、花括号和 VOS_TLS[@]。"
+        : mode === "key" ? "运行前设置 API_KEY，例如 export API_KEY='你的密钥'。只替换单引号里的“你的密钥”，填个人 Key 或当前模型的访问 Key。下方命令中的 API_KEY 和符号都保留。"
+        : "由调用应用在容器环境中设置 ACCESS_TOKEN，值为上方说明的凭据。命令中保留 ACCESS_TOKEN 和所有符号，全程无需人工输入。");
+      section.append(title, help, pre);
       const video = example.command.includes("/ml/video/structure");
       if (video || example.command.includes("--output speech.mp3") || /@(image[.]png|audio[.]wav)/.test(example.command)) {
         const note = document.createElement("p");

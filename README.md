@@ -626,6 +626,18 @@ Auto 选用 Ollama 时默认关闭隐式思考，让输出 token 用于正文。
 
 先进入 Bash（fish、zsh 请先运行 bash），安装 jq 和 curl。已有 VOS_TOKEN 可直接执行模型命令。否则任选一种登录，命令原样复制。交互登录按提示输入账号和密码（不回显）。脚本登录由环境注入 VOS_USERNAME 和 VOS_PASSWORD。看到 VOS login OK 后在同一终端调用。自签名证书需先信任或设置 VOS_TLS=(--cacert /证书实际路径)。
 
+交互登录｜整段照抄。出现 username 时输入 VOS 用户名，出现 password 时输入密码（不显示）。保留 $user、$pass 和 @-。
+
+脚本登录｜在运行脚本的环境中设置两个变量。VOS_USERNAME 填 VOS 用户名，VOS_PASSWORD 由密钥管理工具注入登录密码。env. 表示读取环境变量，变量名不带这个前缀。命令里的 env.VOS_USERNAME 和 env.VOS_PASSWORD 原样保留。
+
+登录成功后在同一个 Bash 窗口运行。VOS_TOKEN 已自动填入，保留 $、花括号和 VOS_TLS[@]。
+
+运行前设置 API_KEY，例如 export API_KEY='你的密钥'。只替换单引号里的“你的密钥”，填个人 Key 或当前模型的访问 Key。下方命令中的 API_KEY 和符号都保留。
+
+由调用应用在容器环境中设置 ACCESS_TOKEN，值为上方说明的凭据。命令中保留 ACCESS_TOKEN 和所有符号，全程无需人工输入。
+
+模型、上游和节点参数已按当前选择生成。试跑可保留示例文本，正式调用时换成你的内容。只有看到 <vos-host> 时才需要将它连同尖括号换成 VOS 主机地址。接口和权限不变。
+
 文件上传时保留 @，替换后面的文件名。V-Voice 合成示例使用默认音色，输出到当前目录的 speech.mp3，会覆盖同名文件。Image Studio 的 Jetson Thor、Orin 和 CPU 配置自动匹配原有校准记录，仍需硬件与执行参数一致。升级时旧自动执行器缺失的编解码槽位、NPU 槽位和输入带宽按 0 处理，不改变已设限额、手动停用状态或 API。已校准的本机模型仅在支持参考图时提供编辑示例。收到 422 IMAGE_PARAMETERS_NOT_CALIBRATED 时请核对节点校准参数或改用文生图。把 asset_id 的 example 换成视频标识，把 video_path 的 /data/example.mp4 换成 ML Server 可读的数据目录内路径或可访问的视频 URL。
 
 应用间非交互调用。在 VOS 容器网络中，由调用应用注入 ACCESS_TOKEN（VOS 用户令牌或已授权的网关 Key）。保留变量名，无需在终端登录。
