@@ -61,6 +61,15 @@ enum Mode {
         #[arg(long, default_value = "0.0.0.0:6005")]
         listen: String,
     },
+    #[command(hide = true)]
+    PeerAgent {
+        #[arg(long)]
+        directory: PathBuf,
+    },
+    ImportPeer {
+        #[arg(long)]
+        config: PathBuf,
+    },
     Agent {
         #[arg(long)]
         config: PathBuf,
@@ -100,6 +109,7 @@ async fn run(command: Mode) -> anyhow::Result<()> {
             listen,
             ui_dir,
         } => {
+            agent::peers::supervise(&config);
             let shutdown = shutdown_signal();
             tokio::pin!(shutdown);
             let model_hub =
@@ -213,6 +223,8 @@ async fn run(command: Mode) -> anyhow::Result<()> {
             let _aliases = node_backend::start_ollama_aliases().await?;
             modelhub::serve(listen).await
         }
+        Mode::PeerAgent { directory } => agent::peers::run(directory).await,
+        Mode::ImportPeer { config } => agent::peers::import(&config, std::path::Path::new("/config/peer-agents")),
         Mode::Agent { config } => agent::run(config).await,
     }
 }

@@ -1,3 +1,4 @@
+pub(crate) mod peers;
 use crate::model::{Command, Executor};
 use anyhow::{Context, ensure};
 use reqwest::Client;

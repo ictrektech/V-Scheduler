@@ -3,7 +3,7 @@ use anyhow::Context;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-fn write_private(path: &Path, value: &Value) -> anyhow::Result<()> {
+pub(crate) fn write_private(path: &Path, value: &Value) -> anyhow::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let temporary = path.with_extension("pending");

@@ -17,6 +17,14 @@
 
 Under **Node Management → Remote Node Backends**, choose a different host and deploy the backend as a group. Deployment prepares its images automatically. Once the node is ready, manage its weights and models. For target Model Hub reuse, check the hardware Profile and weights in the node settings. [分节点开发与接入 / Remote backend integration](docs/remote-ollama.md)
 
+在「节点管理」查看已授权副节点的心跳和资源采样。应用会随控制器启动已托管的副节点 Agent，进程退出后自动重启，网络恢复后沿用原会话重连。心跳超过 12 秒未更新时暂停新调度。若持续离线，请检查两端应用、网络和节点授权。已撤销的节点不会自动获准。GET /api/v1/nodes 的 heartbeat 和 report.observed_at 分别表示心跳和资源采样时间，接口和权限不变。
+
+In Node Management, check the heartbeat and resource sample for each approved worker. The controller starts managed peer agents, restarts exited processes and reconnects with the existing session after network recovery. New scheduling pauses after 12 seconds without a heartbeat. If a worker stays offline, check both apps, connectivity and node approval. Revoked nodes are never reapproved automatically. GET /api/v1/nodes returns the heartbeat time in heartbeat and the sample time in report.observed_at. APIs and permissions are unchanged.
+
+已有独立 Agent 迁移一次即可。先确认任务已结束并停止原进程，管理员将原配置和同目录的 `journal.json`、`journal.identity.json`（权限 0600）挂载到目标机器的 V-Scheduler 镜像，使用该应用持久化的 `/config`，执行 `v-scheduler import-peer --config /source/agent.json`。保留原控制器地址和证书挂载，勿复制其他机器的凭据。已存在配对、未完成任务、身份不匹配时拒绝导入。后续升级保留 `/config/peer-agents`，无需独立容器。仅启用内置 Agent 的安装使用该目录。
+
+For a one-time migration, drain and stop the old worker. Mount its private config and adjacent `journal.json` and `journal.identity.json` (0600) into the target Scheduler image with the installed app’s persistent `/config`. Run `v-scheduler import-peer --config /source/agent.json` as administrator. Keep the original controller URL and certificate mounts. Never reuse another host’s credentials. Existing pairings, unfinished tasks and mismatched identities are rejected. Embedded agents resume from `/config/peer-agents` across upgrades without a standalone container.
+
 启动分节点 Ollama 模型后，主节点会自动按目标节点容量和权重大小登记资源预算。模型保持加载、权重标识匹配、目标节点调度心跳正常且绑定就绪后，才会出现在可调用目录和 Auto 候选中。停止模型或节点心跳中断后会自动撤出。
 
 After starting an Ollama model on a remote node, the primary registers a resource budget using the target capacity and model weight size. The callable catalog and Auto candidates require the model to be loaded, its weight digest to match, the target node to have a current scheduler heartbeat, and the binding to be ready. Stopping the model or losing the node heartbeat withdraws it automatically.
