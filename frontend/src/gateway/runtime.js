@@ -618,7 +618,7 @@ const app = {
     const origin = needsHost ? "https://<vos-host>:1180" : window.location.origin;
     const base = mode === "vos" ? origin + (bases.same_origin || "/api/com.ictrek.v-scheduler/v1")
       : mode === "key" ? lanBaseURL(bases, needsHost ? "<vos-host>" : hostname) : bases.internal || "http://v-scheduler:8080/v1";
-    const {examples,deployment,voice,pinned,declared,login}=examplesOperation(JSON.stringify({
+    const {examples,deployment,voice,pinned,declared,login,scriptLogin}=examplesOperation(JSON.stringify({
       model,upstream,placement,base,mode,origin,api:base.replace(/\/v1\/?$/, ""),
     }));
     for (const button of $("modelCallModes").querySelectorAll("button")) {
@@ -633,7 +633,10 @@ const app = {
       : placement ? (voice ? placement.node_id : this.studioPlacementName(placement)) : VRouterI18n.t("主节点"));
     const output = $("modelCallExamples");
     output.replaceChildren();
-    if (login && examples.length) examples.unshift({title:"POST /v1000/user/login", command:login});
+    if (login && examples.length) examples.unshift(
+      {title:VRouterI18n.t("交互登录") + " · POST /v1000/user/login", command:login},
+      {title:VRouterI18n.t("脚本登录") + " · POST /v1000/user/login", command:scriptLogin}
+    );
     for (const example of examples) {
       const section = document.createElement("section");
       const title = document.createElement("h4");
@@ -652,11 +655,11 @@ const app = {
     $("modelCallName").textContent = [model.name || qualified, upstream?.name || model.upstream_name].filter(Boolean).join(" · ");
     $("modelCallDeclared").textContent = declared;
     VRouterI18n.bind($("modelCallAuthHint"), "textContent", () => VRouterI18n.t(mode === "vos"
-      ? "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。"
+      ? "先进入 Bash（fish、zsh 请先运行 bash），安装 jq 和 curl。已有 VOS_TOKEN 可直接执行模型命令。否则任选一种登录，命令原样复制。交互登录按提示输入账号和密码（不回显）。脚本登录由环境注入 VOS_USERNAME 和 VOS_PASSWORD。看到 VOS login OK 后在同一终端调用。自签名证书需先信任或设置 VOS_TLS=(--cacert /证书实际路径)。"
       : mode === "key"
       ? "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。"
       : voice ? "此转写接口仅接受 VOS 用户令牌，请将其设为 ACCESS_TOKEN。"
-      : "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。"));
+      : "应用间非交互调用。在 VOS 容器网络中，由调用应用注入 ACCESS_TOKEN（VOS 用户令牌或已授权的网关 Key）。保留变量名，无需在终端登录。"));
     VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(voice
       ? "指定远端转写节点时，仅支持 VOS 用户令牌。"
       : pinned ? "已指定当前上游，使用模型原生 ID。"

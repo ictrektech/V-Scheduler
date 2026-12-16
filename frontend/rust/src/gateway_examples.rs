@@ -32,18 +32,34 @@ pub(crate) fn render(input: &Value) -> Value {
         "key" => "API_KEY",
         _ => "ACCESS_TOKEN",
     };
-    let login = if vos {
+    let login = |interactive: bool| {
+        if !vos {
+            return String::new();
+        }
         let url = shell(&format!(
             "{}/v1000/user/login",
             field(&input["origin"]).trim_end_matches('/')
         ));
+        let credentials = if interactive {
+            r#"IFS= read -r -p 'VOS username: ' user || exit 1
+  IFS= read -rs -p 'VOS password: ' pass || exit 1
+  printf '\n' >&2
+  printf '%s' "$pass" | jq -Rs --arg user "$user" '{username:$user,password:.,application:"nas"}'"#
+        } else {
+            r#"jq -en 'if (env.VOS_USERNAME // "") != "" and (env.VOS_PASSWORD // "") != ""
+    then {username:env.VOS_USERNAME,password:env.VOS_PASSWORD,application:"nas"}
+    else error("Set VOS_USERNAME and VOS_PASSWORD") end'"#
+        };
         format!(
-            r#"VOS_TOKEN=$(jq -n '{{username:env.VOS_USERNAME,password:env.VOS_PASSWORD,application:"nas"}}' |
-  curl -fsS {url} -H 'Content-Type: application/json' --data-binary @- |
-  jq -er '.data.access_token | strings | select(length > 0)')"#
+            r#"unset VOS_TOKEN
+VOS_TOKEN=$(
+  set -o pipefail
+  payload=$({credentials}) || exit 1
+  printf '%s' "$payload" |
+    curl --fail-with-body -sS "${{VOS_TLS[@]}}" {url} -H 'Content-Type: application/json' --data-binary @- |
+    jq -er '.data.access_token | strings | select(length > 0)'
+) && printf 'VOS login OK\n' || {{ unset VOS_TOKEN; printf 'Login failed. Check jq, TLS and credentials.\n' >&2; false; }}"#
         )
-    } else {
-        String::new()
     };
     let base = input["base"]
         .as_str()
@@ -136,7 +152,11 @@ pub(crate) fn render(input: &Value) -> Value {
             "Authorization: Bearer"
         };
         let mut command = vec![
-            format!("curl --fail-with-body -sS {}", shell(&url)),
+            if vos {
+                format!(r#"curl --fail-with-body -sS "${{VOS_TLS[@]}}" {}"#, shell(&url))
+            } else {
+                format!("curl --fail-with-body -sS {}", shell(&url))
+            },
             format!(r#"-H "{header} ${{{token}:?set {token}}}""#),
         ];
         if path == "/messages" {
@@ -189,7 +209,8 @@ pub(crate) fn render(input: &Value) -> Value {
         }
     }
     json!({
-        "login": login,
+        "login": login(true),
+        "scriptLogin": login(false),
         "examples": examples,
         "deployment": deployment,
         "voice": voice,
@@ -231,6 +252,15 @@ mod tests {
                          "endpoints":["embeddings","ml/predictions","ml/video/structure"]},
                 "upstream":{"protocol":"ml_server"},
             }));
+            let script = field(&result["login"]);
+            let unattended = field(&result["scriptLogin"]);
+            assert!(!unattended.contains("read "));
+            assert_eq!(unattended.contains("env.VOS_PASSWORD"), mode == "vos");
+            if mode == "vos" {
+                assert!(script.contains("read -rs") && script.contains("jq -Rs"));
+                assert!(script.contains("unset VOS_TOKEN") && script.contains("VOS_TLS[@]"));
+                assert!(!script.contains("env.VOS_PASSWORD"));
+            }
             assert_eq!(
                 field(&result["login"]).contains("https://vos:1180/v1000/user/login"),
                 mode == "vos"

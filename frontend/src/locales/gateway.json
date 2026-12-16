@@ -1,4 +1,6 @@
 {
+  "交互登录": {"en": "Interactive login", "zh-TW": "互動登入"},
+  "脚本登录": {"en": "Script login", "zh-TW": "指令碼登入"},
   "部署使用完整模型 ID，ACCESS_TOKEN 可填写 VOS 用户 token 或允许该部署的 V-Scheduler Key。": {
     "en": "Use the full deployment model ID with a VOS user token or a V-Scheduler key authorized for that deployment.",
     "zh-TW": "部署使用完整模型 ID，ACCESS_TOKEN 可填寫 VOS 使用者權杖或允許該部署的 V-Scheduler Key。"
@@ -2904,9 +2906,9 @@
     "en": "Replace the example host with a reachable VOS LAN address and keep the corresponding port.",
     "zh-TW": "請將範例主機替換為可連線的 VOS 區域網路位址，保留對應連接埠。"
   },
-  "导出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登录获取 VOS_TOKEN，再在同一终端调用。已有令牌可跳过登录。": {
-    "en": "Export VOS_USERNAME and VOS_PASSWORD. Use jq to obtain VOS_TOKEN and run the request in the same shell. Skip login if you have a token.",
-    "zh-TW": "匯出 VOS_USERNAME 和 VOS_PASSWORD，用 jq 登入取得 VOS_TOKEN，在同一終端機呼叫。已有權杖可跳過登入。"
+  "先进入 Bash（fish、zsh 请先运行 bash），安装 jq 和 curl。已有 VOS_TOKEN 可直接执行模型命令。否则任选一种登录，命令原样复制。交互登录按提示输入账号和密码（不回显）。脚本登录由环境注入 VOS_USERNAME 和 VOS_PASSWORD。看到 VOS login OK 后在同一终端调用。自签名证书需先信任或设置 VOS_TLS=(--cacert /证书实际路径)。": {
+    "en": "Use Bash with jq and curl. From fish or zsh, run bash first. With VOS_TOKEN already set, skip login. Otherwise copy one login command unchanged. Interactive login prompts for a username and hidden password. For scripts, inject VOS_USERNAME and VOS_PASSWORD into the environment. After VOS login OK, call the model in the same shell. Trust self-signed certificates or set VOS_TLS=(--cacert /actual/certificate/path).",
+    "zh-TW": "先執行 bash，需安裝 jq 和 curl。完整貼上登入指令，不用替換變數。按提示輸入帳號和密碼（不回顯）。看到 VOS login OK 後在同一終端執行模型指令。自簽憑證請先設定信任或使用 VOS_TLS=(--cacert /憑證實際路徑)。"
   },
   "将 API_KEY 设为个人 Key 或该模型的访问 Key。仅在可信局域网使用，无需登录 VOS。": {
     "en": "Set API_KEY to a personal key or a key for this model. Use only on a trusted LAN. No VOS login required.",
@@ -2916,8 +2918,8 @@
     "en": "Set ACCESS_TOKEN to a VOS user token for this transcription endpoint.",
     "zh-TW": "此轉寫介面僅接受 VOS 使用者權杖，請設為 ACCESS_TOKEN。"
   },
-  "在 VOS 容器网络内调用，将 ACCESS_TOKEN 设为 VOS 令牌或有权限的网关 Key。": {
-    "en": "On the VOS container network, set ACCESS_TOKEN to a VOS token or an authorized gateway key.",
+  "应用间非交互调用。在 VOS 容器网络中，由调用应用注入 ACCESS_TOKEN（VOS 用户令牌或已授权的网关 Key）。保留变量名，无需在终端登录。": {
+    "en": "Non-interactive app calls on the VOS container network. The calling app supplies ACCESS_TOKEN as a VOS user token or an authorized gateway key. Keep the variable name unchanged. No terminal login is required.",
     "zh-TW": "在 VOS 容器網路內，將 ACCESS_TOKEN 設為 VOS 權杖或已授權的閘道 Key。"
   },
   "指定远端转写节点时，仅支持 VOS 用户令牌。": {
