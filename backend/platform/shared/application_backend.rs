@@ -31,6 +31,8 @@ pub struct Instance {
     pub channel_token: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub delete_weights: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub repair_mount: bool,
     pub operation: Operation,
 }
 
@@ -46,6 +48,7 @@ impl Instance {
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
             && (!self.delete_weights || self.operation == Operation::Remove)
+            && (!self.repair_mount || self.operation == Operation::Status)
             && self.container_port != 0
             && (PORT_MIN..=PORT_MAX).contains(&self.host_port)
             && image_repository(&self.image).is_some()

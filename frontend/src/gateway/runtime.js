@@ -617,6 +617,7 @@ const app = {
     if(!p) return;
     const dialog=$("modelSpeedDialog"),request=Symbol();
     this.speedRequest=request;
+    $("streamSpeedHint").hidden=true;
     $("modelSpeedName").textContent=p.model_id+" · "+p.node_id;
     VRouterI18n.bind($("modelSpeedBody"),"innerHTML",()=>VRouterI18n.t("正在加载速度趋势…"));
     if(!dialog.open) dialog.showModal();
@@ -633,6 +634,7 @@ const app = {
     const dialog = $("modelSpeedDialog");
     const request = Symbol();
     this.speedRequest = request;
+    $("streamSpeedHint").hidden=false;
     $("modelSpeedName").textContent = name;
     VRouterI18n.bind($("modelSpeedBody"), "innerHTML", () => `<p role="status">${VRouterI18n.t("正在加载速度趋势…")}</p>`);
     if (!dialog.open) dialog.showModal();

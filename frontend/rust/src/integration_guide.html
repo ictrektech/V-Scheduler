@@ -344,6 +344,7 @@ curl -fsS &quot;$SCHEDULER/workers/$NODE/resources&quot; -H &quot;Authorization:
   &quot;parameters&quot;: {}
 }</pre>
   </details>
+  <p>{@label:SSH 分节点使用主节点 NFS 时，GET /backend-deployments/{id}/model-hub 会核对宿主机和容器实际挂载。挂载丢失时暂停分配（BACKEND_RUNTIME_PENDING）。执行中任务结束后，控制器重新挂载并按需重启受影响的算力容器。若持续不可用，请检查主节点 NFS 导出、网络和副节点挂载权限。接口字段不变。@}</p>
   <p>{@label:用 GET /backend-deployments/{id}/model-hub 核对 configured_transport 和实际挂载。主节点 NFS 复用已校验版本，自管节点用 /model-hub/downloads 在目标下载。只在节点选择复制时续传权重。切换设置后，旧模型暂停新任务，后端空闲后重新挂载和登记。@}</p>
   <p>{@label:权重方式为 local 时，支持该接口的 worker 可用 GET /backend-deployments/{id}/model-hub/models/{model_id}/manifest 生成共享清单。提交清单、校验并登记后即可使用目标节点权重。@}</p>
   <p>{@label:应用以自己的服务令牌删除其 SSH 后端，管理员也可调用。默认保留副本。can_delete_weights 为 true 时，可在删除时清理该部署的 /data/weight-transfers。轮询部署详情，removed 表示完成。cleanup_failed 时沿用同一选项重试。@}</p>

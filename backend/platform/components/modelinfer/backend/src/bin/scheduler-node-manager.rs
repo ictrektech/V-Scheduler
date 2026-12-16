@@ -412,6 +412,21 @@ fn model_hub_mount_dir(deployment_id: &str) -> String {
     format!("/var/lib/v-scheduler/model-hub/{deployment_id}")
 }
 
+// Docker retains the configured bind source even if NFS was absent at boot.
+// Compare the actual read-only NFS superblock on both sides of the bind.
+fn mounted_hub(id: &str) -> String {
+    let dir = model_hub_mount_dir(id);
+    format!(r#"pid=$(docker inspect --format '{{{{.State.Pid}}}}' "$current") &&
+test "$pid" -gt 0 &&
+awk -v src='{dir}' '
+  $6 ~ /^ro(,|$)/ && / - nfs4? / {{
+    if (NR==FNR && $5==src) dev=$3
+    if (NR!=FNR && $5=="/modelhub-shared" && $3==dev) ok=1
+  }}
+  END {{exit !ok}}
+' /proc/self/mountinfo "/proc/$pid/mountinfo""#)
+}
+
 async fn mount_model_hub(target: &SshTarget, deployment_id: &str) -> Option<String> {
     let env = std::env::vars().collect::<HashMap<_, _>>();
     let token_path = context_token_path(&env).filter(|path| path.is_file())?;
@@ -508,6 +523,18 @@ async fn application_backend(
         instance.id,
     );
     let operation = match instance.operation {
+        Operation::Status if node.app_model_hub_nfs && !node.app_model_hub_local => {
+            let dir = model_hub_mount_dir(&instance.id);
+            let check = mounted_hub(&instance.id);
+            format!(r#"if test -z "$current"; then echo absent
+elif test "$running" != true; then echo stopped
+else
+  mounts=$(docker inspect --format '{{{{range .Mounts}}}}{{{{println .Type .Source .Destination .RW}}}}{{{{end}}}}' "$current") || exit 1
+  if printf '%s\n' "$mounts" | grep -Fxq 'bind {dir} /modelhub-shared false'; then
+    if {check}; then echo running; else echo missing_hub; fi
+  else echo running; fi
+fi"#)
+        }
         Operation::Status => String::from(
             "if test -z \"$current\"; then echo absent; elif test \"$running\" = true; then echo running; else echo stopped; fi",
         ),
@@ -599,6 +626,21 @@ async fn application_backend(
         )
         .await?;
     match (output.success(), output.stdout.lines().last()) {
+        (true, Some("missing_hub")) => {
+            if instance.repair_mount && mount_model_hub(&target, &instance.id).await.is_some() {
+                let check = mounted_hub(&instance.id);
+                let cmd = format!(r#"{state_check}
+test "$running" = true || exit 1
+if {check}; then exit 0; fi
+docker restart "$current" >/dev/null || exit 1
+{check}"#);
+                if app.ssh.run_with_timeout(&target, &cmd, Duration::from_secs(45))
+                    .await.is_ok_and(|result| result.success()) {
+                    return Ok(Json(RuntimeState::Running));
+                }
+            }
+            Ok(Json(RuntimeState::Pending))
+        }
         (true, Some("running")) => Ok(Json(RuntimeState::Running)),
         (true, Some("stopped")) => Ok(Json(RuntimeState::Stopped)),
         (true, Some("absent")) => Ok(Json(RuntimeState::Absent)),
@@ -682,6 +724,9 @@ async fn application_backend_channel(
         for mount in expected {
             script.push_str(&format!("printf '%s\\n' \"$mounts\" | grep -Fxq '{mount}'\n"));
         }
+        if transport == "nfs" {
+            script.push_str(&format!("current='{container}'\n{}\n", mounted_hub(&packet.deployment_id)));
+        }
         let mounted = app.ssh.run_with_docker_input(
             &target, "/bin/sh -s", std::io::Cursor::new(script.into_bytes()), Duration::from_secs(10)
         ).await.is_ok_and(|out| out.success());
@@ -731,4 +776,37 @@ async fn application_backend_channel(
         }
     }
     Ok(Json(backend_channel::Reply { status, data }))
+}
+
+#[cfg(test)]
+mod mount_tests {
+    use super::*;
+
+    #[test]
+    fn require_same_read_only_nfs_in_host_and_container() {
+        let script = mounted_hub("test")
+            .replace("/proc/self/mountinfo", "\"$host_info\"")
+            .replace("/proc/$pid/mountinfo", "\"$container_info\"");
+        let status = std::process::Command::new("sh").args(["-c", &format!(r#"
+set -eu
+docker() {{ echo 123; }}
+current=test
+host_info=$(mktemp)
+container_info=$(mktemp)
+trap 'rm -f "$host_info" "$container_info"' EXIT
+check() {{
+{script}
+}}
+echo '2 1 0:3 / /var/lib/v-scheduler/model-hub/test ro,relatime - nfs server:/weights ro' > "$host_info"
+for bad in '0:3 / /modelhub-shared ro - ext4 disk ro' '0:4 / /modelhub-shared ro - nfs server:/other ro' '0:3 / /modelhub-shared rw - nfs server:/weights rw'; do
+    echo "4 3 $bad" > "$container_info"
+    if check; then exit 1; fi
+done
+echo '4 3 0:3 / /modelhub-shared ro - nfs4 server:/weights ro' > "$container_info"
+check
+: > "$host_info"
+if check; then exit 1; fi
+"#)]).status().unwrap();
+        assert!(status.success());
+    }
 }

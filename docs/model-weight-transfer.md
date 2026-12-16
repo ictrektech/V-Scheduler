@@ -165,3 +165,7 @@ $IMAGE_STUDIO_DATA_DIR/weight-transfers/<transfer_id>/
 删除接口清理目标端指定模型的所有传输记录和本地副本，再解除调度登记。目标端保留主节点、NFS 和目标节点 Model Hub 的共享文件。中途中断时重试相同的 `DELETE`，成功回执允许返回零。Image Studio 的管理员界面和 `DELETE /api/v1/compute/deployments/{deployment_id}/models/{model_id}` 使用这条流程。
 
 Deletion removes this model's transfer records and copied weights from the target, then removes its scheduling registration. It preserves shared files on the primary node, NFS, and the target Model Hub. Retry the same `DELETE` after an interruption. A successful retry may report zero. Image Studio's administrator UI and `DELETE /api/v1/compute/deployments/{deployment_id}/models/{model_id}` use this flow.
+
+SSH 分节点使用主节点 NFS 时，GET /backend-deployments/{id}/model-hub 会核对宿主机和容器实际挂载。挂载丢失时暂停分配（BACKEND_RUNTIME_PENDING）。执行中任务结束后，控制器重新挂载并按需重启受影响的算力容器。若持续不可用，请检查主节点 NFS 导出、网络和副节点挂载权限。接口字段不变。
+
+For SSH nodes using primary NFS, GET /backend-deployments/{id}/model-hub checks the actual host and container mounts. A missing mount suspends assignments (BACKEND_RUNTIME_PENDING). Once active attempts drain, the controller remounts storage and restarts the affected compute container if needed. If unavailable, check the primary NFS export, network and worker mount permissions. API fields are unchanged.

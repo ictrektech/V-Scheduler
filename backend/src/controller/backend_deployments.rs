@@ -100,7 +100,7 @@ impl Deployment {
             && self.config.as_object() == Some(&input.config)
     }
 
-    async fn execute(&self, operation: Operation) -> Result<RuntimeState, &'static str> {
+    async fn execute(&self, operation: Operation, repair_mount: bool) -> Result<RuntimeState, &'static str> {
         const UNAVAILABLE: &str = "BACKEND_RUNTIME_UNAVAILABLE";
         let instance = Instance {
             id: self.id.clone(),
@@ -126,6 +126,7 @@ impl Deployment {
                 STANDARD.encode(serde_json::to_vec(&self.config).map_err(|_| UNAVAILABLE)?),
             ),
             channel_token: (operation == Operation::Ensure).then(|| self.channel_token.clone()).flatten(),
+            repair_mount,
             delete_weights: self.state == "deleting" && self.delete_weights == Some(true) && operation == Operation::Remove,
             operation,
         };
@@ -959,7 +960,7 @@ async fn tick(db: &PgPool) -> anyhow::Result<bool> {
              JOIN vrs_tasks t ON t.body->'executor'->>'id'=b.executor_id
              WHERE b.deployment_id=$1 AND t.status IN ('queued','retry_wait','assigned','running','cancelling','recovering'))",
         ).bind(&job.id).fetch_one(&mut *tx).await?;
-        if !active && matches!(job.execute(Operation::Remove).await, Ok(RuntimeState::Absent)) {
+        if !active && matches!(job.execute(Operation::Remove, false).await, Ok(RuntimeState::Absent)) {
             sqlx::query("UPDATE vrs_backend_executor_bindings SET weights_ready=false WHERE deployment_id=$1")
                 .bind(&job.id).execute(&mut *tx).await?;
             sqlx::query("UPDATE vrs_backend_deployments SET state='pending',retry_at=now(),last_error=NULL
@@ -998,7 +999,16 @@ async fn tick(db: &PgPool) -> anyhow::Result<bool> {
     let (state, error) = if !grant {
         ("failed", Some("BACKEND_DEPLOYMENT_FORBIDDEN"))
     } else {
-        match (operation, job.execute(operation).await) {
+        // A first failed probe closes admission. Only a later tick holding the
+        // deployment row lock may rebind storage after all active attempts drain.
+        let repair_mount = operation == Operation::Status && job.target_kind == "ssh"
+            && job.last_error.as_deref() == Some("BACKEND_RUNTIME_PENDING")
+            && !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM vrs_backend_executor_bindings b
+                 JOIN vrs_tasks t ON t.body->'executor'->>'id'=b.executor_id
+                 WHERE b.deployment_id=$1 AND t.status IN ('assigned','running','cancelling','recovering'))"
+            ).bind(&job.id).fetch_one(&mut *tx).await?;
+        match (operation, job.execute(operation, repair_mount).await) {
             (Operation::Ensure | Operation::Status, Ok(RuntimeState::Running)) => ("running", None),
             (Operation::Ensure, Ok(RuntimeState::Pending)) => ("pending", None),
             (Operation::Status, Ok(RuntimeState::Absent | RuntimeState::Stopped)) => {
