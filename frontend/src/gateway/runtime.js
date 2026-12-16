@@ -650,10 +650,11 @@ const app = {
       copy.onclick = () => this.copyText(example.command);
       title.append(copy);
       section.append(title, pre);
-      if (example.command.includes("--output speech.mp3") || /@(image[.]png|audio[.]wav)/.test(example.command)) {
+      const video = example.command.includes("/ml/video/structure");
+      if (video || example.command.includes("--output speech.mp3") || /@(image[.]png|audio[.]wav)/.test(example.command)) {
         const note = document.createElement("p");
         note.className = "hint";
-        note.textContent = VRouterI18n.t(example.command.includes("--output speech.mp3")
+        note.textContent = VRouterI18n.t(video ? "把 asset_id 的 example 换成视频标识，把 video_path 的 /data/example.mp4 换成 ML Server 可读的数据目录内路径或可访问的视频 URL。" : example.command.includes("--output speech.mp3")
           ? "输出保存到当前目录的 speech.mp3，已有文件会被覆盖。"
           : "将 @ 后的文件名替换为本地文件路径，保留 @。");
         section.insertBefore(note, pre);
