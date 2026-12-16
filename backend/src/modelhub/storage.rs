@@ -148,6 +148,10 @@ impl Store {
         Ok(self.root.join("export").join(source).join(relative))
     }
     pub fn access(&self, model: &Value) -> Result<PathBuf> {
+        ensure!(
+            !(model["status"] == "failed" && model["_scan_empty"] == true),
+            "model weights unavailable; restore the active directory and sync storage"
+        );
         let raw = PathBuf::from(
             model["path"]
                 .as_str()

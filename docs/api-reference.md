@@ -527,7 +527,7 @@ Base: `http://v-scheduler:6005`. [Complete OpenAPI](../api/model-management.open
 | POST | `/api/v1/models/update` | Update installed model; preserve old snapshot on failure |
 | POST | `/api/v1/models/check-update` | Check one model version |
 | POST | `/api/v1/models/check-updates` | Check all installed model versions |
-| POST | `/api/v1/models/sync` | Scan storage and refresh active HF/MS sizes. Counters include only new registrations. / 扫描并刷新当前版本大小，计数仅含新增模型。 |
+| POST | `/api/v1/models/sync` | Scan storage and refresh active HF/MS sizes. Counters include only new registrations. If the directory is missing or empty, or current is invalid, scanning keeps the HF/MS record as failed with size 0. GET /api/v1/models?status=all includes it, while the default ready list excludes it. Restore the original path and files and scan again to recover automatically. Older snapshots are not substituted. / 扫描并刷新当前版本大小，计数仅含新增模型。目录缺失、为空或 current 链接失效时，同步会保留 HF/MS 记录并标为 failed，大小归零。用 GET /api/v1/models?status=all 可查看，默认就绪列表不再返回该模型。恢复原路径和有效文件后再次同步会自动恢复就绪，不会自动改用旧快照。 |
 | POST | `/api/v1/models/cleanup` | Clean inactive download staging |
 | GET | `/api/v1/models/repository-files` | List remote HF/MS repository files without downloading weights |
 | GET | `/api/v1/models/files` | List actual files in the current local snapshot |

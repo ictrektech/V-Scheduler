@@ -7,6 +7,7 @@ const BUDGET: &str = "scheduler:model-budgets";
 const DIRECT_WARNING: &str = "直接放行会跳过调度准入：不检查节点剩余资源、不创建模型预算，请求直接发送到 Ollama。并发过高时可能与其他任务争抢资源，仅建议在受控场景使用。";
 const CALIBRATION_WARNING: &str = "手动预算会覆盖调度器按模型体积和资源采样自动估算的数值。设置过低可能导致模型启动失败或与其他任务争抢资源；设置过高会长期占用 GPU 和内存，降低并发能力。请按实测结果调整，出现异常时恢复默认预算。";
 const LIMIT_NOTE: &str = "运行上限约束客户端未提供或超界的上下文、线程、批量和输出 token；超过上限的请求会在调度准入前拒绝。";
+const UNAVAILABLE: &str = "权重目录缺失、为空或链接无效。请恢复原目录和文件，再点击「同步磁盘」。";
 const PARTIAL: &str = "READY 仅表示所选范围完成";
 const RESOURCES: [(&str, &str); 4] = [
     ("cpu_millicores", "CPU 毫核"),
@@ -38,6 +39,7 @@ const LABELS: &[&str] = &[
     "复制",
     "已选择文件",
     PARTIAL,
+    UNAVAILABLE,
     "有可用更新",
     "已是最新版本",
     "模型预算",
@@ -497,8 +499,12 @@ fn render_card(html: &mut String, model: &Value, state: &Value, labels: &Value) 
     write!(html,r#"<article class="panel hub-card"><div class="hub-card-title"><h3>{}</h3><span class="hub-state {}">{}</span></div><code>{}</code><p>{} · {} · {}</p><label>{}</label><div class="hub-path"><code>{}</code>"#,
         escape_markup(field(&model["name"])),escape_markup(phase),l(phase),escape_markup(id),escape_markup(source),
         file_size(&model["size"]),escape_markup(model["version"].as_str().unwrap_or("—")),l("共享访问路径"),escape_markup(path)).unwrap();
-    button(html, label(labels, "复制"), "copy", path, false);
+    let unavailable = phase == "failed" && model["_scan_empty"] == true;
+    button(html, label(labels, "复制"), "copy", path, unavailable);
     html.push_str("</div>");
+    if unavailable {
+        write!(html, r#"<p class="hub-error">{}</p>"#, l(UNAVAILABLE)).unwrap();
+    }
     if let Some(files) = model["files"].as_array() {
         write!(
             html,
@@ -538,7 +544,7 @@ fn render_card(html: &mut String, model: &Value, state: &Value, labels: &Value) 
     render_budget_rows(html, &budgets, labels, busy);
     html.push_str(r#"<div class="hub-actions">"#);
     if source != "ollama" {
-        button(html, label(labels, "查看文件"), "inspect", id, busy);
+        button(html, label(labels, "查看文件"), "inspect", id, busy || unavailable);
         if ready {
             button(html, label(labels, "追加文件"), "append", id, false);
         }

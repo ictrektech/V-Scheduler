@@ -413,7 +413,7 @@ const GUIDE_LABELS: &[&str] = &[
     "首次下载失败时，可在「权重管理」删除该模型的卡片。使用 DELETE /api/v1/models?model_id=… 删除。若还没有导出文件，freed_bytes 为 0，下载记录仍可查看。",
     "安装时选择原 Model Hub 的共享目录即可接管，无需重新下载。保留目录中的注册表和文件；原应用与新版可共存，请避免同时下载、更新或删除同一模型。",
     "在「权重管理 → 本地模型」中，HF/MS 支持手动拷入 export/{hf|ms}/组织/仓库/current，也可将 current 设为指向仓库内 snapshots/版本 的相对软链接。复制期间保留 .incomplete 标记，完成后移除并点击「同步磁盘」，或等待约 60 秒。卡片与「查看文件」按当前版本可见文件的字节数统计，忽略缓存、临时文件和越界链接。空目录不会就绪。首次切换版本时，原实体目录保存在同级 .manual-<UUID>，文件系统不支持原子交换时保留原目录并报错。",
-    "POST /api/v1/models/sync 无请求体，重新核算已登记的 HF/MS 模型大小。synced、hf_added、ms_added、ollama_added 仅计新增模型。GET /api/v1/models 的 size 与 GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo 的 total_size 均以字节为单位。接口字段和权限不变。",
+    "POST /api/v1/models/sync 无请求体，重新核算已登记的 HF/MS 模型大小。目录缺失、为空或 current 链接失效时，同步会保留 HF/MS 记录并标为 failed，大小归零。用 GET /api/v1/models?status=all 可查看，默认就绪列表不再返回该模型。恢复原路径和有效文件后再次同步会自动恢复就绪，不会自动改用旧快照。synced、hf_added、ms_added、ollama_added 仅计新增模型。GET /api/v1/models 的 size 与 GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo 的 total_size 均以字节为单位。接口字段和权限不变。",
     "外部下载工具写入 snapshots 目录，下载期间保留 .incomplete / .tmp 标记；完成后才切换 current。应用每 60 秒扫描一次，也可调用 models/sync。不要把未完成版本暴露为 current。旧 HF/MS 缓存会原地识别，原文件不搬迁。",
     "试聊统一使用 V-Scheduler 已有试聊页面。Router 直接接入三个内置 Ollama，上游命名 v-scheduler/ollama-qa、v-scheduler/ollama-embedding、v-scheduler/ollama-rerank，无需通过模型管理发现。",
     "三个内置 Ollama 后端自动纳入调度，可直接试聊，无需逐个批准模型。资源忙时统一调用等待计算资源。",
@@ -550,7 +550,7 @@ fn render_guide(state: &Value, labels: &Value, context: &Value) -> String {
     write!(html, r###"<p>{}</p>"###,
         label("在「权重管理 → 本地模型」中，HF/MS 支持手动拷入 export/{hf|ms}/组织/仓库/current，也可将 current 设为指向仓库内 snapshots/版本 的相对软链接。复制期间保留 .incomplete 标记，完成后移除并点击「同步磁盘」，或等待约 60 秒。卡片与「查看文件」按当前版本可见文件的字节数统计，忽略缓存、临时文件和越界链接。空目录不会就绪。首次切换版本时，原实体目录保存在同级 .manual-<UUID>，文件系统不支持原子交换时保留原目录并报错。")).unwrap();
     write!(html, r###"<p>{}</p>"###,
-        label("POST /api/v1/models/sync 无请求体，重新核算已登记的 HF/MS 模型大小。synced、hf_added、ms_added、ollama_added 仅计新增模型。GET /api/v1/models 的 size 与 GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo 的 total_size 均以字节为单位。接口字段和权限不变。")).unwrap();
+        label("POST /api/v1/models/sync 无请求体，重新核算已登记的 HF/MS 模型大小。目录缺失、为空或 current 链接失效时，同步会保留 HF/MS 记录并标为 failed，大小归零。用 GET /api/v1/models?status=all 可查看，默认就绪列表不再返回该模型。恢复原路径和有效文件后再次同步会自动恢复就绪，不会自动改用旧快照。synced、hf_added、ms_added、ollama_added 仅计新增模型。GET /api/v1/models 的 size 与 GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo 的 total_size 均以字节为单位。接口字段和权限不变。")).unwrap();
     write!(html, r###"<p>{}</p>"###,
         label("外部下载工具写入 snapshots 目录，下载期间保留 .incomplete / .tmp 标记；完成后才切换 current。应用每 60 秒扫描一次，也可调用 models/sync。不要把未完成版本暴露为 current。旧 HF/MS 缓存会原地识别，原文件不搬迁。")).unwrap();
     write!(html, r###"<p>{}</p>"###,

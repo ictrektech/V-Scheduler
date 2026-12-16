@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
 pub fn sync(hub: &Hub) -> Result<Value> {
+    reconcile_missing(hub)?;
     reconcile(hub)?;
     let mut counts = [0usize; 3];
     for (index, source) in ["hf", "ms"].iter().enumerate() {
@@ -54,12 +55,56 @@ pub fn sync(hub: &Hub) -> Result<Value> {
         json!({"synced":counts.iter().sum::<usize>(),"hf_added":counts[0],"ms_added":counts[1],"ollama_added":counts[2],"message":"Shared storage scan completed"}),
     )
 }
+
+// Disk discovery cannot see a repository that has disappeared. Validate the
+// registry independently, without holding its write lock during filesystem I/O.
+fn reconcile_missing(hub: &Hub) -> Result<()> {
+    let models = hub.store.entries("models")?;
+    let mut missing = Vec::new();
+    for (id, model) in models.as_object().unwrap() {
+        if model["status"] != "ready" || model["shared_read_only"] == true
+            || !matches!(model["source"].as_str(), Some("hf" | "ms"))
+        {
+            continue;
+        }
+        let Some(path) = model["path"].as_str().map(Path::new) else { continue };
+        if !path.starts_with(&hub.store.root) { continue; }
+        // Published exports require current. Falling back to another snapshot
+        // could silently serve different weights. Legacy SDK caches use refs.
+        let published = path.starts_with(hub.store.root.join("export"));
+        if !path.is_dir() || (published && !path.join("current").is_dir())
+            || !hub.store.access(model).is_ok_and(|p| p.is_dir())
+        {
+            missing.push((id, model));
+        }
+    }
+    if missing.is_empty() { return Ok(()); }
+    hub.store.registry("models", |data| {
+        for (id, previous) in missing {
+            if &data[id] != previous { continue; }
+            let model = &mut data[id];
+            model["status"] = json!("failed");
+            model["size"] = json!(0);
+            model["_scan_empty"] = json!(true);
+            if let Some(fields) = model.as_object_mut() {
+                fields.remove("access_path");
+            }
+        }
+        Ok(())
+    })
+}
+
 fn register(hub: &Hub, source: &str, id: &str, path: &Path) -> Result<bool> {
     let existing = hub.store.model(id).ok();
     if let Some(model) = &existing {
         if model["model_id"] != id || model["path"].as_str().map(Path::new) != Some(path)
             || !(model["status"] == "ready" || model["status"] == "pulling" || model["_scan_empty"] == true)
             || model["status"] == "deleting"
+        {
+            return Ok(false);
+        }
+        if model["_scan_empty"] == true && path.starts_with(hub.store.root.join("export"))
+            && !path.join("current").is_dir()
         {
             return Ok(false);
         }
@@ -240,7 +285,7 @@ fn scan_exports(
             continue;
         }
         let path = entry.path();
-        if path.join("snapshots").is_dir() || path.join("current").exists() {
+        if path.join("snapshots").is_dir() || path.join("current").exists() || path.join("current").is_symlink() {
             let relative = path.strip_prefix(base)?.to_string_lossy();
             if register(hub, source, &format!("{source}://{relative}"), &path)? {
                 *count += 1;
@@ -256,6 +301,74 @@ fn scan_exports(
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn sync_invalidates_and_recovers_missing_weights() {
+        struct Root(std::path::PathBuf);
+        impl Drop for Root {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let dir = Root(std::env::temp_dir().join(format!("scan-{}", uuid::Uuid::new_v4())));
+        let hub = Hub {
+            store: Store::new(dir.0.clone()).unwrap(),
+            client: reqwest::Client::new(),
+            active: Default::default(),
+            model_locks: Default::default(),
+        };
+        for id in ["ms://nv-community", "hf://org/repo"] {
+            let source = id.split_once("://").unwrap().0;
+            let root = hub.store.model_root(source, id).unwrap();
+            let current = root.join("current");
+            fs::create_dir_all(&current).unwrap();
+            fs::write(current.join("model"), b"abc").unwrap();
+            sync(&hub).unwrap();
+            let mut record = hub.store.model(id).unwrap();
+            record["custom"] = json!("keep");
+            hub.store.put_model(record.clone()).unwrap();
+            fs::remove_dir_all(&root).unwrap();
+            for _ in 0..2 {
+                assert_eq!(sync(&hub).unwrap()["synced"], 0);
+                let missing = hub.store.model(id).unwrap();
+                assert_eq!(missing["status"], "failed");
+                assert_eq!(missing["size"], 0);
+            }
+            fs::create_dir_all(root.join("snapshots/old")).unwrap();
+            fs::write(root.join("snapshots/old/model"), b"old").unwrap();
+            sync(&hub).unwrap();
+            assert_eq!(hub.store.model(id).unwrap()["status"], "failed");
+            assert!(!current.exists());
+            for target in ["snapshots/missing", "current", "/etc"] {
+                symlink(target, &current).unwrap();
+                hub.store.put_model(record.clone()).unwrap();
+                sync(&hub).unwrap();
+                assert_eq!(hub.store.model(id).unwrap()["status"], "failed");
+                fs::remove_file(&current).unwrap();
+            }
+            symlink("snapshots/new", &current).unwrap();
+            fs::create_dir_all(root.join("snapshots/new")).unwrap();
+            fs::write(current.join("model"), b"restored").unwrap();
+            fs::write(current.join(".incomplete"), b"").unwrap();
+            sync(&hub).unwrap();
+            assert_eq!(hub.store.model(id).unwrap()["status"], "failed");
+            fs::remove_file(current.join(".incomplete")).unwrap();
+            assert_eq!(sync(&hub).unwrap()["synced"], 0);
+            let restored = hub.store.model(id).unwrap();
+            assert_eq!(restored["status"], "ready");
+            assert_eq!(restored["size"], 8);
+            assert_eq!(restored["custom"], "keep");
+            assert!(restored.get("_scan_empty").is_none());
+            fs::remove_file(&current).unwrap();
+            sync(&hub).unwrap();
+            assert_eq!(hub.store.model(id).unwrap()["status"], "failed");
+            for status in ["deleting", "failed", "pulling"] {
+                record["status"] = json!(status);
+                hub.store.put_model(record.clone()).unwrap();
+                fs::remove_dir_all(&root).ok();
+                sync(&hub).unwrap();
+                assert_eq!(hub.store.model(id).unwrap(), record);
+            }
+        }
+    }
 
     #[test]
     fn manual_inventory_tracks_only_the_current_files() {
