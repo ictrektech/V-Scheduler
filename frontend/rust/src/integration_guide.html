@@ -14,7 +14,7 @@
   <p>{@label:本地和纳管远端模型先取得资源许可；云端供应商模型不占本地资源预约。资源忙时遵守重试提示，不能绕过网关直接启动同一次计算。@}</p>
   <h3 id="integration-keys" tabindex="-1">{@label:API Key 设置与修改@}</h3>
   <p>{@label:先进入 Bash（fish、zsh 请先运行 bash），安装 jq 和 curl。已有 VOS_TOKEN 可直接执行模型命令。否则任选一种登录，命令原样复制。交互登录按提示输入账号和密码（不回显）。脚本登录由环境注入 VOS_USERNAME 和 VOS_PASSWORD。看到 VOS login OK 后在同一终端调用。自签名证书需先信任或设置 VOS_TLS=(--cacert /证书实际路径)。@}</p>
-  <p>{@label:上传文件时保留 @ 并替换文件路径。语音合成会覆盖当前目录的 speech.mp3。Image Studio 的 Jetson Thor、Orin 和 CPU 配置自动匹配原有校准记录，仍需硬件与执行参数一致。已校准的本机模型仅在支持参考图时提供编辑示例。收到 422 IMAGE_PARAMETERS_NOT_CALIBRATED 时请核对节点校准参数或改用文生图。把 asset_id 的 example 换成视频标识，把 video_path 的 /data/example.mp4 换成 ML Server 可读的数据目录内路径或可访问的视频 URL。@}</p>
+  <p>{@label:上传文件时保留 @ 并替换文件路径。语音合成会覆盖当前目录的 speech.mp3。Image Studio 的 Jetson Thor、Orin 和 CPU 配置自动匹配原有校准记录，仍需硬件与执行参数一致。升级时旧自动执行器缺失的编解码槽位、NPU 槽位和输入带宽按 0 处理，不改变已设限额、手动停用状态或 API。已校准的本机模型仅在支持参考图时提供编辑示例。收到 422 IMAGE_PARAMETERS_NOT_CALIBRATED 时请核对节点校准参数或改用文生图。把 asset_id 的 example 换成视频标识，把 video_path 的 /data/example.mp4 换成 ML Server 可读的数据目录内路径或可访问的视频 URL。@}</p>
   <p>{@label:在「模型与上游 → 调用方式」选择局域网 Key 直连、VOS 登录或 VOS 内部。登录用 POST /v1000/user/login 获取 data.access_token，经 /api/com.ictrek.v-scheduler/v1 调用。个人或模型 Key 直连网关 /v1。本机 ML Server 自动按节点容量建立默认绑定，初始内存预算为 4 GiB，可在模型设置调整。试聊排队时显示位置。503 SCHEDULER_BINDING_MISSING 表示请求未排队，请核对节点、资源与服务状态。接口和权限不变。@}</p>
   <p>{@label:在顶栏「API Key → 个人 Key」管理本人凭据。在「模型与上游 → 模型访问 Key」管理所选模型的凭据。两处都可命名、设置有效期、生成多把 Key 并按行撤销。复制生成结果中的 Base URL、Key 和模型 ID。完整 Key 只显示一次。@}</p>
   <p>{@label:从远程入口打开时，将 Base URL 的主机名改成客户端可访问的 VOS 局域网地址。@}</p>

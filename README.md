@@ -626,7 +626,7 @@ Auto 选用 Ollama 时默认关闭隐式思考，让输出 token 用于正文。
 
 先进入 Bash（fish、zsh 请先运行 bash），安装 jq 和 curl。已有 VOS_TOKEN 可直接执行模型命令。否则任选一种登录，命令原样复制。交互登录按提示输入账号和密码（不回显）。脚本登录由环境注入 VOS_USERNAME 和 VOS_PASSWORD。看到 VOS login OK 后在同一终端调用。自签名证书需先信任或设置 VOS_TLS=(--cacert /证书实际路径)。
 
-文件上传时保留 @，替换后面的文件名。V-Voice 合成示例使用默认音色，输出到当前目录的 speech.mp3，会覆盖同名文件。Image Studio 的 Jetson Thor、Orin 和 CPU 配置自动匹配原有校准记录，仍需硬件与执行参数一致。已校准的本机模型仅在支持参考图时提供编辑示例。收到 422 IMAGE_PARAMETERS_NOT_CALIBRATED 时请核对节点校准参数或改用文生图。把 asset_id 的 example 换成视频标识，把 video_path 的 /data/example.mp4 换成 ML Server 可读的数据目录内路径或可访问的视频 URL。
+文件上传时保留 @，替换后面的文件名。V-Voice 合成示例使用默认音色，输出到当前目录的 speech.mp3，会覆盖同名文件。Image Studio 的 Jetson Thor、Orin 和 CPU 配置自动匹配原有校准记录，仍需硬件与执行参数一致。升级时旧自动执行器缺失的编解码槽位、NPU 槽位和输入带宽按 0 处理，不改变已设限额、手动停用状态或 API。已校准的本机模型仅在支持参考图时提供编辑示例。收到 422 IMAGE_PARAMETERS_NOT_CALIBRATED 时请核对节点校准参数或改用文生图。把 asset_id 的 example 换成视频标识，把 video_path 的 /data/example.mp4 换成 ML Server 可读的数据目录内路径或可访问的视频 URL。
 
 应用间非交互调用。在 VOS 容器网络中，由调用应用注入 ACCESS_TOKEN（VOS 用户令牌或已授权的网关 Key）。保留变量名，无需在终端登录。
 
