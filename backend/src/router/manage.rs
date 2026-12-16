@@ -1400,6 +1400,12 @@ async fn register(g: &Gateway, id: &Identity, p: Value, recovery: bool) -> Api<R
             ));
         }
         let mut policy = policy.clone();
+        if let Some(app) = policy.get("app_id") {
+            if !app.as_str().is_some_and(|s| !s.is_empty() && s.len()<=128 &&
+                s.bytes().all(|c|c.is_ascii_alphanumeric() || b"._-".contains(&c))) {
+                return Err(Failure::new(400,"invalid scheduler app_id"));
+            }
+        }
         if !REGISTRATION_SCHEDULER_MODES.contains(&text(&policy, "mode")) {
             return Err(Failure::new(400, "invalid scheduler mode"));
         }

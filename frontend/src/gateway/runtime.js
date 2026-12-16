@@ -24,7 +24,7 @@ const overviewLabels=overviewOperation(JSON.stringify({operation:'labels'}));
 const catalogOperation=browserOperation(options.browserRust,'gateway_catalog_view');
 const catalogLabels=catalogOperation(JSON.stringify({operation:'labels'}));
 const circuitTime=upstream=>upstream.status?.circuit_open_until?new Date(upstream.status.circuit_open_until).toLocaleTimeString():'';
-const catalogActions=new Set(['openModelDialog','openModelDomains','openModelKey','openRouting','setDeploymentDirect',
+const catalogActions=new Set(['deploymentSpeed','deploymentBudget','deploymentRestore','deploymentDirect','openModelDialog','openModelDomains','openModelKey','openRouting','setDeploymentDirect',
  'setModelDirect','openBudgetDialog','restoreBudget','tryModel','openModelCall','openModelSpeed','openAutoRouting',
  'openUpstreamDialog','refreshUpstream','deleteUpstream','unregisterService','openWeightManagement']);
 
@@ -237,6 +237,7 @@ const app = {
       this.renderAll();
       if (this.state.tab === "apidoc") this.renderApiDoc();
       if (admin) this.loadBudgets();
+      else this.state.deploymentPolicies=[];
       void this.loadStudioPlacements();
       void this.loadVoicePlacements();
     } catch (err) {
@@ -383,6 +384,15 @@ const app = {
     } catch {}
     if (seq !== this.budgetSeq) return;
     this.state.budgets = items;
+    let policies=[];
+    try {
+      const result=await this.api("GET","/scheduler/api/v1/deployment-policies");
+      policies=result?.data?.items||[];
+    } catch (err) {
+      if(seq===this.budgetSeq && !isSessionError(err) && err.status!==404) this.toast(userErrorMessage(err));
+    }
+    if(seq!==this.budgetSeq || !this.state.status?.is_admin) return;
+    this.state.deploymentPolicies=policies;
     this.renderModels();
   },
 
@@ -528,7 +538,8 @@ const app = {
           for(const placement of [model.virtual?undefined:model.execution_placement,...targets]){
             placements.push({upstream,model,placement});
           }
-          return {model,placements:targets,offset,test:this.testResultText(model.upstream_id,model.id),budget:this.budgetFor(model)};
+          const delegated_executor=upstream.scheduler?.mode==="delegated" && upstream.scheduler.executor_id?.startsWith?.("app-remote-") ? upstream.scheduler.executor_id : "";
+          return {model,delegated_executor,placements:targets,offset,test:this.testResultText(model.upstream_id,model.id),budget:this.budgetFor(model)};
         });
       }
     }
@@ -543,7 +554,7 @@ const app = {
     for(const domain of this.state.domainCatalog||[])labels.add(domain.name);
     for(const [,label] of CAPABILITIES)labels.add(label);
     const view=catalogOperation(JSON.stringify({
-      groups,labels:Object.fromEntries([...labels].filter(Boolean).map(label=>[label,VRouterI18n.t(label)])),domain:'catalog',
+      groups,deployment_policies:this.state.status?.is_admin?this.state.deploymentPolicies:[],labels:Object.fromEntries([...labels].filter(Boolean).map(label=>[label,VRouterI18n.t(label)])),domain:'catalog',
       capabilities:Object.fromEntries(CAPABILITIES),domains:this.state.domainCatalog||[],query:this.catalogQuery,
       admin:this.state.status?.is_admin===true,open_groups:[...this.catalogOpen],open_actions:[...this.catalogActionOpen],
     }));
@@ -572,6 +583,52 @@ const app = {
     ].join("\n"));
   },
 
+  deploymentPolicy(key) {
+    return this.state.deploymentPolicies?.find(row=>row.executor_id===key);
+  },
+  async writeDeployment(policy,change) {
+    const {executor_id,deployment_id,model_id}=policy;
+    await this.api("PUT","/scheduler/api/v1/deployment-policies",{executor_id,deployment_id,model_id,...change});
+    await this.loadBudgets();
+  },
+  async deploymentDirect(key,direct) {
+    const p=this.deploymentPolicy(key);
+    if(!p) return;
+    try {
+      await this.writeDeployment(p,{direct});
+      this.toast(VRouterI18n.t(direct?"该部署已直接放行":"该部署已恢复调度准入"));
+    } catch(err){this.toast(userErrorMessage(err));}
+  },
+  async deploymentRestore(key) {
+    const p=this.deploymentPolicy(key);
+    if(!p||!confirm(VRouterI18n.t("恢复默认预算")+" · "+p.model_id+" · "+p.node_id+"?")) return false;
+    try {
+      await this.writeDeployment(p,{restore:true});
+      this.toast(VRouterI18n.t("已恢复默认预算"));
+      return true;
+    } catch(err){this.toast(userErrorMessage(err));return false;}
+  },
+  deploymentBudget(key) {
+    const p=this.deploymentPolicy(key);
+    if(p) this.openBudgetDialog(p.model_id,p.app_id,p);
+  },
+  async deploymentSpeed(key) {
+    const p=this.deploymentPolicy(key);
+    if(!p) return;
+    const dialog=$("modelSpeedDialog"),request=Symbol();
+    this.speedRequest=request;
+    $("modelSpeedName").textContent=p.model_id+" · "+p.node_id;
+    VRouterI18n.bind($("modelSpeedBody"),"innerHTML",()=>VRouterI18n.t("正在加载速度趋势…"));
+    if(!dialog.open) dialog.showModal();
+    try {
+      const r=await this.api("GET","/scheduler/api/v1/deployment-policies/"+encodeURIComponent(key)+"/history");
+      if(this.speedRequest!==request||!dialog.open) return;
+      VRouterI18n.bind($("modelSpeedBody"),"innerHTML",()=>catalogOperation(JSON.stringify({
+        operation:"deployment_history",points:(r.data.items||[]).map(row=>({...row,display_time:new Date(row.time).toLocaleString(VRouterI18n.locale)})),
+        labels:Object.fromEntries(catalogLabels.map(label=>[label,VRouterI18n.t(label)]))
+      })).html);
+    } catch(err){if(this.speedRequest===request) $("modelSpeedBody").textContent=userErrorMessage(err);}
+  },
   async openModelSpeed(model, upstream, name) {
     const dialog = $("modelSpeedDialog");
     const request = Symbol();
@@ -711,15 +768,15 @@ const app = {
     ].filter(Boolean).join(" · ");
   },
 
-  openBudgetDialog(qualified, upstreamId) {
-    const model = this.state.models.find((item) => item.qualified === qualified && (!upstreamId || item.upstream_id === upstreamId));
+  openBudgetDialog(qualified, upstreamId, policy=null) {
+    const model = policy ? {id:policy.model_id,name:policy.model_id+" · "+policy.node_id} : this.state.models.find((item) => item.qualified === qualified && (!upstreamId || item.upstream_id === upstreamId));
     if (!model) return;
-    const budget = this.budgetFor(model);
+    const budget = policy || this.budgetFor(model);
     const generic = model.upstream_source !== "v-scheduler";
     const resources = budget?.resources || budget?.default_resources || {};
     const limits = budget?.limits || budget?.default_limits || {};
     this.budgetGeneric = generic ? { upstream_url: model.upstream_url } : null;
-    this.budgetTarget = { qualified, upstreamId };
+    this.budgetTarget = { qualified, upstreamId, policy };
     const automatic = budget?.default_resources || budget?.resources || null;
     $("budgetDefault").textContent = automatic
       ? `${VRouterI18n.t("自动默认预算")}：${this.budgetSummary(automatic)}${budget?.capacity ? ` · ${VRouterI18n.t("节点容量")} ${this.budgetSummary(budget.capacity)}` : ""}`
@@ -764,7 +821,8 @@ const app = {
           'options.num_ctx':'budgetNumCtx','options.num_predict':'budgetNumPredict','options.num_thread':'budgetNumThread',
           'options.num_batch':'budgetNumBatch','options.num_gpu':'budgetNumGpu'}),
       });
-      await this.api("POST", "/scheduler/api/v1/model-budgets/calibrate", body);
+      if(this.budgetTarget?.policy) await this.writeDeployment(this.budgetTarget.policy,{resources:body.resources});
+      else await this.api("POST", "/scheduler/api/v1/model-budgets/calibrate", body);
       $("budgetDialog").close();
       this.toast(body.mode === "direct" ? VRouterI18n.t("该模型已直接放行，不再参与调度准入") : VRouterI18n.t("模型预算已校准"));
       await this.refresh();
@@ -820,7 +878,7 @@ const app = {
 
   async restoreBudgetFromDialog() {
     if (!this.budgetTarget) return;
-    const restored = await this.restoreBudget(this.budgetTarget.qualified, this.budgetTarget.upstreamId);
+    const restored = this.budgetTarget.policy ? await this.deploymentRestore(this.budgetTarget.policy.executor_id) : await this.restoreBudget(this.budgetTarget.qualified, this.budgetTarget.upstreamId);
     if (restored) $("budgetDialog").close();
   },
 

@@ -223,9 +223,13 @@ impl<'a> Context<'a> {
                 || name
                     .strip_prefix("v-lens-ocr-")
                     .is_some_and(|suffix| !suffix.is_empty()));
-        let registered = nonempty(&upstream["app_id"]).or_else(|| {
-            nonempty(&upstream["owner"]).filter(|owner| owner.starts_with("com.ictrek."))
-        });
+        let registered = nonempty(&upstream["app_id"])
+            .or_else(|| {
+                nonempty(&upstream["scheduler"]["app_id"]).filter(|_| source == "registered")
+            })
+            .or_else(|| {
+                nonempty(&upstream["owner"]).filter(|owner| owner.starts_with("com.ictrek."))
+            });
         let app = self
             .deployments
             .get(endpoint_root(&upstream["base_url"]))

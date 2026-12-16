@@ -87,3 +87,13 @@ test('managed backends share a group and show configured node names on model row
   assert.equal(catalogNodeName({}, {kind: 'cloud', source: 'api', base_url: 'https://example.invalid'}, context), '');
   assert.equal(groupCatalog(sources, items, 'upstream', 'configured jetson', undefined, context).length, 2);
 });
+
+test('new delegated registrations group by the approved application without losing upstream identity',()=>{
+  const sources=['a','b'].map(id=>({id,source:'registered',scheduler:{mode:'delegated',app_id:'com.ictrek.new-worker',executor_id:'app-remote-'+id}}));
+  const items=sources.map(({id})=>({upstream_id:id,id:'same',qualified:id+'/same'}));
+  for(const mode of ['application','upstream']){
+    const groups=groupCatalog(sources,items,mode);
+    assert.equal(groups.length,1);
+    assert.deepEqual(groups[0].upstreams.map(u=>u.catalogModels[0]),items);
+  }
+});

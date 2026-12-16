@@ -12,6 +12,7 @@ pub(crate) use compute_catalog::prepare_image_catalog_config;
 mod backend_deployments;
 mod backend_transfers;
 mod backend_models;
+mod deployment_policy;
 mod modelinfer_discovery;
 mod modelinfer_migration;
 mod modelinfer_runtime;
@@ -512,6 +513,8 @@ pub async fn serve(
         .route("/managed-nodes/{id}/runtime", post(managed_nodes::forward))
         .route("/backend-deployment-access", get(backend_deployments::list_access))
         .route("/backend-deployment-access/{app_id}", get(backend_deployments::get_access).put(backend_deployments::set_access))
+        .route("/deployment-policies", get(deployment_policy::list).put(deployment_policy::edit))
+        .route("/deployment-policies/{id}/history", get(deployment_policy::history))
         .route("/backend-deployments", get(backend_deployments::list).post(backend_deployments::create))
         .route("/backend-deployments/{id}", get(backend_deployments::detail).delete(backend_deployments::remove))
         .route("/backend-deployments/{id}/start", post(backend_deployments::start))
@@ -1377,9 +1380,10 @@ async fn claim(
         if !probe_ready(&node.get::<Value, _>("report"), &e.id) {
             continue;
         }
-        if e.resources.cpu_millicores.saturating_add(used.cpu_millicores) > capacity.cpu_millicores
-            || e.resources.gpu_slots.saturating_add(used.gpu_slots) > capacity.gpu_slots { continue; }
-        if !e.resources.fits(&used, &capacity) {
+        let (resources, deployment_direct) = deployment_policy::resolve(&mut tx,e).await?;
+        if resources.cpu_millicores.saturating_add(used.cpu_millicores) > capacity.cpu_millicores
+            || resources.gpu_slots.saturating_add(used.gpu_slots) > capacity.gpu_slots { continue; }
+        if !resources.fits(&used, &capacity) {
             memory_pressure = true;
             continue;
         }
@@ -1389,8 +1393,8 @@ async fn claim(
         let explicit_force = scheduling::task_options(&body).force_admission;
         // Consult the current override for queued work. It changes the soft
         // pressure gate for this deployment, without changing queue priority.
-        let deployment_direct = !explicit_force && backend_models::deployment_direct(&mut tx, e).await?;
-        if !e.resources.fits_guarded_with_policy(&used, &observed, &reserve, explicit_force || deployment_direct) {
+        let deployment_direct = !explicit_force && deployment_direct;
+        if !resources.fits_guarded_with_policy(&used, &observed, &reserve, explicit_force || deployment_direct) {
             memory_pressure |= observed["cpu_used_percent"].as_f64().is_none_or(|v|v<95.0);
             continue;
         }
@@ -1402,7 +1406,7 @@ async fn claim(
         .bind(&attempt)
         .bind(&task)
         .bind(&id)
-        .bind(json!(e.resources))
+        .bind(json!(resources))
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -1420,7 +1424,7 @@ async fn claim(
         }
         event(&mut tx, &task).await?;
         assigned.push(row);
-        used.add(&e.resources);
+        used.add(&resources);
         *executor_active.entry(e.id.clone()).or_insert(0) += 1;
         if assigned.len() as i64 >= lane_budget {
             break;

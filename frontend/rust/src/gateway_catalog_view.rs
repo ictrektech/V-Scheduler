@@ -49,6 +49,11 @@ const LABELS: &[&str] = &[
     "最近一次测试",
     "直接放行（部署）",
     "由部署决定",
+    "模型级设置，所有部署共享",
+    "未绑定调度执行器",
+    "部署设置",
+    "执行耗时",
+    "暂无成功执行记录",
     "测试",
     "调用方式",
     "速度趋势",
@@ -248,7 +253,7 @@ fn model_actions(
     let upstream = &model["upstream_id"];
     let source = field(&model["upstream_source"]);
     let mut html = String::new();
-    if model["kind"] == "service" {
+    if model["kind"] == "service" && source != "registered" {
         return html;
     }
     if model["short"] != true
@@ -262,10 +267,7 @@ fn model_actions(
             "",
         ));
     }
-    if model["virtual"] != true
-        && !matches!(source, "api" | "registered")
-        && model["upstream_manageable"] == true
-    {
+    if model["virtual"] != true && source != "api" && model["upstream_manageable"] == true {
         html.push_str(&action(
             "openModelDomains",
             &l("适用领域"),
@@ -300,7 +302,7 @@ fn model_actions(
     } else {
         "直接放行"
     });
-    if deployed && model["deployment_direct_manageable"] == true {
+    if deployed && model["deployment_direct_manageable"] == true && budget.is_null() {
         html.push_str(&action(
             "setDeploymentDirect",
             &label,
@@ -433,9 +435,35 @@ fn row(
         )
         .unwrap();
     }
-    let budget_html = if deployed && model["direct"] == true {
+    let target = if placed {
+        placement
+    } else {
+        &model["execution_placement"]
+    };
+    // Delegated registrations are approved by an administrator. Never infer a
+    // binding from a display name, owner, or matching model on another node.
+    let delegated = &entry["delegated_executor"];
+    let remote = placed || deployed || !field(delegated).is_empty();
+    let policy = items(&context["deployment_policies"]).iter().find(|p| {
+        !placed
+            && !deployed
+            && !field(delegated).is_empty()
+            && p["executor_id"] == *delegated
+            && p["model_id"] == *id
+            || remote
+                && p["deployment_id"] == target["deployment_id"]
+                && p["executor_id"] == target["executor_id"]
+                && p["model_id"] == *id
+                && p["node_id"] == target["node_id"]
+    });
+    let direct = policy
+        .and_then(|p| p["direct"].as_bool())
+        .unwrap_or(deployed && model["direct"] == true);
+    let budget_html = if remote && direct {
         pill("warn", &l("直接放行（部署）"))
-    } else if placed || deployed {
+    } else if let Some(p) = policy {
+        resource_summary(&p["resources"], l)
+    } else if remote {
         l("由部署决定")
     } else {
         budget_cell(model, budget, l)
@@ -447,7 +475,14 @@ fn row(
         actions.push_str(&action("tryModel", &l("测试"), args.clone(), ""));
     }
     actions.push_str(&action("openModelCall", &l("调用方式"), args, ""));
-    if !placed && !short && !service {
+    if let Some(p) = policy {
+        actions.push_str(&action(
+            "deploymentSpeed",
+            &l("速度趋势"),
+            json!([p["executor_id"]]),
+            "",
+        ));
+    } else if !remote && !short && (!service || upstream_kind == "registered") {
         actions.push_str(&action(
             "openModelSpeed",
             &l("速度趋势"),
@@ -459,16 +494,71 @@ fn row(
             "",
         ));
     }
-    if !placed {
-        let settings = model_actions(model, budget, context["admin"] == true, deployed, l);
-        if !settings.is_empty() {
-            let open = if items(&context["open_actions"]).contains(qualified) {
-                " open"
+    let admin = context["admin"] == true;
+    let mut settings = model_actions(
+        model,
+        if remote {
+            policy.unwrap_or(&Value::Null)
+        } else {
+            budget
+        },
+        admin,
+        remote,
+        l,
+    );
+    if placed && !settings.is_empty() {
+        settings = format!(
+            r#"<small class="hint">{}</small>{settings}<small class="hint">{}</small>"#,
+            l("模型级设置，所有部署共享"),
+            l("部署设置")
+        );
+    }
+    if let Some(p) = policy.filter(|_| admin) {
+        let key = &p["executor_id"];
+        settings.push_str(&action(
+            "deploymentDirect",
+            &l(if direct {
+                "取消放行"
             } else {
-                ""
-            };
-            write!(actions,r#"<details class="catalog-actions" data-toggle="action" data-key="{}"{open}><summary>{}</summary><div>{settings}</div></details>"#,esc(field(qualified)),l("模型设置")).unwrap();
+                "直接放行"
+            }),
+            json!([key, !direct]),
+            "",
+        ));
+        settings.push_str(&action(
+            "deploymentBudget",
+            &l("校准预算"),
+            json!([key]),
+            "",
+        ));
+        if p["mode"] == "calibrated" {
+            settings.push_str(&action(
+                "deploymentRestore",
+                &l("恢复默认"),
+                json!([key]),
+                "",
+            ));
         }
+    } else if remote && admin {
+        write!(
+            settings,
+            r#"<small class="hint">{}</small>"#,
+            l("未绑定调度执行器")
+        )
+        .unwrap();
+    }
+    if !settings.is_empty() {
+        let key = if placed {
+            format!("{}@deployment-{deployment_id}", field(qualified))
+        } else {
+            field(qualified).to_owned()
+        };
+        let open = if items(&context["open_actions"]).iter().any(|v| v == &key) {
+            " open"
+        } else {
+            ""
+        };
+        write!(actions,r#"<details class="catalog-actions" data-toggle="action" data-key="{}"{open}><summary>{}</summary><div>{settings}</div></details>"#,esc(&key),l("模型设置")).unwrap();
     }
     actions.push_str("</div>");
     vec![
@@ -664,7 +754,9 @@ fn group_detail(html: &mut String, group: &Value, context: &Value, l: Localizer<
         .map(l);
         for cells in &mut rows {
             for (heading, cell) in headings.iter().zip(cells).skip(1) {
-                *cell = format!(r#"<span class="compact-heading" aria-hidden="true">{heading}</span>{cell}"#);
+                *cell = format!(
+                    r#"<span class="compact-heading" aria-hidden="true">{heading}</span>{cell}"#
+                );
             }
         }
         html.push_str(&table(
@@ -754,6 +846,29 @@ pub(crate) fn render(input: &[u8]) -> Value {
     if input["operation"] == "upstreams" {
         return json!({"html":upstream_table(&input["upstreams"],&l)});
     }
+    if input["operation"] == "deployment_history" {
+        let points = items(&input["points"]);
+        let mut html = format!("<h3>{}</h3>", l("执行耗时"));
+        if points.is_empty() {
+            html.push_str(&l("暂无成功执行记录"));
+        }
+        let max = points
+            .iter()
+            .filter_map(|p| p["duration_ms"].as_u64())
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        for point in points {
+            let ms = point["duration_ms"].as_u64().unwrap_or_default();
+            write!(
+                html,
+                r#"<p>{} · <progress max="{max}" value="{ms}"></progress> {ms} ms</p>"#,
+                esc(field(&point["display_time"]))
+            )
+            .unwrap();
+        }
+        return json!({"html":html});
+    }
     let groups = items(&input["groups"]);
     let count = groups
         .iter()
@@ -786,4 +901,45 @@ pub(crate) fn render(input: &[u8]) -> Value {
         labels["个模型"].as_str().unwrap_or("个模型")
     );
     json!({"html":html,"count":count})
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    #[test]
+    fn placement_actions_are_scoped_even_for_new_backends() {
+        let model = json!({"upstream_id":"registered-new","upstream_source":"registered","upstream_manageable":true,"visibility_manageable":true,"qualified":"new/demo","id":"demo"});
+        let binding = json!({"deployment_id":"dep","executor_id":"app-remote-x","model_id":"demo","node_id":"worker","resources":{"memory_mib":1024},"mode":"calibrated"});
+        let ctx = json!({"admin":true,"deployment_policies":[binding]});
+        let render = |m: &Value, e: &Value, p: &Value| {
+            row(m, e, p, "worker", &ctx, &|s| s.to_owned())
+                .pop()
+                .unwrap()
+        };
+        for html in [
+            render(&model, &Value::Null, &binding),
+            render(
+                &model,
+                &json!({"delegated_executor":"app-remote-x"}),
+                &Value::Null,
+            ),
+        ] {
+            for name in [
+                "openModelDialog",
+                "openModelDomains",
+                "openModelKey",
+                "deploymentDirect",
+                "deploymentSpeed",
+                "deploymentBudget",
+                "deploymentRestore",
+            ] {
+                assert!(html.contains(name), "{name}: {html}");
+            }
+            assert!(!html.contains("setModelDirect"));
+        }
+        let mut other = binding.clone();
+        other["node_id"] = json!("different");
+        assert!(!render(&model, &Value::Null, &other).contains("deploymentBudget"));
+        assert!(render(&model, &Value::Null, &Value::Null).contains("setModelDirect"));
+    }
 }

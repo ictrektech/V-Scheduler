@@ -22,9 +22,9 @@ mod browser_locale;
 mod deployment_examples;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diagnostics;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod gateway_overview;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod gateway_catalog_view;
 #[cfg(any(target_arch = "wasm32", test))]
 mod gateway_forms;

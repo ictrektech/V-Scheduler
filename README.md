@@ -793,3 +793,21 @@ In Resources & Tasks → Task management, filter loaded jobs by status, app or n
 节点管理分别显示 SSH 节点总数、在线、离线及未绑定 SSH 的集群成员。权重管理按已加载的本地模型统计就绪、下载中和失败数量。镜像仓库分别统计仓库、标签和宿主机镜像。搜索和筛选只改变这两个页面的列表。宿主机镜像数为「—」时，检查宿主机访问权限和连接。统计复用已有接口，API 和权限不变。
 
 Node management shows total, online and offline SSH nodes and cluster members without an SSH binding. Model weights summarizes ready, downloading and failed local models. The registry counts repositories, tags and host images separately. Filters on these inventory pages affect the lists only. If the host image count is unavailable (—), check host access and connectivity. These summaries use the existing APIs and permissions.
+
+## 分节点模型设置 / Deployment controls
+
+在「模型与上游」展开应用，按执行节点找到目标行。速度趋势显示该执行器最近 30 次成功任务从分配到结束的耗时，不含排队时间。模型设置中的元数据、领域和访问 Key 以所选模型标识为准。标注共享的设置影响同一模型的所有部署。应用无须管理网关 Key，未提供可独立调用的部署标识时不能用共享 Key 限定节点。
+
+管理员可在模型设置中校准部署预算，保存后对下一次分配生效，恢复默认只清除预算覆盖。直接放行仅跳过软压力检查，仍检查授权、权重、并发和硬容量。普通注册沿用上游和模型设置。管理员注册时可用 scheduler.app_id 分组（1–128 位字母、数字、点、下划线或连字符），delegated 模式用 scheduler.executor_id 关联已批准的远端执行器和同名模型，不按模型名猜测节点。
+
+控制器 /api/v1（网关转发 /scheduler/api/v1），管理员 Bearer 令牌，JSON。GET /deployment-policies 返回 data.items，每项含 app_id、deployment_id、executor_id、model_id、node_id 字符串，direct 为布尔值或 null（继承），mode 为 automatic 或 calibrated，capacity、default_resources、resources 分别是节点容量、默认和生效预算。GET /deployment-policies/{executor_id}/history 返回 data.items，按结束时间倒序列出 time（带时区）和 duration_ms（毫秒），无记录为 []。
+
+PUT /deployment-policies 必填从列表复制的 executor_id、deployment_id、model_id，另选一项 direct（true/false）、restore（true）或 resources。示例 {"executor_id":"app-remote-example","deployment_id":"example","model_id":"demo","direct":false}。resources 须含整数 cpu_millicores、memory_mib（均大于零）、gpu_slots、gpu_memory_mib（均非负，显存需 GPU），不得低于原 GPU 槽位或超出可用容量。成功返回 data.executor_id。401 重新登录，403 检查管理员权限，409 刷新绑定，422 检查字段及容量，503 稍后重试。
+
+In Models & Upstreams, expand the application and find the execution node. Speed trends show the last 30 successful attempts for that executor, from assignment to completion, excluding queue time. Metadata, domains and access keys apply to the selected model ID. Shared settings affect all deployments of the same model. Apps do not manage gateway keys. A shared key cannot pin a node without a separately callable deployment ID.
+
+Administrators can calibrate a deployment budget in Model settings. Changes apply at the next assignment. Restore defaults clears only the budget override. Direct admission skips soft pressure checks only. Approval, weights, concurrency and hard capacity still apply. Regular registrations retain upstream and model controls. Administrators may group registrations using scheduler.app_id (1–128 ASCII letters, digits, dots, underscores or hyphens). In delegated mode scheduler.executor_id links an approved remote executor to the matching model. Names alone never select a node.
+
+Use an administrator Bearer token and JSON at controller /api/v1 (gateway /scheduler/api/v1). GET /deployment-policies returns data.items with string app_id, deployment_id, executor_id, model_id and node_id, boolean direct or null (inherit), mode automatic or calibrated, and capacity, default_resources and resources for node capacity, default and effective budgets. GET /deployment-policies/{executor_id}/history returns data.items newest first, each with time (zoned timestamp) and duration_ms (milliseconds), or [] when empty.
+
+PUT /deployment-policies requires executor_id, deployment_id and model_id copied from the list plus one of direct (true/false), restore (true) or resources. Example {"executor_id":"app-remote-example","deployment_id":"example","model_id":"demo","direct":false}. Supply integer cpu_millicores and memory_mib (positive), gpu_slots and gpu_memory_mib (nonnegative, VRAM requires a GPU) in resources. Preserve the original GPU slot minimum and stay within available capacity. Success returns data.executor_id. For 401 sign in again, 403 check admin rights, 409 refresh bindings, 422 check fields and capacity, 503 retry later.
