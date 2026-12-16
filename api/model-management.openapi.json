@@ -448,6 +448,7 @@
     "/api/v1/models/sync": {
       "post": {
         "summary": "Scan shared model storage",
+        "description": "POST /api/v1/models/sync takes no body and refreshes existing HF/MS sizes. synced, hf_added, ms_added and ollama_added count new registrations only. GET /api/v1/models returns size in bytes, matching total_size in GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo after scanning. Fields and permissions are unchanged. POST /api/v1/models/sync 无请求体，重新核算已登记的 HF/MS 模型大小。synced、hf_added、ms_added、ollama_added 仅计新增模型。GET /api/v1/models 的 size 与 GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo 的 total_size 均以字节为单位。接口字段和权限不变。",
         "operationId": "post_models_sync",
         "tags": [
           "models"

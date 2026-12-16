@@ -160,9 +160,9 @@ impl Store {
             "model path is outside shared storage"
         );
         let current = root.join("current");
-        if current.exists() {
+        if current.try_exists()? || current.is_symlink() {
             let target = current.canonicalize()?;
-            ensure!(target.starts_with(&root), "unsafe current link");
+            ensure!(target != root && target.starts_with(&root) && target.is_dir(), "unsafe current link");
             return Ok(target);
         }
         let snapshots = root.join("snapshots");
@@ -179,6 +179,10 @@ impl Store {
             }
         }
         Ok(root)
+    }
+    pub fn active_size(&self, model: &Value) -> Result<u64> {
+        let managed = PathBuf::from(model["path"].as_str().unwrap_or("")).canonicalize()?;
+        inventory_size(&self.access(model)?, &managed)
     }
     pub fn local_files(&self, model: &Value) -> Result<Vec<Value>> {
         ensure!(
@@ -260,7 +264,23 @@ pub fn terminal(task: &Value) -> bool {
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
+pub fn inventory_size(base: &Path, managed: &Path) -> Result<u64> {
+    let mut items = Vec::new();
+    collect_files(base, base, managed, &mut items)?;
+    Ok(items.iter().map(|item| item["size"].as_u64().unwrap_or(0)).sum())
+}
+
 fn collect_files(base: &Path, dir: &Path, managed: &Path, items: &mut Vec<Value>) -> Result<()> {
+    let mut visited = std::collections::HashSet::new();
+    collect_tree(base, dir, managed, items, &mut visited)
+}
+
+fn collect_tree(base: &Path, dir: &Path, managed: &Path, items: &mut Vec<Value>,
+    visited: &mut std::collections::HashSet<PathBuf>) -> Result<()> {
+    let canonical = dir.canonicalize()?;
+    if !visited.insert(canonical.clone()) {
+        return Ok(());
+    }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -276,14 +296,16 @@ fn collect_files(base: &Path, dir: &Path, managed: &Path, items: &mut Vec<Value>
             Ok(p) if p.starts_with(managed) || super::node_weights::allowed_share(&p) => p,
             _ => continue,
         };
-        if path.is_dir() {
-            if !entry.file_type()?.is_symlink() {
-                collect_files(base, &path, managed, items)?;
+        if target.is_dir() {
+            // Allow model-local directory links, never traverse other revisions or loop.
+            if !entry.file_type()?.is_symlink() || target.starts_with(base.canonicalize()?) {
+                collect_tree(base, &path, managed, items, visited)?;
             }
         } else if target.is_file() {
             items.push(json!({"path":path.strip_prefix(base)?.to_string_lossy(),"size":fs::metadata(target)?.len(),"downloaded":true}));
         }
     }
+    visited.remove(&canonical);
     Ok(())
 }
 pub fn copy_files(source: &Path, target: &Path, managed: &Path) -> Result<()> {
@@ -293,8 +315,11 @@ pub fn copy_files(source: &Path, target: &Path, managed: &Path) -> Result<()> {
         let relative = safe_relative(value["path"].as_str().unwrap())?;
         let to = target.join(&relative);
         fs::create_dir_all(to.parent().unwrap())?;
-        if fs::hard_link(source.join(&relative), &to).is_err() {
-            fs::copy(source.join(&relative), to)?;
+        // A relative blob link may no longer resolve from the staging tree.
+        let from = source.join(&relative).canonicalize()?;
+        ensure!(from.starts_with(managed) || super::node_weights::allowed_share(&from), "unsafe weight link");
+        if fs::hard_link(&from, &to).is_err() {
+            fs::copy(&from, to)?;
         }
     }
     Ok(())
@@ -315,14 +340,46 @@ pub fn size(path: &Path) -> u64 {
 pub fn publish(root: &Path, revision: &str) -> Result<()> {
     safe_relative(revision)?;
     ensure!(!revision.contains('/'), "invalid revision");
-    let temp = root.join(format!(".current-{}", uuid::Uuid::new_v4()));
-    std::os::unix::fs::symlink(format!("snapshots/{revision}"), &temp)?;
+    let target = root.join("snapshots").join(revision).canonicalize()?;
+    ensure!(target.is_dir() && target.starts_with(root.canonicalize()?), "invalid snapshot");
     let current = root.join("current");
-    if current.exists() && !current.is_symlink() {
-        bail!("current is not a symlink; preserving existing directory");
+    let manual = match current.symlink_metadata() {
+        Ok(meta) => {
+            ensure!(meta.is_dir() || meta.is_symlink(), "current must be a directory or symlink");
+            meta.is_dir()
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    // Keep the original directory at the same depth so relative blob links survive.
+    let backup = root.join(format!(".manual-{}", uuid::Uuid::new_v4()));
+    std::os::unix::fs::symlink(format!("snapshots/{revision}"), &backup)?;
+    let result = if manual {
+        exchange_directory(&backup, &current)
+    } else {
+        fs::rename(&backup, &current).map_err(Into::into)
+    };
+    if result.is_err() {
+        let _ = fs::remove_file(&backup);
     }
-    fs::rename(temp, current)?;
+    result
+}
+
+#[cfg(target_os = "linux")]
+fn exchange_directory(link: &Path, directory: &Path) -> Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let a = CString::new(link.as_os_str().as_bytes())?;
+    let b = CString::new(directory.as_os_str().as_bytes())?;
+    // Never unlink the old version, even if the filesystem lacks atomic exchange.
+    if unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_EXCHANGE) } != 0 {
+        bail!("cannot atomically preserve manual current directory: {}", std::io::Error::last_os_error());
+    }
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn exchange_directory(_: &Path, _: &Path) -> Result<()> {
+    bail!("atomic directory exchange unavailable; original current preserved")
 }
 
 #[cfg(test)]
@@ -442,6 +499,11 @@ mod tests {
         );
         assert!(root.join("snapshots/old").is_dir());
         assert!(publish(&root, "../outside").is_err());
+        let current = root.join("current");
+        fs::remove_file(&current).unwrap();
+        fs::write(&current, b"keep").unwrap();
+        assert!(publish(&root, "new").is_err());
+        assert_eq!(fs::read(current).unwrap(), b"keep");
     }
 }
 

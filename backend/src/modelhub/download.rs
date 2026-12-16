@@ -566,13 +566,15 @@ async fn pull_repository(hub: &Hub, task: &mut Value) -> Result<()> {
     let hash = tokio::task::spawn_blocking(move || record_directory_sha256(&hash_root)).await??;
     fs::create_dir_all(model_root.join("snapshots"))?;
     fs::rename(&stage, model_root.join("snapshots").join(&revision))?;
+    let bytes = inventory_size(&model_root.join("snapshots").join(&revision), &model_root.canonicalize()?)?;
+    ensure!(bytes > 0, "empty model snapshot");
     publish(&model_root, &revision)?;
     let mut model = hub.store.model(&id)?;
     model["status"] = json!("ready");
     model["path"] = json!(model_root);
     model["version"] = metadata["version"].clone();
     model["sha256"] = json!(hash);
-    model["size"] = json!(size(&model_root.join("snapshots").join(revision)));
+    model["size"] = json!(bytes);
     model["files"] = if task["append"] == true
         && task["_previous"].is_object()
         && task["_previous"]["files"].is_null()

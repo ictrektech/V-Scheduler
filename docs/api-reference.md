@@ -527,7 +527,7 @@ Base: `http://v-scheduler:6005`. [Complete OpenAPI](../api/model-management.open
 | POST | `/api/v1/models/update` | Update installed model; preserve old snapshot on failure |
 | POST | `/api/v1/models/check-update` | Check one model version |
 | POST | `/api/v1/models/check-updates` | Check all installed model versions |
-| POST | `/api/v1/models/sync` | Scan shared model storage |
+| POST | `/api/v1/models/sync` | Scan storage and refresh active HF/MS sizes. Counters include only new registrations. / 扫描并刷新当前版本大小，计数仅含新增模型。 |
 | POST | `/api/v1/models/cleanup` | Clean inactive download staging |
 | GET | `/api/v1/models/repository-files` | List remote HF/MS repository files without downloading weights |
 | GET | `/api/v1/models/files` | List actual files in the current local snapshot |

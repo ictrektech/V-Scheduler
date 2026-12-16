@@ -57,10 +57,13 @@ pub fn sync(hub: &Hub) -> Result<Value> {
 fn register(hub: &Hub, source: &str, id: &str, path: &Path) -> Result<bool> {
     let existing = hub.store.model(id).ok();
     if let Some(model) = &existing {
-        if model["status"] != "pulling" {
+        if model["model_id"] != id || model["path"].as_str().map(Path::new) != Some(path)
+            || !(model["status"] == "ready" || model["status"] == "pulling" || model["_scan_empty"] == true)
+            || model["status"] == "deleting"
+        {
             return Ok(false);
         }
-        if hub.store.tasks()?.iter().any(|t| {
+        if model["status"] == "pulling" && hub.store.tasks()?.iter().any(|t| {
             t["model_id"] == id
                 && !terminal(t)
                 && (chrono::Utc::now().timestamp() as f64 - t["_mtime"].as_f64().unwrap_or(0.))
@@ -76,40 +79,55 @@ fn register(hub: &Hub, source: &str, id: &str, path: &Path) -> Result<bool> {
     if !managed.starts_with(hub.store.root.canonicalize()?) {
         return Ok(false);
     }
-    let mut model = json!({"model_id":id,"source":source,"name":id.split("://").nth(1).unwrap_or(id),"path":path,"created_at":now(),"size":size(path),"files":null,"version":null,"sha256":null,"status":"ready"});
-    let incomplete = has_marker(path)?;
+    let mut model = json!({"model_id":id,"source":source,"name":id.split("://").nth(1).unwrap_or(id),"path":path,"created_at":now(),"size":0,"files":null,"version":null,"sha256":null,"status":"ready"});
+    let Ok(access) = hub.store.access(&model) else { return Ok(false) };
+    if access == managed && path.join("snapshots").is_dir() {
+        return Ok(false);
+    }
+    let incomplete = has_marker(&access)?;
+    if incomplete && existing.is_some() {
+        return Ok(false);
+    }
+    let bytes = hub.store.active_size(&model)?;
     if incomplete {
         model["status"] = json!("pulling");
-        if existing.is_some() {
-            return Ok(false);
+    } else if bytes == 0 {
+        if existing.is_none() { return Ok(false); }
+        model["status"] = json!("failed");
+    } else if path.join("snapshots").is_dir() && !path.join("current").exists() {
+        if let Some(revision) = access.file_name().and_then(|x| x.to_str()) {
+            publish(path, revision)?;
         }
-    } else if let Ok(access) = hub.store.access(&model) {
-        if access == managed && !path.join("snapshots").is_dir() && size(path) == 0 {
-            return Ok(false);
-        }
-        if path.join("snapshots").is_dir() && !path.join("current").exists() {
-            if let Some(revision) = access.file_name().and_then(|x| x.to_str()) {
-                publish(path, revision)?;
-            }
-        }
-    } else {
+    }
+    model["size"] = json!(bytes);
+    if existing.as_ref().is_some_and(|m| m["status"] == model["status"] && m["size"] == model["size"]) {
         return Ok(false);
     }
     hub.store.registry("models", |data| {
-        if data[id].is_null() {
+        if let Some(previous) = existing {
+            // Scanning happens outside the registry lock. A concurrent mutation wins.
+            let mut observed = data[id].clone();
+            if !observed.is_object() { return Ok(false); }
+            observed["model_id"] = json!(id);
+            if observed != previous { return Ok(false); }
+            let record = &mut data[id];
+            record["status"] = model["status"].take();
+            record["size"] = model["size"].take();
+            if bytes == 0 {
+                record["_scan_empty"] = json!(true);
+            } else if let Some(fields) = record.as_object_mut() {
+                fields.remove("_scan_empty");
+            }
+            Ok(false)
+        } else if data[id].is_null() {
             data[id] = model;
             Ok(true)
-        } else if data[id]["status"] == "pulling" && model["status"] == "ready" {
-            let mut record = data[id].clone();
-            record["status"] = json!("ready");
-            record["size"] = model["size"].clone();
-            data[id] = record;
-            Ok(false)
         } else {
             Ok(false)
         }
     })
 }
+
 fn has_marker(path: &Path) -> Result<bool> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
@@ -232,4 +250,66 @@ fn scan_exports(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn manual_inventory_tracks_only_the_current_files() {
+        struct Root(std::path::PathBuf);
+        impl Drop for Root {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let dir = Root(std::env::temp_dir().join(format!("scan-{}", uuid::Uuid::new_v4())));
+        let hub = Hub {
+            store: Store::new(dir.0.clone()).unwrap(),
+            client: reqwest::Client::new(),
+            active: Default::default(),
+            model_locks: Default::default(),
+        };
+        let id = "ms://org/manual";
+        let root = hub.store.model_root("ms", id).unwrap();
+        let current = root.join("current");
+        fs::create_dir_all(&current).unwrap();
+        sync(&hub).unwrap();
+        assert!(hub.store.model(id).is_err());
+        fs::write(current.join("weights"), b"abc").unwrap();
+        assert_eq!(sync(&hub).unwrap()["ms_added"], 1);
+        let mut old = hub.store.model(id).unwrap();
+        old["size"] = json!(0);
+        old["custom"] = json!(42);
+        hub.store.put_model(old).unwrap();
+        fs::write(current.join("config"), b"12").unwrap();
+        assert_eq!(sync(&hub).unwrap()["synced"], 0);
+        assert_eq!(hub.store.model(id).unwrap()["size"], 5);
+        fs::remove_file(current.join("weights")).unwrap();
+        fs::write(current.join("config"), b"changed").unwrap();
+        sync(&hub).unwrap();
+        assert_eq!(hub.store.model(id).unwrap()["size"], 7);
+        fs::remove_file(current.join("config")).unwrap();
+        sync(&hub).unwrap();
+        assert_ne!(hub.store.model(id).unwrap()["status"], "ready");
+        fs::write(current.join("weights"), b"manual").unwrap();
+        let new = root.join("snapshots/new");
+        fs::create_dir_all(&new).unwrap();
+        fs::write(root.join("blob"), b"new").unwrap();
+        symlink("../../blob", new.join("model")).unwrap();
+        symlink("/etc/passwd", new.join("escape")).unwrap();
+        symlink(".", new.join("loop")).unwrap();
+        publish(&root, "new").unwrap();
+        sync(&hub).unwrap();
+        let model = hub.store.model(id).unwrap();
+        assert_eq!(model["custom"], 42);
+        assert_eq!(model["status"], "ready");
+        assert_eq!(model["size"], 3);
+        assert_eq!(hub.store.local_files(&model).unwrap().len(), 1);
+        assert!(fs::read_dir(&root).unwrap().flatten().any(|e|
+            fs::read(e.path().join("weights")).ok().as_deref() == Some(b"manual")));
+        let stage = dir.0.join("staging");
+        copy_files(&new, &stage, &root.canonicalize().unwrap()).unwrap();
+        assert_eq!(fs::read(stage.join("model")).unwrap(), b"new");
+    }
 }

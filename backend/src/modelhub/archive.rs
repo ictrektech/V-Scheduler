@@ -82,7 +82,9 @@ pub async fn upload(hub: Arc<Hub>, multipart: &mut Multipart) -> Result<Value> {
         fs::create_dir_all(root.join("snapshots"))?;
         let snapshot = root.join("snapshots").join(&revision);
         fs::rename(&content, &snapshot)?;
-        let model = json!({"model_id":id,"source":source,"name":values["name"].as_str().filter(|s|!s.is_empty()).unwrap_or(input),"path":root,"created_at":old.as_ref().and_then(|v|v["created_at"].as_str()).unwrap_or(&now()),"status":"ready","size":size(&snapshot),"version":version,"files":null,"sha256":hash});
+        let bytes = inventory_size(&snapshot, &root.canonicalize()?)?;
+        ensure!(bytes > 0, "empty model snapshot");
+        let model = json!({"model_id":id,"source":source,"name":values["name"].as_str().filter(|s|!s.is_empty()).unwrap_or(input),"path":root,"created_at":old.as_ref().and_then(|v|v["created_at"].as_str()).unwrap_or(&now()),"status":"ready","size":bytes,"version":version,"files":null,"sha256":hash});
         publish(&root,&revision)?;
         hub.store.put_model(model.clone())?;
         Ok(model)

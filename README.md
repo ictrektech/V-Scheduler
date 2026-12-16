@@ -815,3 +815,13 @@ PUT /deployment-policies requires executor_id, deployment_id and model_id copied
 SSH 分节点使用主节点 NFS 时，GET /backend-deployments/{id}/model-hub 会核对宿主机和容器实际挂载。挂载丢失时暂停分配（BACKEND_RUNTIME_PENDING）。执行中任务结束后，控制器重新挂载并按需重启受影响的算力容器。若持续不可用，请检查主节点 NFS 导出、网络和副节点挂载权限。接口字段不变。
 
 For SSH nodes using primary NFS, GET /backend-deployments/{id}/model-hub checks the actual host and container mounts. A missing mount suspends assignments (BACKEND_RUNTIME_PENDING). Once active attempts drain, the controller remounts storage and restarts the affected compute container if needed. If unavailable, check the primary NFS export, network and worker mount permissions. API fields are unchanged.
+
+### 手动复制权重 / Manual weight copies
+
+在「权重管理 → 本地模型」中，HF/MS 支持手动拷入 export/{hf|ms}/组织/仓库/current，也可将 current 设为指向仓库内 snapshots/版本 的相对软链接。复制期间保留 .incomplete 标记，完成后移除并点击「同步磁盘」，或等待约 60 秒。卡片与「查看文件」按当前版本可见文件的字节数统计，忽略缓存、临时文件和越界链接。空目录不会就绪。首次切换版本时，原实体目录保存在同级 .manual-<UUID>，文件系统不支持原子交换时保留原目录并报错。
+
+POST /api/v1/models/sync 无请求体，重新核算已登记的 HF/MS 模型大小。synced、hf_added、ms_added、ollama_added 仅计新增模型。GET /api/v1/models 的 size 与 GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo 的 total_size 均以字节为单位。接口字段和权限不变。
+
+In Weight management → Local models, copy HF/MS files into export/{hf|ms}/org/repo/current or use a relative current symlink to snapshots/revision inside the repository. Keep an .incomplete marker during copying. Remove it and click Sync disk or wait about 60 seconds. Cards and file lists count visible bytes in the active version, excluding caches, temporary files and unsafe links. Empty directories are not ready. The first version switch preserves a physical current directory as a sibling named .manual-<UUID>. If atomic exchange is unsupported, the original stays in place and the switch fails.
+
+POST /api/v1/models/sync takes no body and refreshes existing HF/MS sizes. synced, hf_added, ms_added and ollama_added count new registrations only. GET /api/v1/models returns size in bytes, matching total_size in GET /api/v1/models/files?model_id=ms%3A%2F%2Forg%2Frepo after scanning. Fields and permissions are unchanged.
