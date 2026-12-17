@@ -236,6 +236,9 @@ pub struct ProgressDetail {
     pub sub_total: Option<u64>,
     /// 当前任务已复制镜像层数
     pub layers_done: u64,
+    /// Current host-copy process I/O, not compressed image size.
+    pub process_read_bytes: Option<u64>,
+    pub process_write_bytes: Option<u64>,
     /// 重试退避剩余秒数（处于退避等待时为 `Some`；其余阶段为 `None`）
     ///
     /// 前端据此本地化「N 秒后重试」；旧记录缺字段时按 `None` 加载。
@@ -256,6 +259,8 @@ impl Default for ProgressDetail {
             sub_current: None,
             sub_total: None,
             layers_done: 0,
+            process_read_bytes: None,
+            process_write_bytes: None,
             retry_in_secs: None,
         }
     }

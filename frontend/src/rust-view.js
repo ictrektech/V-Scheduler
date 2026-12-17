@@ -43,9 +43,9 @@ export function mountRustView(host, name, options) {
             const scrollTop = previous?.scrollTop;
             const scrollLeft = previous?.scrollLeft;
             const scroll = new Map(Array.from(host.querySelectorAll('[data-scroll]'))
-                .map(element => [element.dataset.scroll, [element.scrollTop, element.scrollLeft]]));
-            const disclosures = new Set(Array.from(host.querySelectorAll('details[open][data-disclosure]'))
-                .map(element => element.dataset.disclosure));
+                .map(element => [element.dataset.scroll, [element.scrollTop, element.scrollLeft, element.hasAttribute("data-follow") && element.scrollHeight - element.scrollTop - element.clientHeight < 4]]));
+            const disclosures = new Map(Array.from(host.querySelectorAll('details[data-disclosure]'))
+                .map(element => [element.dataset.disclosure, element.open]));
             host.innerHTML = markup = reply.html;
             host.querySelectorAll('[data-private-field]').forEach(input => {
                 input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
@@ -61,12 +61,14 @@ export function mountRustView(host, name, options) {
             });
             host.querySelectorAll('details[data-disclosure]').forEach(element => {
                 if (disclosures.has(element.dataset.disclosure))
-                    element.open = true;
+                    element.open = disclosures.get(element.dataset.disclosure);
             });
             options.receive?.(state);
             host.querySelectorAll('[data-scroll]').forEach(element => {
                 const position = scroll.get(element.dataset.scroll);
-                if (position)
+                if (position?.[2] || (!position && element.hasAttribute("data-follow")))
+                    element.scrollTo(position?.[1] ?? 0, element.scrollHeight);
+                else if (position)
                     element.scrollTo(position[1], position[0]);
             });
             if (focus) {

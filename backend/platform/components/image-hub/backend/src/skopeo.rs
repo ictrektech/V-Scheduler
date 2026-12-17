@@ -342,17 +342,39 @@ impl SkopeoRunner for RealSkopeoRunner {
 
         let limit = cmd.timeout.unwrap_or(self.default_timeout);
 
+        // docker-daemon can export a large image silently before skopeo
+        // emits its first blob. Sample only this child, never the whole host.
+        let host_pid = child.id().filter(|_| cmd.argv.iter().any(|a| a.starts_with("docker-daemon:")));
+        let wait = async {
+            let Some(pid) = host_pid else { return child.wait().await };
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            let mut last = None;
+            loop {
+                tokio::select! {
+                    result = child.wait() => return result,
+                    _ = interval.tick() => {
+                        let Ok(io) = tokio::fs::read_to_string(format!("/proc/{pid}/io")).await else {continue};
+                        let count = |prefix: &str| io.lines().find_map(|l| l.strip_prefix(prefix)?.trim().parse::<u64>().ok());
+                        if let (Some(r), Some(w)) = (count("rchar:"), count("wchar:"))
+                            && last != Some((r,w)) {
+                            last = Some((r,w));
+                            let _ = log.send(format!("@host-io {r} {w}"));
+                        }
+                    }
+                }
+            }
+        };
         // 结果分三种：正常结束 / 超时 / 被取消（None 表示取消）
         let waited: Option<Result<std::process::ExitStatus, ImageHubError>> = if limit.is_zero() {
             tokio::select! {
-                r = child.wait() => Some(r.map_err(|e| {
+                r = wait => Some(r.map_err(|e| {
                     ImageHubError::new(codes::SKOPEO_FAILED, format!("等待 skopeo 结束失败: {e}"))
                 })),
                 _ = cancel.cancelled() => None,
             }
         } else {
             tokio::select! {
-                r = tokio::time::timeout(limit, child.wait()) => match r {
+                r = tokio::time::timeout(limit, wait) => match r {
                     Ok(Ok(status)) => Some(Ok(status)),
                     Ok(Err(e)) => Some(Err(ImageHubError::new(
                         codes::SKOPEO_FAILED,
@@ -2108,6 +2130,26 @@ mod tests {
         perform_transfer(&runner, &plan, &context, tx, &no_cancel()).await.unwrap();
         // 仅验证 login 先于 copy（超时由执行器内部使用）
         assert_eq!(runner.invocations()[0].argv[2], "login");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn silent_host_export_reports_io_before_exit() {
+        let runner = RealSkopeoRunner::new("/bin/sh");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_cancel, cancel_rx) = watch::channel(false);
+        let cmd = SkopeoCommand {
+            argv: vec!["-c".into(), "exec sleep 2".into(), "docker-daemon:test".into()],
+            ..Default::default()
+        };
+        let cancel = CancelToken::new(cancel_rx);
+        let result = runner.run(cmd, tx, cancel);
+        tokio::pin!(result);
+        tokio::select! {
+            line = rx.recv() => assert!(line.unwrap().starts_with("@host-io ")),
+            _ = &mut result => panic!("missing live I/O"),
+        }
+        result.await.unwrap();
     }
 
     #[cfg(unix)]

@@ -127,6 +127,7 @@ impl From<run::Model> for RunView {
 /// 脚本日志视图
 #[derive(Debug, Clone, Serialize)]
 pub struct RunLogView {
+    pub running: bool,
     pub id: String,
     pub run_id: String,
     pub kind: String,
@@ -148,6 +149,7 @@ pub struct RunLogView {
 impl From<run_log::Model> for RunLogView {
     fn from(m: run_log::Model) -> Self {
         Self {
+            running: false,
             id: m.id,
             run_id: m.run_id,
             kind: m.kind,
@@ -504,11 +506,19 @@ pub async fn record_script_output(
     db: &DatabaseConnection,
     req: &RecordScriptReq<'_>,
 ) -> Result<Value, ModelinferError> {
+    record_attempt(db,req,ulid::Ulid::new().to_string()).await
+}
+
+pub(crate) async fn record_attempt(
+    db: &DatabaseConnection,
+    req: &RecordScriptReq<'_>,
+    id: String,
+) -> Result<Value, ModelinferError> {
     let (stdout, out_truncated) = truncate_utf8(&req.output.stdout, MAX_LOG_BYTES);
     let (stderr, err_truncated) = truncate_utf8(&req.output.stderr, MAX_LOG_BYTES);
     let now = time::now_iso();
     let log = run_log::ActiveModel {
-        id: Set(ulid::Ulid::new().to_string()),
+        id: Set(id),
         run_id: Set(req.run_id.to_string()),
         deployment_id: Set(req.deployment_id.to_string()),
         kind: Set(req.kind.to_string()),
@@ -728,6 +738,7 @@ pub async fn list_run_logs(
     stage: Option<&str>,
     node_id: Option<&str>,
 ) -> Result<Vec<RunLogView>, ModelinferError> {
+    let live = super::live::snapshot(deployment_id, run_id, stage, node_id);
     let mut q = run_log::Entity::find()
         .filter(run_log::Column::RunId.eq(run_id))
         .filter(run_log::Column::DeploymentId.eq(deployment_id))
@@ -740,7 +751,11 @@ pub async fn list_run_logs(
         q = q.filter(run_log::Column::NodeId.eq(n));
     }
     let rows = q.all(db).await.map_err(db_err)?;
-    Ok(rows.into_iter().map(RunLogView::from).collect())
+    let mut logs: Vec<_> = rows.into_iter().map(RunLogView::from).collect();
+    for preview in live {
+        if !logs.iter().any(|row|row.id==preview.id) { logs.push(preview); }
+    }
+    Ok(logs)
 }
 
 /// 节点结构化数据

@@ -11,3 +11,4 @@
 <p>PUT 请求示例</p><pre><code>{"lifecycle_order":{"pre-start":"parallel"}}</code></pre>
 <p>成功时 HTTP 200、code=0。创建、编辑和详情的 data.lifecycle_order 仅返回覆盖值，列表见 data.data[].lifecycle_order。业务失败仍为 HTTP 200，检查 code 和 msg。20725 表示未知部署阶段或非法顺序，20720 表示当前状态不可编辑。字段类型错误可返回 HTTP 422。保存不启动脚本。</p>
 </details>
+<details class="panel"><summary>运行中查看节点日志</summary><p>推理部署 → 详情 → 运行与步骤 → 查看步骤，展开正在执行的阶段。各节点按尝试次数分别显示标准输出和错误输出。页面定时更新，滚到日志底部可跟随新内容，向上翻阅可暂停跟随。脚本没有输出或自行缓存时需要等待，Python 脚本可用 python -u 及时输出。</p><p>GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/deployments/{id}/runs/{run_id}/logs 使用同一管理员凭据。替换部署和运行 ID，可用 stage、node_id 筛选。data.data[] 按节点和 attempt 返回快照。running=true 时 stdout、stderr 各显示最近 64 KiB，finished_at 为空串，exit_code=-1 为占位。完成后 running=false，同一 id 返回最终退出码及各流前 256 KiB。truncated 表示有截断。运行中预览仅驻留内存，刷新请替换同一行，不要追加整个快照。</p></details>

@@ -52,7 +52,10 @@ impl State {
             return;
         }
         let error = if self.error == "proxy_range" {
-            l("请输入 31000–31100 的整数端口", "Enter an integer port from 31000 to 31100")
+            l(
+                "请输入 31000–31100 的整数端口",
+                "Enter an integer port from 31000 to 31100",
+            )
         } else if self.error == "weights_required" {
             l(
                 "请选择权重文件并填写有效的目标目录",
@@ -402,6 +405,71 @@ fn render(state: &State, context: &Value) -> String {
     html
 }
 
+fn node_log(html: &mut String, step: &Value, log: &Value, l: Labels) {
+    let key = format!("log:{}:{}", enc(field(&step["id"])), enc(field(&log["id"])));
+    let running = log["running"] == true;
+    let status = if running {
+        l("实时输出", "Live output")
+    } else {
+        format!("exit={}", log["exit_code"])
+    };
+    let open = if running { " open" } else { "" };
+    write!(
+        html,
+        r#"<details data-disclosure="{key}"{open}><summary>{} · {} {} · {status}</summary>"#,
+        esc(field(&log["node_name"])),
+        l("尝试", "Attempt"),
+        log["attempt"]
+    )
+    .unwrap();
+    if running && field(&log["stdout"]).is_empty() && field(&log["stderr"]).is_empty() {
+        write!(
+            html,
+            "<p>{}</p>",
+            l(
+                "脚本运行中，等待输出…",
+                "Script running, waiting for output…"
+            )
+        )
+        .unwrap();
+    }
+    if log["truncated"] == true {
+        write!(
+            html,
+            "<p>{}</p>",
+            l(
+                "日志过长，仅显示部分内容",
+                "Long output, showing a partial log"
+            )
+        )
+        .unwrap();
+    }
+    for stream in ["stdout", "stderr"] {
+        let text = field(&log[stream]);
+        if !text.is_empty() {
+            write!(html,r#"<small>{stream}</small><pre class="live-output" data-follow data-scroll="{key}:{stream}">{}</pre>"#,esc(text)).unwrap();
+        }
+    }
+    html.push_str("</details>");
+}
+
+#[test]
+fn running_node_output_is_visible_and_escaped() {
+    let mut html = String::new();
+    node_log(
+        &mut html,
+        &json!({"id":"s"}),
+        &json!({"id":"l","running":true,"stdout":"<1>","stderr":"warning","attempt":1}),
+        |_, en| en.into(),
+    );
+    assert!(
+        html.contains("Live output")
+            && html.contains("&lt;1&gt;")
+            && html.contains("warning")
+            && !html.contains("exit=")
+    );
+}
+
 fn run_history(html: &mut String, state: &State, l: Labels) {
     heading(html, &l("运行与步骤", "Runs and steps"));
     write!(
@@ -501,10 +569,7 @@ fn run_history(html: &mut String, state: &State, l: Labels) {
                 .iter()
                 .filter(|log| log["stage"] == step["stage"])
             {
-                let stdout = esc(field(&log["stdout"]));
-                let stderr = esc(field(&log["stderr"]));
-                let key = format!("log:{}:{}", enc(field(&step["id"])), enc(field(&log["id"])));
-                write!(html,r#"<details data-disclosure="{key}"><summary>{} · {}</summary><pre data-scroll="{key}:out">{stdout}</pre><pre data-scroll="{key}:err">{stderr}</pre></details>"#,esc(field(&log["node_name"])),log["exit_code"]).unwrap();
+                node_log(html, step, log, l);
             }
             html.push_str("</details>");
         }

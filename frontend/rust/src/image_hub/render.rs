@@ -486,7 +486,7 @@ fn dialog(html: &mut String, state: &State, context: &Value, l: Labels) {
         "tasks" => l("镜像任务", "Image tasks"),
         _ => l("镜像分发命令", "Image distribution commands"),
     };
-    write!(html,r#"<dialog class="registry-dialog" data-modal data-cancel="close" aria-labelledby="registry-dialog-title"><header><h3 id="registry-dialog-title">{title}</h3>"#).unwrap();
+    write!(html,r#"<dialog class="registry-dialog" data-scroll="registry-dialog" data-modal data-cancel="close" aria-labelledby="registry-dialog-title"><header><h3 id="registry-dialog-title">{title}</h3>"#).unwrap();
     button(html, &l("关闭", "Close"), "close", "", "", "", state.busy);
     html.push_str("</header>");
     errors(html, state, l);
@@ -727,6 +727,68 @@ fn transfer_form(html: &mut String, state: &State, l: Labels) {
     }
 }
 
+fn transfer_progress(html: &mut String, task: &Value, l: Labels) {
+    let detail = &task["progress_detail"];
+    let phase = match field(&detail["phase"]) {
+        "login" => l("登录仓库", "Signing in"),
+        "preparing" => l("准备镜像", "Preparing image"),
+        "copying" => l("复制镜像层", "Copying layers"),
+        "writing" => l("写入清单", "Writing manifest"),
+        "gc" => l("清理中", "Cleaning up"),
+        _ if task["status"] == "running" => l("处理中", "Processing"),
+        _ => l("等待执行", "Queued"),
+    };
+    if let Some(percent) = detail["percent"].as_u64() {
+        write!(html, r#"<label class="transfer-meter"><progress value="{percent}" max="100"></progress> {percent}%</label>"#).unwrap();
+    } else if active(task) {
+        write!(
+            html,
+            r#"<label class="transfer-meter"><progress></progress> {phase}</label>"#
+        )
+        .unwrap();
+    }
+    if active(task) {
+        let layers = detail["layers_done"].as_u64().unwrap_or(0);
+        write!(
+            html,
+            "<p>{} {layers}",
+            l("已处理镜像层", "Layers processed")
+        )
+        .unwrap();
+        if let Some(r) = detail["process_read_bytes"].as_u64() {
+            write!(
+                html,
+                " · {} {} · {} {}",
+                l("进程读取", "Process read"),
+                bytes(Some(r)),
+                l("写入", "Written"),
+                bytes(detail["process_write_bytes"].as_u64())
+            )
+            .unwrap();
+        }
+        html.push_str("</p>");
+        if let Some(delay) = detail["retry_in_secs"].as_u64() {
+            write!(html, "<p>{} {delay} s</p>", l("等待重试", "Retry in")).unwrap();
+        }
+    }
+}
+
+#[test]
+fn transfer_without_total_shows_activity() {
+    let mut html = String::new();
+    transfer_progress(
+        &mut html,
+        &serde_json::json!({"status":"running","progress_detail":{"layers_done":2,"process_read_bytes":2048,"phase":"copying"}}),
+        |_, en| en.into(),
+    );
+    assert!(
+        html.contains("<progress>")
+            && html.contains("Layers processed 2")
+            && html.contains("KiB")
+            && !html.contains('%')
+    );
+}
+
 fn tasks(html: &mut String, state: &State, l: Labels) {
     if state.tasks.is_empty() {
         write!(html, "<p>{}</p>", l("暂无镜像任务", "No image tasks")).unwrap();
@@ -756,13 +818,7 @@ fn tasks(html: &mut String, state: &State, l: Labels) {
             esc(field(&task["dest"]))
         )
         .unwrap();
-        if let Some(percent) = task["progress_detail"]["percent"].as_u64() {
-            write!(
-                html,
-                r#"<progress value="{percent}" max="100">{percent}%</progress>"#
-            )
-            .unwrap();
-        }
+        transfer_progress(html, task, l);
         if !task["gc"].is_null() {
             let summary = &task["gc"];
             write!(
@@ -809,7 +865,17 @@ fn tasks(html: &mut String, state: &State, l: Labels) {
                 .map(|log| esc(field(log)))
                 .collect::<Vec<_>>()
                 .join("\n");
-            write!(html, r#"<pre data-scroll="task-log">{}</pre>"#, logs).unwrap();
+            let text = if logs.is_empty() && active(task) {
+                l("等待导入工具输出日志…", "Waiting for transfer logs…")
+            } else {
+                logs
+            };
+            write!(
+                html,
+                r#"<pre class="live-output" data-follow data-scroll="task-log:{}">{text}</pre>"#,
+                esc(id)
+            )
+            .unwrap();
             if let Some(error) = task["error"].as_str() {
                 write!(html, r#"<p class="error">{}</p>"#, esc(error)).unwrap();
             }

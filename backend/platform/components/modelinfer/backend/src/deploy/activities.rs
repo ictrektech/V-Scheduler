@@ -755,9 +755,10 @@ pub(crate) async fn run_on_node(
     node: &DeployNode,
     script: &str,
     timeout: Duration,
+    sink: crate::ssh::OutputSink,
 ) -> Result<SshOutput, ModelinferError> {
     deps.ssh
-        .run_with_timeout(&target_of(node), &format!("bash {script}"), timeout)
+        .run_observed(&target_of(node), &format!("bash {script}"), timeout, Some(sink))
         .await
 }
 
@@ -1814,6 +1815,7 @@ mod tests {
             &node(),
             "/w/.modelinfer/stage_start.sh",
             Duration::from_secs(900),
+            Arc::new(|_, _| {}),
         )
         .await
         .unwrap();

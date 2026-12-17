@@ -769,7 +769,7 @@ The embedded image registry and Image Hub are started and supervised directly by
 
 Image Registry → Host images lists tagged Docker images on the primary node. New installations enable host access and host PID mode by default. Check saved settings after upgrades. Check host for changes compares local content without contacting upstream. Select Import or confirm Import update to replace the matching registry tag. Multi-platform indexes are protected. Refresh after task completion.
 
-VOS admin Bearer · JSON · `/app/com.ictrek.v-scheduler/api/v1/image-hub/runtime`
+VOS admin Bearer · JSON · `/api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime`
 
 GET /registry/host-images → data.enabled (bool), items[] {reference, id, size, registry_id, state}. POST /registry/host-images/import → data.task_id. GET 无参数，关闭时返回空列表。reference 为带标签的名称，id 为宿主机 SHA256，size 为字节数，registry_id 为仓库配置摘要或 null。new 未入库，updated 内容不同，current 相同，protected 无法比较。仅前两种可导入。POST 原样提交 reference、id、registry_id（新标签可省略），按 ID 复制，不修改宿主机。20801 请刷新并重新选择，20806 检查 Docker。任务限时一小时，不自动重试，进度见 GET /tasks/{id}。
 
@@ -839,3 +839,21 @@ Image Studio uses the exact native model ID (including @variant) first, then a s
 在「推理部署 → 新建或编辑部署 → 高级设置 → 阶段节点顺序」为独立的权重切分选择 `pre-start` →「全部节点并行」。卡片顶层可声明 `lifecycle-order: {pre-start: parallel}`，部署可用 `{"lifecycle_order":{"pre-start":"parallel"}}` 覆盖。所有节点完成后才进入下一阶段。详见[接口说明](docs/api-reference.md#推理部署的阶段节点顺序)。
 
 In **Inference deployments → Advanced settings → Node order by stage**, set `pre-start` to **All nodes in parallel** only for independent work. The next stage waits for every node. See the [deployment API](docs/api-reference.en.md#node-order-by-inference-stage) for overrides and reset behavior.
+
+## 运行进度与日志 / Live progress and logs
+
+镜像仓库 → 宿主机镜像 → 导入，打开「任务」查看阶段、镜像层计数和导入进程读写量。「查看日志」显示工具输出。总量未知时显示活动条，进程读写量包含临时文件和重复读写，不能当作镜像大小或完成比例。
+
+推理部署 → 详情 → 运行与步骤 → 查看步骤，展开正在执行的阶段。各节点按尝试次数分别显示标准输出和错误输出。页面定时更新，滚到日志底部可跟随新内容，向上翻阅可暂停跟随。脚本没有输出或自行缓存时需要等待，Python 脚本可用 python -u 及时输出。
+
+VOS 管理员使用 Authorization: Bearer `<VOS_TOKEN>`。在 /api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime 下调用 GET /tasks 或 GET /tasks/{id}。用导入返回的 task_id 替换 {id}。data.tasks[] 或 data 中的 progress_detail 包含 phase、layers_done 和 percent（0–100，未知为 null）。process_read_bytes 与 process_write_bytes 为当前导入进程的累计读写字节数，重试重新计数，无法采样或旧任务为 null。
+
+GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/deployments/{id}/runs/{run_id}/logs 使用同一管理员凭据。替换部署和运行 ID，可用 stage、node_id 筛选。data.data[] 按节点和 attempt 返回快照。running=true 时 stdout、stderr 各显示最近 64 KiB，finished_at 为空串，exit_code=-1 为占位。完成后 running=false，同一 id 返回最终退出码及各流前 256 KiB。truncated 表示有截断。运行中预览仅驻留内存，刷新请替换同一行，不要追加整个快照。
+
+Image Registry → Host images → Import. Open Tasks for the phase, layer count and process I/O. View logs shows tool output. An indeterminate bar means the total is unknown. Process I/O includes temporary and repeated reads and writes. It does not measure image size or completion.
+
+Inference → Details → Runs and steps → View steps. Expand a running stage for stdout and stderr by node and attempt. The page polls automatically. Scroll up to read or return to the bottom to follow new output. Silent or buffered scripts may take time to print. Use python -u for unbuffered Python output.
+
+VOS administrators send Authorization: Bearer `<VOS_TOKEN>`. Under /api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime use GET /tasks or GET /tasks/{id} with the returned task_id. In data.tasks[] or data, progress_detail includes phase, layers_done and percent (0–100 or null if unknown). process_read_bytes and process_write_bytes count bytes for the current import process, reset on retry and are null for unavailable samples or older tasks.
+
+GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/deployments/{id}/runs/{run_id}/logs uses the same administrator credentials. Substitute deployment and run IDs. Optional filters are stage and node_id. Each data.data[] snapshot identifies a node and attempt. While running=true, stdout and stderr each show the last 64 KiB, finished_at is empty and exit_code=-1 is provisional. Once running=false, the same id returns the final exit code and first 256 KiB per stream. truncated signals clipping. Live previews are memory-only. Replace rows by id when polling.

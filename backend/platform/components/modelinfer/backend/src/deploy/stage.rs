@@ -27,7 +27,23 @@ impl Stage<'_> {
         let attempts = if self.kind == kind::START { 2 } else { 1 };
         for attempt in 1..=attempts {
             let started = time::now_iso();
-            let result = run_on_node(self.deps, node, self.script, self.timeout).await;
+            let empty = crate::ssh::SshOutput {
+                exit_code: -1,
+                stdout: String::new(),
+                stderr: String::new(),
+            };
+            let live = observability::live::Attempt::start(&observability::script_req(
+                self.run_id,
+                self.deployment_id,
+                self.kind,
+                self.name,
+                &node_ref,
+                attempt,
+                &empty,
+                &started,
+                "",
+            ));
+            let result = run_on_node(self.deps, node, self.script, self.timeout, live.sink()).await;
             let finished = time::now_iso();
             let (output, error) = match result {
                 Ok(out) => {
@@ -47,7 +63,9 @@ impl Stage<'_> {
                 &started,
                 &finished,
             );
-            match observability::store::record_script_output(&self.deps.db, &record).await {
+            match observability::store::record_attempt(&self.deps.db, &record, live.id.clone())
+                .await
+            {
                 Ok(value) => contributions.push(value),
                 Err(e) => {
                     tracing::warn!(target: "modelinfer_deploy", error = %e.msg, "记录脚本执行失败（忽略）");

@@ -4,6 +4,9 @@ use std::fmt::Write;
 
 const LABELS: &[&str] = &[
     "镜像仓库 API",
+    "镜像仓库 → 宿主机镜像 → 导入，打开「任务」查看阶段、镜像层计数和导入进程读写量。「查看日志」显示工具输出。总量未知时显示活动条，进程读写量包含临时文件和重复读写，不能当作镜像大小或完成比例。",
+    "VOS 管理员使用 Authorization: Bearer <VOS_TOKEN>。在 /api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime 下调用 GET /tasks 或 GET /tasks/{id}。用导入返回的 task_id 替换 {id}。data.tasks[] 或 data 中的 progress_detail 包含 phase、layers_done 和 percent（0–100，未知为 null）。process_read_bytes 与 process_write_bytes 为当前导入进程的累计读写字节数，重试重新计数，无法采样或旧任务为 null。",
+
     "使用 VOS 管理员 Bearer Token。镜像管理返回 code、category、data、msg 和 version，code 为 0 表示成功。",
     "拉取、同步、归档导入和回收返回 task_id，可查询任务进度。归档导入使用 multipart/form-data，其他写入请求使用 JSON。",
     "在镜像仓库的接入指引中获取 Docker 上传和下载命令。GET /registry/info 的 data.registry_port 是数据端口，可选的 data.published_address 是宿主机监听地址。回环地址仅用于宿主机或 SSH 本地转发。管理 API 契约不变。",
@@ -72,7 +75,7 @@ pub(crate) fn render(input: &[u8]) -> Value {
     }
     let label = |key: &str| escape_markup(input["labels"][key].as_str().unwrap_or(key));
     let mut html = format!(
-        r#"<section class="panel registry-api-docs" aria-labelledby="registry-api-title"><h2 id="registry-api-title">{}</h2><p><code>/app/com.ictrek.v-scheduler/api/v1/image-hub/runtime</code></p>"#,
+        r#"<section class="panel registry-api-docs" aria-labelledby="registry-api-title"><h2 id="registry-api-title">{}</h2><p><code>/api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime</code></p>"#,
         label(LABELS[0])
     );
     for text in &LABELS[1..LABELS.len() - 2] {
@@ -112,7 +115,7 @@ mod tests {
         );
         let html = rendered["html"].as_str().unwrap();
         assert!(html.contains("Registry &lt;API&gt;"));
-        assert!(html.contains("/app/com.ictrek.v-scheduler/api/v1/image-hub/runtime"));
+        assert!(html.contains("/api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime"));
         assert_eq!(html.matches("<tr>").count(), 26);
         assert!(html.contains("/tasks/{id}/cancel"));
         assert!(html.contains("timeout_minutes?, retry_times?"));

@@ -180,6 +180,9 @@ impl SshOutput {
     }
 }
 
+/// Receives raw chunks as (is_stderr, bytes), before command completion.
+pub type OutputSink = std::sync::Arc<dyn Fn(bool, &[u8]) + Send + Sync>;
+
 /// SSH 执行器抽象
 #[async_trait]
 pub trait SshExec: Send + Sync {
@@ -201,6 +204,12 @@ pub trait SshExec: Send + Sync {
         _timeout: Duration,
     ) -> Result<SshOutput, ModelinferError> {
         self.run(target, cmd).await
+    }
+
+    async fn run_observed(
+        &self, target: &SshTarget, cmd: &str, timeout: Duration, _sink: Option<OutputSink>,
+    ) -> Result<SshOutput, ModelinferError> {
+        self.run_with_timeout(target, cmd, timeout).await
     }
 
     /// Send private input over the authenticated SSH session to an unprivileged command.
@@ -415,7 +424,7 @@ impl SshExec for RealSshExec {
 
     async fn run(&self, target: &SshTarget, cmd: &str) -> Result<SshOutput, ModelinferError> {
         if target.is_local() {
-            return run_local(cmd, self.command_timeout).await;
+            return run_local(cmd, self.command_timeout, None).await;
         }
         let elevate = self.elevate(target);
         let target = target.clone();
@@ -424,7 +433,7 @@ impl SshExec for RealSshExec {
         let command_timeout = self.command_timeout;
 
         let join = tokio::task::spawn_blocking(move || {
-            run_blocking(&target, &cmd, connect_timeout, command_timeout, elevate)
+            run_blocking(&target, &cmd, connect_timeout, command_timeout, elevate, None)
         });
 
         match tokio::time::timeout(self.command_timeout, join).await {
@@ -447,8 +456,14 @@ impl SshExec for RealSshExec {
         cmd: &str,
         timeout: Duration,
     ) -> Result<SshOutput, ModelinferError> {
+        self.run_observed(target, cmd, timeout, None).await
+    }
+
+    async fn run_observed(
+        &self, target: &SshTarget, cmd: &str, timeout: Duration, sink: Option<OutputSink>,
+    ) -> Result<SshOutput, ModelinferError> {
         if target.is_local() {
-            return run_local(cmd, timeout).await;
+            return run_local(cmd, timeout, sink).await;
         }
         let elevate = self.elevate(target);
         let target = target.clone();
@@ -456,7 +471,7 @@ impl SshExec for RealSshExec {
         let connect_timeout = self.connect_timeout;
 
         let join = tokio::task::spawn_blocking(move || {
-            run_blocking(&target, &cmd, connect_timeout, timeout, elevate)
+            run_blocking(&target, &cmd, connect_timeout, timeout, elevate, sink)
         });
 
         match tokio::time::timeout(timeout, join).await {
@@ -594,20 +609,35 @@ fn local_exec_error(detail: impl Into<String>) -> ModelinferError {
     )
 }
 
-async fn run_local(cmd: &str, timeout: Duration) -> Result<SshOutput, ModelinferError> {
-    let child = local_command(cmd)?
+async fn read_pipe(mut pipe: impl tokio::io::AsyncRead + Unpin, err: bool, sink: Option<&OutputSink>) -> std::io::Result<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
+    let mut bytes = Vec::new();
+    let mut buf = [0; 8192];
+    loop {
+        let n = pipe.read(&mut buf).await?;
+        if n == 0 {return Ok(bytes);}
+        if let Some(send) = sink {send(err, &buf[..n]);}
+        bytes.extend_from_slice(&buf[..n]);
+    }
+}
+
+async fn run_local(cmd: &str, timeout: Duration, sink: Option<OutputSink>) -> Result<SshOutput, ModelinferError> {
+    let mut child = local_command(cmd)?
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| local_exec_error(format!("启动 nsenter 失败: {e}")))?;
-    let output = tokio::time::timeout(timeout, child.wait_with_output())
-        .await
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    let (status, stdout, stderr) = tokio::time::timeout(timeout, async {
+        tokio::try_join!(child.wait(), read_pipe(out, false, sink.as_ref()), read_pipe(err, true, sink.as_ref()))
+    }).await
         .map_err(|_| local_exec_error(format!("命令执行超时（{}s）", timeout.as_secs())))?
         .map_err(|e| local_exec_error(format!("等待命令结束失败: {e}")))?;
     Ok(SshOutput {
-        exit_code: output.status.code().unwrap_or(-1),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        exit_code: status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })
 }
 
@@ -771,6 +801,7 @@ fn run_blocking(
     connect_timeout: Duration,
     read_timeout: Duration,
     elevate: bool,
+    sink: Option<OutputSink>,
 ) -> Result<SshOutput, ModelinferError> {
     let sess = connect_session(target, connect_timeout, read_timeout)?;
 
@@ -779,7 +810,7 @@ fn run_blocking(
     } else {
         open_channel(&sess, &format!("/bin/sh -c {}", crate::deploy::script::sh_quote(cmd)))?
     };
-    collect_output(&sess, channel, read_timeout)
+    collect_observed(&sess, channel, read_timeout, sink)
 }
 
 pub(crate) const ROOT_CHECK: &str = "test \"$(id -u)\" -eq 0";
@@ -855,10 +886,15 @@ fn open_root_channel_mode(
 }
 
 /// 同时排空 stdout/stderr，避免远端 stderr 填满窗口时 stdout 读取死锁。
-fn collect_output(
+fn collect_output(sess: &ssh2::Session, channel: ssh2::Channel, timeout: Duration) -> Result<SshOutput, ModelinferError> {
+    collect_observed(sess, channel, timeout, None)
+}
+
+fn collect_observed(
     sess: &ssh2::Session,
     mut channel: ssh2::Channel,
     timeout: Duration,
+    sink: Option<OutputSink>,
 ) -> Result<SshOutput, ModelinferError> {
     sess.set_blocking(false);
     let started = std::time::Instant::now();
@@ -867,10 +903,15 @@ fn collect_output(
     let result = (|| {
         loop {
             let mut read_any = false;
-            for (mut stream, output) in [(channel.stream(0), &mut stdout), (channel.stderr(), &mut stderr)] {
+            for (mut stream, output, err) in [(channel.stream(0), &mut stdout, false), (channel.stderr(), &mut stderr, true)] {
                 let mut buf = [0u8; 8192];
                 match stream.read(&mut buf) {
-                    Ok(n) => { output.extend_from_slice(&buf[..n]); read_any |= n > 0; }
+                    Ok(0) => {}
+                    Ok(n) => {
+                        if let Some(send) = &sink { send(err, &buf[..n]); }
+                        output.extend_from_slice(&buf[..n]);
+                        read_any = true;
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
                     Err(e) => return Err(ModelinferError::new(codes::SSH_COMMAND_FAILED, format!("读取 SSH 输出失败: {e}"))),
                 }
@@ -1395,4 +1436,24 @@ mod tests {
         let dbg2 = format!("{t2:?}");
         assert!(!dbg2.contains("SUPER_SECRET_PW"), "Debug 不应包含密码: {dbg2}");
     }
+}
+
+#[tokio::test]
+async fn pipe_delivers_before_eof_and_retains_complete_output() {
+    use tokio::io::AsyncWriteExt;
+    let (mut writer, reader) = tokio::io::duplex(32);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let sink: OutputSink = std::sync::Arc::new(move |err, chunk| {
+        tx.send((err, chunk.to_vec())).unwrap();
+    });
+    let read = read_pipe(reader, true, Some(&sink));
+    let write = async {
+        writer.write_all(b"early").await.unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(3), rx.recv()).await.unwrap().unwrap();
+        assert_eq!(event, (true, b"early".to_vec()));
+        writer.write_all(b"late").await.unwrap();
+        writer.shutdown().await.unwrap();
+    };
+    let (out, _) = tokio::join!(read, write);
+    assert_eq!(out.unwrap(), b"earlylate");
 }

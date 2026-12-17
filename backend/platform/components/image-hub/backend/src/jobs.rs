@@ -148,6 +148,19 @@ impl Job {
         if line.is_empty() {
             return;
         }
+        if let Some(sample) = line.strip_prefix("@host-io ")
+            && let Some((r, w)) = sample.split_once(' ')
+            && let (Ok(read), Ok(written)) = (r.parse::<u64>(), w.parse::<u64>())
+        {
+            self.progress_detail.process_read_bytes = Some(read);
+            self.progress_detail.process_write_bytes = Some(written);
+            if self.progress_detail.phase == phase::QUEUED {
+                self.progress_detail.phase = phase::PREPARING.into();
+                self.progress_detail.message = "正在读取宿主机镜像".into();
+                self.progress = self.progress_detail.message.clone();
+            }
+            return;
+        }
         self.push_log(line.clone(), max_logs);
         let event = parse_skopeo_line(&line);
         match event {
@@ -1347,6 +1360,20 @@ mod tests {
             items_done: 0,
             items_total: 1,
         }
+    }
+
+    #[test]
+    fn host_io_updates_without_inventing_a_percent_or_flooding_logs() {
+        let mut job = sample_job();
+        job.progress_detail = ProgressDetail::default();
+        job.observe_line("@host-io 100 200", 3, &progress_ctx());
+        assert_eq!(job.progress_detail.phase, phase::PREPARING);
+        job.observe_line("Copying blob sha256:1234", 3, &progress_ctx());
+        job.observe_line("@host-io 321 432", 3, &progress_ctx());
+        assert_eq!(job.logs.len(), 1);
+        assert_eq!(job.progress_detail.process_read_bytes, Some(321));
+        assert_eq!(job.progress_detail.process_write_bytes, Some(432));
+        assert_eq!(job.progress_detail.percent, None);
     }
 
     #[test]

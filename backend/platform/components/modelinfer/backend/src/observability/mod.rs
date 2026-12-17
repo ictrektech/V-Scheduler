@@ -8,6 +8,7 @@
 
 pub mod directive;
 pub mod step;
+pub(crate) mod live;
 pub mod store;
 
 use serde_json::Value;
