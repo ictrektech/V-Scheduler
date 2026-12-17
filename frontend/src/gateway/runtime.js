@@ -9,6 +9,18 @@ import { classifyModelTest, lastModelTest, modelTestScope, rememberModelTest, re
 import { browserOperation } from './playground-stream.js';
 import { CAPABILITIES, ENDPOINTS, modelOptions } from './model-options.js';
 export function mountGateway(root, options) {
+// Do not replace catalog rows under an active pointer, selection or editor.
+let quietUntil=0;
+const interacting=()=>{quietUntil=performance.now()+1200;};
+root.addEventListener('pointerdown',interacting);
+root.addEventListener('scroll',interacting,true);
+function interactingWithGateway(){
+  const selection=root.getSelection?.() ?? window.getSelection();
+  return performance.now()<quietUntil || root.host.matches(':active')
+    || root.activeElement?.matches('input,textarea,select,[contenteditable]')
+    || root.querySelector('dialog[open]')
+    || (selection && !selection.isCollapsed && root.contains(selection.anchorNode));
+}
 const {effectiveMetadata,providerPresets,replaceProviderCatalog} = modelOptions(options.browserRust);
 const playgroundOperation = browserOperation(options.browserRust, 'playground');
 const playground = input => playgroundOperation(JSON.stringify(input));
@@ -169,7 +181,7 @@ const app = {
     });
     await this.refresh();
     this.state.timer = setInterval(() => {
-      if (options.visible() && !document.hidden && this.state.tab !== "playground" && this.state.tab !== "apidoc") this.refresh();
+      if (options.visible() && !document.hidden && this.state.tab !== "playground" && this.state.tab !== "apidoc" && !interactingWithGateway()) this.refresh(true);
     }, 15000);
   },
 
@@ -202,7 +214,8 @@ const app = {
     });
   },
 
-  async refresh() {
+  async refresh(background=false) {
+    const sequence=this.refreshSequence=(this.refreshSequence||0)+1;
     try {
       const [status, models, upstreams, usage, providerCatalog, identity] = await Promise.all([
         this.api("GET", "/api/v1/status"),
@@ -212,6 +225,7 @@ const app = {
         this.providerCatalogPromise ||= this.api("GET", "/api/v1/provider-catalog").catch(()=>null),
         this.api("GET", "/api/v1/auth/me").catch(()=>null),
       ]);
+      if(this.disposed || sequence!==this.refreshSequence || (background && interactingWithGateway())) return;
       if(providerCatalog?.providers&&this.providerCatalogRevision!==providerCatalog.revision){
         replaceProviderCatalog(providerCatalog.providers);this.providerCatalogRevision=providerCatalog.revision;
         for(const id of ['ufPreset','regPreset']){const select=$(id),value=select.value;this.renderProviderPresets(select);select.value=value;}
@@ -241,6 +255,7 @@ const app = {
       void this.loadStudioPlacements();
       void this.loadVoicePlacements();
     } catch (err) {
+      if(this.disposed || sequence!==this.refreshSequence) return;
       if(isSessionError(err)){recordDiagnostic("AUTH_REQUEST_REJECTED","gateway_request");this.showError("");return;}
       if (err.status === 401) {
         this.renderUser(null);
@@ -270,7 +285,7 @@ const app = {
     }
     if (sequence !== this.catalogSequence || this.disposed) return;
     this.catalogNodeContext = catalogNodes(inventory || {}, deployments?.items, options.configuredNodes?.(), instances);
-    this.renderModels();
+    this.renderModels(true);
   },
 
   async studioGet(path, signal) {
@@ -296,7 +311,7 @@ const app = {
     }
     if (sequence !== this.studioSequence) return;
     this.state.studioPlacements = rows;
-    this.renderModels();
+    this.renderModels(true);
     this.renderPlaygroundPlacement();
   },
 
@@ -322,7 +337,7 @@ const app = {
     }
     if (sequence !== this.voiceSequence) return;
     this.state.voicePlacements = rows;
-    this.renderModels();
+    this.renderModels(true);
   },
 
   catalogPlacementsFor(model) {
@@ -393,7 +408,7 @@ const app = {
     }
     if(seq!==this.budgetSeq || !this.state.status?.is_admin) return;
     this.state.deploymentPolicies=policies;
-    this.renderModels();
+    this.renderModels(true);
   },
 
   switchTab(tab) {
@@ -517,7 +532,13 @@ const app = {
     $('ufAllowProbeFailure').checked=true;
     $('ufTestModel').focus();
   },
-  renderModels() {
+  renderModels(background=false) {
+    clearTimeout(this.catalogRetry);
+    if(this.disposed) return;
+    if(background && interactingWithGateway()){
+      this.catalogRetry=setTimeout(()=>this.renderModels(true),400);
+      return;
+    }
     const context=this.catalogNodeContext;
     const groups=groupCatalog(this.state.upstreams,this.state.models,this.catalogGrouping,this.catalogQuery,VRouterI18n.t,context);
     const placements=[];
@@ -559,7 +580,10 @@ const app = {
       admin:this.state.status?.is_admin===true,open_groups:[...this.catalogOpen],open_actions:[...this.catalogActionOpen],
     }));
     $('catalogCount').textContent=view.count;
-    $('modelsTable').innerHTML=view.html;
+    if(this.lastCatalogMarkup!==view.html){
+      $('modelsTable').innerHTML=view.html;
+      this.lastCatalogMarkup=view.html;
+    }
   },
   modelLabel(id, upstreamId) {
     return this.state.models.find(m => m.qualified === id && (!upstreamId || m.upstream_id === upstreamId))?.name || id;
@@ -1986,6 +2010,6 @@ const localeChanged = () => {
 };
 window.app = app;
 const started = app.start();
-return { started, updatePrivileges: () => app.renderUser(app.state.status), select: tab => app.switchTab(tab), updateLocale: () => { i18n.apply(); localeChanged(); }, dispose: () => { app.disposed=true;clearTimeout(app.apiDocRetry);app.pgStop(); clearInterval(app.state.timer); if(window.app===app)delete window.app; } };
+return { started, updatePrivileges: () => app.renderUser(app.state.status), select: tab => app.switchTab(tab), updateLocale: () => { i18n.apply(); localeChanged(); }, dispose: () => { app.disposed=true;clearTimeout(app.catalogRetry);root.removeEventListener('pointerdown',interacting);root.removeEventListener('scroll',interacting,true);clearTimeout(app.apiDocRetry);app.pgStop(); clearInterval(app.state.timer); if(window.app===app)delete window.app; } };
 
 }

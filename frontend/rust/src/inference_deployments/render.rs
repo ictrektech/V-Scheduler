@@ -86,6 +86,7 @@ fn error(html: &mut String, state: &State, l: Labels) {
             "请填写部署名称、卡片版本及主节点",
             "Enter a deployment name, card version and head node",
         ),
+        "serve_range" => l("请输入 1–65535 的整数端口", "Enter an integer port from 1 to 65535"),
         "proxy_range" => l("请输入 31000–31100 的整数端口", "Enter an integer port from 31000 to 31100"),
         "weight_required" => l("请选择已下载的模型权重", "Select downloaded model weights"),
         "invalid_images" => l(
@@ -620,8 +621,8 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
             "serve_port",
             "推理端口",
             "Inference port",
-            "number",
-            "min=\"1\" max=\"65535\"",
+            "text",
+            r#"inputmode="numeric" pattern="[0-9]{1,5}""#,
         ),
         (
             "local_proxy_enabled",
@@ -641,7 +642,7 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
         ]);
     if manual {
         input(html, &l("监听端口（31000–31100）","Listening port (31000–31100)"),
-            "form", "local_proxy_port", &f["local_proxy_port"], "number", r#"min="31000" max="31100" required"#);
+            "form", "local_proxy_port", &f["local_proxy_port"], "text", r#"inputmode="numeric" pattern="31(0[0-9]{2}|100)" required"#);
     }
     write!(
         html,

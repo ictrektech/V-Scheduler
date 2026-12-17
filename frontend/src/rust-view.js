@@ -8,76 +8,108 @@ export function mountRustView(host, name, options) {
     const files = new Map();
     const timeouts = new Set();
     let stream;
-    function dispatch(event) {
+    // Polling continues during editing. Only defer the DOM replacement, never
+    // replay effects or let an older response repaint after a user action.
+    let deferred;
+    let quietUntil = 0;
+    let composing = false;
+    function interacting() {
+        quietUntil = performance.now() + 1200;
+    }
+    function composition(event) {
+        composing = event.type === 'compositionstart';
+        interacting();
+        if (!composing)
+            change(event);
+    }
+    function busy() {
+        const selection = window.getSelection();
+        return performance.now() < quietUntil || host.matches(':active')
+            || (selection && !selection.isCollapsed && host.contains(selection.anchorNode))
+            || (host.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable]'));
+    }
+    function present(reply, background) {
+        if (disposed) return;
+        if (reply.html !== markup && (composing || (background && busy()))) {
+            deferred = window.setTimeout(() => present(reply, background), 350);
+            return;
+        }
+        if (reply.html !== markup) {
+            const previous = host.contains(document.activeElement) ? document.activeElement : undefined;
+            const focus = previous?.dataset.focus;
+            const range = previous instanceof HTMLInputElement || previous instanceof HTMLTextAreaElement
+                ? [previous.selectionStart, previous.selectionEnd, previous.selectionDirection]
+                : null;
+            const scrollTop = previous?.scrollTop;
+            const scrollLeft = previous?.scrollLeft;
+            const scroll = new Map(Array.from(host.querySelectorAll('[data-scroll]'))
+                .map(element => [element.dataset.scroll, [element.scrollTop, element.scrollLeft]]));
+            const disclosures = new Set(Array.from(host.querySelectorAll('details[open][data-disclosure]'))
+                .map(element => element.dataset.disclosure));
+            host.innerHTML = markup = reply.html;
+            host.querySelectorAll('[data-private-field]').forEach(input => {
+                input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
+            });
+            host.querySelectorAll('dialog[data-modal]').forEach(dialog => dialog.showModal());
+            host.querySelectorAll('input[type=file][data-file]').forEach(input => {
+                const selected = files.get(input.dataset.file ?? '');
+                if (selected) {
+                    const transfer = new DataTransfer();
+                    transfer.items.add(selected);
+                    input.files = transfer.files;
+                }
+            });
+            host.querySelectorAll('details[data-disclosure]').forEach(element => {
+                if (disclosures.has(element.dataset.disclosure))
+                    element.open = true;
+            });
+            options.receive?.(state);
+            host.querySelectorAll('[data-scroll]').forEach(element => {
+                const position = scroll.get(element.dataset.scroll);
+                if (position)
+                    element.scrollTo(position[1], position[0]);
+            });
+            if (focus) {
+                const next = Array.from(host.querySelectorAll('[data-focus]'))
+                    .find(element => element.dataset.focus === focus);
+                next?.focus({ preventScroll: true });
+                if (range && range[0] !== null && range[1] !== null && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement)) {
+                    next.setSelectionRange(range[0], range[1], range[2] ?? undefined);
+                }
+                if (next && scrollTop !== undefined)
+                    next.scrollTop = scrollTop;
+                if (next && scrollLeft !== undefined && next.value === previous.value)
+                    next.scrollLeft = scrollLeft;
+            }
+        }
+        else
+            options.receive?.(state);
+        if (options.dateLocale) {
+            const formatter = new Intl.DateTimeFormat(options.dateLocale(), options.dateFormat ?? { dateStyle: 'short', timeStyle: 'short' });
+            host.querySelectorAll('time[data-local-date]').forEach(element => {
+                const instant = new Date(element.dateTime);
+                if (Number.isFinite(instant.getTime()))
+                    element.textContent = formatter.format(instant);
+            });
+        }
+    }
+    function dispatch(event, background = event.type === 'poll') {
         if (disposed || !update)
             return;
         try {
             const labels = Object.fromEntries(keys.map(key => [key, options.translate(key)]));
             const reply = update(JSON.stringify({ state, event, labels, context: options.context?.(event) }));
             state = reply.state;
-            if (reply.html !== markup) {
-                const previous = host.contains(document.activeElement) ? document.activeElement : undefined;
-                const focus = previous?.dataset.focus;
-                const range = previous instanceof HTMLInputElement || previous instanceof HTMLTextAreaElement
-                    ? [previous.selectionStart, previous.selectionEnd, previous.selectionDirection]
-                    : null;
-                const scrollTop = previous?.scrollTop;
-                const scroll = new Map(Array.from(host.querySelectorAll('[data-scroll]'))
-                    .map(element => [element.dataset.scroll, [element.scrollTop, element.scrollLeft]]));
-                const disclosures = new Set(Array.from(host.querySelectorAll('details[open][data-disclosure]'))
-                    .map(element => element.dataset.disclosure));
-                host.innerHTML = markup = reply.html;
-                host.querySelectorAll('[data-private-field]').forEach(input => {
-                    input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
-                });
-                host.querySelectorAll('dialog[data-modal]').forEach(dialog => dialog.showModal());
-                host.querySelectorAll('input[type=file][data-file]').forEach(input => {
-                    const selected = files.get(input.dataset.file ?? '');
-                    if (selected) {
-                        const transfer = new DataTransfer();
-                        transfer.items.add(selected);
-                        input.files = transfer.files;
-                    }
-                });
-                host.querySelectorAll('details[data-disclosure]').forEach(element => {
-                    if (disclosures.has(element.dataset.disclosure))
-                        element.open = true;
-                });
-                options.receive?.(state);
-                host.querySelectorAll('[data-scroll]').forEach(element => {
-                    const position = scroll.get(element.dataset.scroll);
-                    if (position)
-                        element.scrollTo(position[1], position[0]);
-                });
-                if (focus) {
-                    const next = Array.from(host.querySelectorAll('[data-focus]'))
-                        .find(element => element.dataset.focus === focus);
-                    next?.focus({ preventScroll: true });
-                    if (range && range[0] !== null && range[1] !== null && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement)) {
-                        next.setSelectionRange(range[0], range[1], range[2] ?? undefined);
-                    }
-                    if (next && scrollTop !== undefined)
-                        next.scrollTop = scrollTop;
-                }
-            }
-            else
-                options.receive?.(state);
-            if (options.dateLocale) {
-                const formatter = new Intl.DateTimeFormat(options.dateLocale(), options.dateFormat ?? { dateStyle: 'short', timeStyle: 'short' });
-                host.querySelectorAll('time[data-local-date]').forEach(element => {
-                    const instant = new Date(element.dateTime);
-                    if (Number.isFinite(instant.getTime()))
-                        element.textContent = formatter.format(instant);
-                });
-            }
+            window.clearTimeout(deferred);
+            present(reply, background);
             for (const effect of reply.effects)
-                void perform(effect);
+                void perform(effect, background);
         }
         catch {
             options.failed();
         }
     }
-    async function perform(effect) {
+    async function perform(effect, background) {
         if (effect.kind === 'stop_stream') {
             stream?.abort();
             stream = undefined;
@@ -112,7 +144,7 @@ export function mountRustView(host, name, options) {
                 timeouts.delete(timer);
                 const pattern = effect.form ? '#' + CSS.escape(effect.form) : undefined;
                 const ok = !pattern || host.querySelector(pattern)?.checkValidity() === true;
-                dispatch({ ...effect.event, ok });
+                dispatch({ ...effect.event, ok }, background);
             }, effect.milliseconds);
             timeouts.add(timer);
             return;
@@ -184,13 +216,13 @@ export function mountRustView(host, name, options) {
                 target?.focus({ preventScroll: true });
                 target?.scrollIntoView({ block: effect.block ?? 'start' });
             }
-            dispatch({ ...effect.event, ...{ ok, value } });
+            dispatch({ ...effect.event, ...{ ok, value } }, background);
         }
         catch (error) {
             const failure = error;
             const result = { ok: false, code: failure?.code, status: failure?.status, session: failure?.session, request_id: failure?.requestId,
                 message: options.errorMessage?.(error) ?? (options.detailErrors ? failure?.message : undefined), data: options.detailErrors ? failure?.data : undefined };
-            dispatch({ ...effect.event, ...result, ...options.errorFlags?.(error) });
+            dispatch({ ...effect.event, ...result, ...options.errorFlags?.(error) }, background);
         }
     }
     function click(event) {
@@ -206,10 +238,11 @@ export function mountRustView(host, name, options) {
         dispatch({ type: target.dataset.action ?? '', value: target.dataset.value, image: target.dataset.image, action: target.dataset.operation });
     }
     function change(event) {
+        if (composing || event.isComposing) return;
         const target = event.target;
         if (!(target instanceof HTMLSelectElement || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement))
             return;
-        if (!target.dataset.action || (target.dataset.event || 'change') !== event.type)
+        if (!target.dataset.action || (target.dataset.event || 'change') !== (event.type === 'compositionend' ? 'input' : event.type))
             return;
         if (target instanceof HTMLInputElement && target.type === 'file' && target.dataset.file) {
             const file = target.files?.[0];
@@ -242,6 +275,10 @@ export function mountRustView(host, name, options) {
         event.preventDefault();
         dispatch({ type: dialog.dataset.cancel });
     }
+    host.addEventListener('compositionstart', composition);
+    host.addEventListener('compositionend', composition);
+    host.addEventListener('pointerdown', interacting);
+    host.addEventListener('scroll', interacting, true);
     host.addEventListener('click', click);
     host.addEventListener('change', change);
     host.addEventListener('input', change);
@@ -262,6 +299,11 @@ export function mountRustView(host, name, options) {
         refresh: () => dispatch({ type: 'refresh' }),
         dispose() {
             disposed = true;
+            window.clearTimeout(deferred);
+            host.removeEventListener('compositionstart', composition);
+            host.removeEventListener('compositionend', composition);
+            host.removeEventListener('pointerdown', interacting);
+            host.removeEventListener('scroll', interacting, true);
             host.removeEventListener('click', click);
             host.removeEventListener('change', change);
             host.removeEventListener('input', change);

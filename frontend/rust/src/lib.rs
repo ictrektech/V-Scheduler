@@ -46,6 +46,14 @@ mod image_hub;
 mod inference_queue;
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_deployments;
+
+// Text inputs preserve browser selection across renders. Convert only at submit.
+fn deployment_port(value: &serde_json::Value) -> Option<u16> {
+    match value.as_str() {
+        Some(s) if s.len() <= 5 && s.bytes().all(|b| b.is_ascii_digit()) => s.parse().ok(),
+        _ => value.as_u64().and_then(|n| u16::try_from(n).ok()),
+    }.filter(|n| *n > 0)
+}
 #[cfg(any(target_arch = "wasm32", test))]
 mod inference_cards;
 #[cfg(any(target_arch = "wasm32", test))]

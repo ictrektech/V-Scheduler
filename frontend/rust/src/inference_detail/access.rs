@@ -91,7 +91,7 @@ pub(super) fn handle(
             };
             let port = if save {
                 if state.draft["manual"] == true {
-                    let Some(value) = port(&state.draft["port"]).filter(|p| (31000..=31100).contains(p)) else {
+                    let Some(value) = crate::deployment_port(&state.draft["port"]).filter(|p| (31000..=31100).contains(p)) else {
                         state.error = "proxy_range".into();
                         return true;
                     };
@@ -350,8 +350,9 @@ pub(super) fn modal(html: &mut String, state: &State, l: Labels) {
     write!(html, r#"<form class="proxy-settings" data-submit="proxy_save"><label>{}<select data-action="proxy_mode" data-focus="proxy-mode"{disabled}><option value="auto">{}</option><option value="manual"{selected}>{}</option></select></label>"#,
         l("分配方式","Allocation"), l("自动分配","Automatic"), l("手动指定","Manual")).unwrap();
     if manual {
-        let value = port(&state.draft["port"]).map(|p| p.to_string()).unwrap_or_default();
-        write!(html,r#"<label>{}<input type="number" required value="{value}" min="31000" max="31100" step="1" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
+        let draft = &state.draft["port"];
+        let value = port(draft).map(|p| p.to_string()).unwrap_or_else(|| esc(field(draft)));
+        write!(html,r#"<label>{}<input type="text" inputmode="numeric" required value="{value}" pattern="31(0[0-9]{{2}}|100)" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
             l("监听端口（31000–31100）","Listening port (31000–31100)")).unwrap();
     } else {
         let hint = if state.draft["loading"] == true {
@@ -388,6 +389,12 @@ mod tests {
         assert!(html.contains("31003") && !html.contains("8080"));
         send(&mut s,json!({"type":"proxy_mode","value":"manual"}));
         assert_eq!(s.draft["port"],31003);
+        send(&mut s,json!({"type":"proxy_port","value":"31007"}));
+        html.clear();
+        modal(&mut html,&s,super::super::en);
+        assert!(html.contains(r#"type="text" inputmode="numeric" required value="31007""#));
+        assert_eq!(send(&mut s,json!({"type":"proxy_save"}))["body"]["port"],31007);
+        s.pending.clear();
         for v in [0, 8080, 31101, 113808] {
             send(&mut s,json!({"type":"proxy_port","value":v}));
             assert!(send(&mut s,json!({"type":"proxy_save"})).is_null());

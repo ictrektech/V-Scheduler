@@ -241,7 +241,7 @@ impl State {
 
     fn payload(&self) -> Result<Value, &'static str> {
         let proxy_port = if self.form["proxy_mode"] == "manual" {
-            self.form["local_proxy_port"].as_u64().filter(|p| (31000..=31100).contains(p)).ok_or("proxy_range")?
+            crate::deployment_port(&self.form["local_proxy_port"]).filter(|p| (31000..=31100).contains(p)).ok_or("proxy_range")?
         } else { 0 };
         let name = field(&self.form["name"]).trim();
         let card = field(&self.form["card_id"]);
@@ -309,7 +309,6 @@ impl State {
             "serve_model_name",
             "serve_api_key",
             "serve_url_prefix",
-            "serve_port",
         ] {
             let value = &self.form[key];
             if value.as_str().is_some_and(|text| !text.is_empty())
@@ -317,6 +316,10 @@ impl State {
             {
                 body[key] = value.clone();
             }
+        }
+        let port = &self.form["serve_port"];
+        if !port.is_null() && port != "" && port != 0 {
+            body["serve_port"] = json!(crate::deployment_port(port).ok_or("serve_range")?);
         }
         Ok(body)
     }
