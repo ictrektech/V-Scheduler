@@ -312,7 +312,7 @@ mod tests {
     fn l4t_sd_turbo_uses_its_calibrated_single_memory_pool() {
         let approvals: Value = serde_json::from_str(include_str!("../../config/app-calibrations.json")).unwrap();
         let approval = approvals["approvals"].as_array().unwrap().iter()
-            .find(|a| a["app_id"] == "com.ictrek.image-studio" && a["profile"] == "l4t" && a["model_id"] == "sd-turbo").unwrap();
+            .find(|a| a["app_id"] == "com.ictrek.image-studio" && a["profile"] == "l4t" && a.get("model_id").is_none()).unwrap();
         let cost: Resources = serde_json::from_value(approval["resources"].clone()).unwrap();
         assert_eq!(cost.memory_mib, 2304);
         assert_eq!(cost.gpu_memory_mib, 0);

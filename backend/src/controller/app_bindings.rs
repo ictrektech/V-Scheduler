@@ -123,19 +123,37 @@ pub(super) fn remote_image_approval(
         .find(|model| model["id"] == model_id)?["task_type"].as_str()?;
     if !["image.generate", "video.generate"].contains(&task_type) { return None; }
     let actual_hardware = hardware(report);
-    let mut matches = approvals["approvals"].as_array()?.iter().filter(|policy| {
+    let applicable = approvals["approvals"].as_array()?.iter().filter(|policy| {
         policy["app_id"] == application.id && policy["architecture"] == architecture
             && policy["profile"] == profile && policy["hardware"] == actual_hardware
-            && policy["model_id"] == model_id && policy["task_type"] == task_type
+            && policy["task_type"] == task_type
             && execution_settings_match(application, &policy["execution_settings"], &contract["execution_settings"])
-            && policy["evidence"]["confirmed_stopped"] == true
-            && policy["evidence"]["id"].as_str().is_some_and(|id| !id.is_empty())
-            && policy["model_limits"].as_object().is_some_and(|values| !values.is_empty())
-            && policy["model_parameters"].as_object().is_some_and(|values| !values.is_empty())
     });
-    let matching = matches.next()?;
-    if matches.next().is_some() { return None; }
-    Some((task_type.into(), matching.clone()))
+    // An explicit rule takes precedence before validation. Never borrow a
+    // different model's measurements or silently widen a broken override.
+    let mut exact = applicable.clone().filter(|p| p["model_id"] == model_id);
+    let selected = if let Some(policy) = exact.next() {
+        if exact.next().is_some() { return None; }
+        policy
+    } else {
+        let mut shared = applicable.filter(|p| p.get("model_id").is_none());
+        let policy = shared.next()?;
+        if shared.next().is_some() { return None; }
+        policy
+    };
+    if selected["evidence"]["confirmed_stopped"] != true
+        || selected["evidence"]["id"].as_str().is_none_or(str::is_empty)
+        || selected["model_limits"].as_object().is_none_or(|v| v.is_empty())
+        || selected["model_parameters"].as_object().is_none_or(|v| v.is_empty())
+        || selected.get("reference_allowed").is_some_and(|v| !v.is_boolean()) {
+        return None;
+    }
+    let mut result = selected.clone();
+    result["model_id"] = json!(model_id);
+    if result["model_parameters"] == json!({"policy":"application"}) {
+        result["model_limits"]["reference_allowed"] = json!(selected["reference_allowed"] == true);
+    }
+    Some((task_type.into(), result))
 }
 
 pub(super) fn image_studio_executor_token() -> anyhow::Result<String> {
@@ -248,7 +266,7 @@ fn build(
         let list = if application.asynchronous { "async_models" } else { "sync_models" };
         for model in contract[list].as_array().into_iter().flatten() {
             if model["task_type"] != policy["task_type"] || !model["id"].is_string()
-                || applicable.iter().any(|specific| specific.get("model_id") == model.get("id"))
+                || applicable.iter().any(|specific| specific.get("model_id") == model.get("id") && specific["task_type"] == model["task_type"])
             {
                 continue;
             }
@@ -978,7 +996,7 @@ mod tests {
             memory_mib: 8192,
             ..Default::default()
         };
-        let contract = json!({"execution_settings":{"runtime":"fixture"},"async_models":[{"id":"fixture-image","task_type":"image.generate"}]});
+        let contract = json!({"protocol_version":1,"execution_settings":{"runtime":"fixture"},"async_models":[{"id":"fixture-image","task_type":"image.generate"}]});
         let approvals = json!({"protocol_version":1,"credential_epoch":1,"approvals":[{"app_id":app.id,"architecture":std::env::consts::ARCH,"profile":"thor","hardware":[],"execution_settings":contract["execution_settings"],"model_id":"fixture-image","task_type":"image.generate","resources":{"cpu_millicores":1000,"memory_mib":1024},"evidence":{"id":"unit-only","peak_memory_mib":512,"confirmed_stopped":true},"max_input_bytes":8192,"model_limits":{"width":512},"model_parameters":{"backend":"fixture"}}]});
         let state = build(
             app,
@@ -1057,12 +1075,49 @@ mod tests {
     }
 
     #[test]
+    fn image_policy_covers_future_models_and_prefers_exact_overrides_on_both_nodes() {
+        let app = APPLICATIONS.iter().copied().find(|a| a.slug == "image-studio").unwrap();
+        let id = "future-image@q4";
+        let arch = std::env::consts::ARCH;
+        let contract = json!({"protocol_version":1,"execution_settings":{"runtime":"fixture"},"async_models":[
+            {"id":id,"task_type":"image.generate"},{"id":"movie","task_type":"video.generate"}
+        ]});
+        let mut config = json!({"protocol_version":1,"credential_epoch":1,"approvals":[{
+            "app_id":app.id,"architecture":arch,"profile":"thor","hardware":[],
+            "execution_settings":contract["execution_settings"],"task_type":"image.generate",
+            "resources":{"cpu_millicores":1000,"memory_mib":1024},
+            "evidence":{"id":"unit","peak_memory_mib":512,"confirmed_stopped":true},
+            "max_input_bytes":8192,"model_limits":{"width":512},
+            "model_parameters":{"policy":"application"},"reference_allowed":true
+        }]});
+        let remote = |cfg: &Value, model: &str| remote_image_approval("jetson-thor",arch,&json!({}),&contract,model,cfg);
+        let local = |cfg: &Value| build(app,"node",&Resources{cpu_millicores:4000,memory_mib:4096,..Default::default()},
+            &Resources::default(),"thor",&json!({}),&contract,cfg,None).unwrap();
+        assert_eq!(local(&config)["binding"]["model_parameters"][id],json!({"policy":"application"}));
+        let approved = remote(&config,id).unwrap().1;
+        assert_eq!(approved["model_id"],id);
+        assert_eq!(approved["model_limits"]["reference_allowed"],true);
+        assert!(remote(&config,"movie").is_none());
+        assert!(remote(&config,"unknown").is_none());
+        let mut exact = config["approvals"][0].clone();
+        exact["model_id"] = json!(id);
+        exact["model_limits"]["width"] = json!(256);
+        exact["reference_allowed"] = json!(false);
+        config["approvals"].as_array_mut().unwrap().push(exact);
+        let approved = remote(&config,id).unwrap().1;
+        assert_eq!(approved["model_limits"]["width"],256);
+        assert_eq!(approved["model_limits"]["reference_allowed"],false);
+        assert_eq!(local(&config)["binding"]["model_limits"][id]["width"],256);
+    }
+
+    #[test]
     fn published_image_calibration_grants_reference_to_sd_turbo() {
         let approvals: Value = serde_json::from_str(include_str!("../../../config/app-calibrations.json")).unwrap();
         let measured = approvals["approvals"].as_array().unwrap().iter()
-            .find(|v| v["app_id"] == "com.ictrek.image-studio" && v["profile"] == "amd-cuda" && v["model_id"] == "sd-turbo")
-            .expect("published amd-cuda sd-turbo calibration");
+            .find(|v| v["app_id"] == "com.ictrek.image-studio" && v["profile"] == "amd-cuda" && v.get("model_id").is_none())
+            .expect("published shared amd-cuda image calibration");
         assert_eq!(measured["reference_allowed"], json!(true));
+        assert_eq!(measured["model_parameters"], json!({"policy": "application"}));
         for (peak, budget) in [("observed_peak_cpu_millicores", "cpu_millicores"),
             ("peak_memory_mib", "memory_mib"), ("peak_gpu_memory_mib", "gpu_memory_mib")] {
             assert!(measured["resources"][budget].as_i64().unwrap()

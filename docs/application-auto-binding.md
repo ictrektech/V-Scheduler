@@ -32,7 +32,7 @@ ARM CPU 上的 Image Studio SD Turbo 完成本机实测后纳入自动绑定。�
 
 - Music 限额包含 `duration_seconds`、`prompt_characters`、`negative_prompt_characters`。
 - Desensitize NER 包含 `text_characters`、`max_tokens`；OCR 包含 `input_bytes`、`input_width`、`input_height`、`input_pixels`、`input_pages`。解码前及实际推理前均检查。
-- Image Studio 包含图像、批次、视频、hires 和文本范围；`model_parameters` 完整匹配实测 JobRecord 的 19 个运行参数，使用 `model@variant` 原生 ID。Scheduler 原样下发 `has_reference`；参考图许可独立表达，客户端须显式支持该许可后才能按其语义匹配运行参数。不能用默认参数的预算放行其他 offload、缓存、后端或参考图组合。
+- Image Studio 包含图像、批次、视频、hires 和文本范围；`model_parameters` 使用 `model@variant` 原生 ID。完整参数对象继续匹配实测 JobRecord 的 19 个运行参数；`{"policy":"application"}` 则把运行参数校验交给 Image Studio 的模型目录，Scheduler 仍强制校验资源预算、`model_limits` 与 `reference_models`。共享条目使用应用策略时，资源预算必须覆盖该平台允许的最重模型实测峰值，不能用默认参数预算放行超预算组合。参考图许可独立表达，`has_reference` 不参与完整参数相等比较。
 - Image Studio 的参考图许可单独下发：校准条目声明 `reference_allowed: true` 后，绑定里该模型出现在 `reference_models`。该数组按模型 ID 排序，仅包含当前节点匹配的批准模型；未声明或为 `false` 时不加入，空数组表示无参考图许可，同步应用不带该字段。`null`、字符串等非布尔值会使匹配条目的绑定失败，诊断为 `invalid reference approval`。这只是 Scheduler 的服务间授权输出，业务应用须支持该字段；不能据此认定图生图端到端可用。任务与许可 API 不变，远端模型登记契约不变。sd-turbo 的共同预算为 CPU 6500 millicores、RAM 8192 MiB、VRAM 6144 MiB，覆盖记录的两种模式峰值并留余量。
 
 直接同步调用由应用取得、续租和释放自己的许可。经统一网关调用时，应用使用独立身份核验并认领网关许可，不重复预约。Image Studio 使用持久任务、outbox 和现有 `start/inspect/cancel` 执行适配；网关的异步桥接许可经控制器核验后移交。原生业务接口、输入文件、输出权限仍由业务应用管理，业务 API 不必全部改写成网关 API。
@@ -99,7 +99,7 @@ Thor Desensitize 真实可信绑定业务验收 `actual-binding/7c5f41f7a94e448f
 
 Scheduler sends the existing JSON binding to the application's `POST /api/v1/scheduler/binding` using the VOS application context Bearer credential. This is a service-to-service exchange, not a new public Scheduler endpoint. `reference_models` is a sorted array of unique native model IDs (`model` or `model@variant`), scoped to the matching application, node, hardware, execution settings and approved model mapping. Asynchronous bindings include `[]` when no model has approval; synchronous bindings omit the field. In calibration configuration, `reference_allowed` is an optional boolean: omitted/false denies, true grants inclusion, and null or any non-boolean value fails an applicable binding with `invalid reference approval`. Fix the configuration and let reconciliation retry. Existing binding revision, authentication and active-execution guards remain in force.
 
-Scheduler continues to send `model_parameters` unchanged, including `has_reference`. Consumers must explicitly implement the separate approval semantics; this release alone does not establish end-to-end image editing support. Remote model registration and public task/permit APIs are unchanged. The shared sd-turbo budget is 6500 CPU millicores, 8192 MiB RAM and 6144 MiB VRAM, above recorded peaks for both modes.
+Scheduler continues to send `model_parameters` unchanged, including `has_reference`. A complete parameter object keeps the measured 19-field match; `{"policy":"application"}` delegates runtime parameter validation to the Image Studio model catalog while Scheduler still enforces resource budgets, `model_limits` and `reference_models`. Shared entries using the application policy need a budget covering the heaviest allowed model on that platform. Consumers must explicitly implement the separate reference approval semantics; this release alone does not establish end-to-end image editing support. Remote model registration and public task/permit APIs are unchanged.
 
 交接仍为携带 VOS 应用上下文 Bearer 凭据的 JSON `POST /api/v1/scheduler/binding`，目标是接收应用，不是新增 Scheduler 公共接口。`reference_models` 为无重复、排序后的原生模型 ID 字符串数组（`model` 或 `model@variant`），仅对应当前应用、节点、硬件、运行配置及模型映射。异步绑定无许可时返回空数组，同步绑定省略字段。无效配置修正后由自动协调重试；原绑定版本、认证和执行中保护不变。
 
@@ -114,3 +114,9 @@ No approved reference models / 无参考图许可：
 ```json
 {"reference_models":[]}
 ```
+
+### Image Studio · 校准策略 / Calibration policies
+
+Image Studio 在匹配的节点、硬件和任务类型下优先使用原生模型 ID（含 @变体）的专属校准；没有专属条目时使用公共校准。公共策略 model_parameters={"policy":"application"} 由 Image Studio 按模型目录选择量化、VAE 等运行参数，不要求沿用 sd-turbo 的设置。模型须已上报且权重就绪。模型与上游 → Image Studio → 测试可验证调用。图片生成单批 1 张，最多 50 步，Thor 和 AMD CUDA 最大 1024×1024，Orin 和 ARM CPU 最大 512×512，公共策略关闭高清放大。422 超限时按报错中的字段、请求值和上限调整。专属严格条目仍校验完整参数。绑定接口 POST /api/v1/scheduler/binding 通过 reference_models 授权本机参考图。分节点注册返回的 model_limits.reference_allowed 仅在布尔值为 true 时允许公共策略使用参考图。GET /api/v1/compute/placements 的 has_reference 为 null 时可选参考图，为 false 时仅文生图。已有分节点注册需重新同步以获取新策略。接口地址和认证方式不变。
+
+Image Studio uses the exact native model ID (including @variant) first, then a shared calibration for matching hardware, profile and task. With model_parameters={"policy":"application"}, Image Studio selects quantization and VAE settings from its catalog. Models must be advertised and weights ready. Use Models & Upstreams → Image Studio → Test. Shared image generation allows one image, up to 50 steps and no high-resolution pass. Maximum dimensions are 1024×1024 on Thor and AMD CUDA, 512×512 on Orin and ARM CPU. For HTTP 422, check the named field, requested value and maximum. Strict overrides still compare the full parameter set. POST /api/v1/scheduler/binding grants local reference access via reference_models. For remote application policies only model_limits.reference_allowed=true permits reference images. GET /api/v1/compute/placements returns has_reference=null for optional references and false for text-only generation. Sync existing remote registrations again to apply new rules. Routes and authentication are unchanged.

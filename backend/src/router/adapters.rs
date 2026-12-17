@@ -110,10 +110,22 @@ pub(super) async fn json_request(
         let mut failure = Failure::new(status.as_u16(), "upstream request failed");
         if exchange.u.id == "app-image-studio" && exchange.u.base_url == "http://image-studio-backend:5000"
             && status == StatusCode::UNPROCESSABLE_ENTITY
-            && serde_json::from_slice::<Value>(&bytes).is_ok_and(|body| body["detail"] == "Runtime parameters are not calibrated for this model")
         {
-            failure = Failure::new(422, "Image Studio rejected these parameters before scheduling. Check reference image support and model calibration on this node.");
-            failure.code = Some("IMAGE_PARAMETERS_NOT_CALIBRATED".into());
+            if let Ok(body) = serde_json::from_slice::<Value>(&bytes) {
+                let detail = body["detail"].as_str().unwrap_or_default();
+                let reason = match detail {
+                    "Runtime parameters are not calibrated for this model" => Some("Image Studio rejected these parameters before scheduling. Check reference image support and model calibration on this node."),
+                    "Reference image is not calibrated for this model" => Some(detail),
+                    text if text.len() <= 160 && !text.chars().any(char::is_control)
+                        && (text.starts_with("Job exceeds calibrated model limit: ")
+                            || text.starts_with("Job exceeds calibrated text limit: ")) => Some(text),
+                    _ => None,
+                };
+                if let Some(message) = reason {
+                    failure = Failure::new(422, message);
+                    failure.code = Some("IMAGE_PARAMETERS_NOT_CALIBRATED".into());
+                }
+            }
         }
         if explicit_image_placement && status == StatusCode::CONFLICT
             && serde_json::from_slice::<Value>(&bytes).is_ok_and(|body| body["detail"] == "COMPUTE_MODEL_NOT_REGISTERED")
