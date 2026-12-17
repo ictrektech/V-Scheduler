@@ -1060,9 +1060,10 @@ mod tests {
     fn published_image_calibration_grants_reference_to_sd_turbo() {
         let approvals: Value = serde_json::from_str(include_str!("../../../config/app-calibrations.json")).unwrap();
         let measured = approvals["approvals"].as_array().unwrap().iter()
-            .find(|v| v["app_id"] == "com.ictrek.image-studio" && v["profile"] == "amd-cuda" && v["model_id"] == "sd-turbo")
-            .expect("published amd-cuda sd-turbo calibration");
+            .find(|v| v["app_id"] == "com.ictrek.image-studio" && v["profile"] == "amd-cuda" && v.get("model_id").is_none())
+            .expect("published shared amd-cuda image calibration");
         assert_eq!(measured["reference_allowed"], json!(true));
+        assert_eq!(measured["model_parameters"], json!({"policy": "application"}));
         for (peak, budget) in [("observed_peak_cpu_millicores", "cpu_millicores"),
             ("peak_memory_mib", "memory_mib"), ("peak_gpu_memory_mib", "gpu_memory_mib")] {
             assert!(measured["resources"][budget].as_i64().unwrap()
