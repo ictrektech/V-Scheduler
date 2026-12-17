@@ -33,6 +33,8 @@ pub struct DeploymentCreate {
     pub node_ids: Vec<String>,
     #[serde(default)]
     pub configs: Map<String, Value>,
+    #[serde(default)]
+    pub lifecycle_order: Map<String, Value>,
     /// 权重覆盖（`None` / 空 `model_id` = 使用卡片默认权重）
     #[serde(default)]
     pub weight_override: Option<WeightOverrideInput>,
@@ -99,6 +101,7 @@ pub struct DeploymentUpdate {
     pub hub_source: Option<String>,
     pub node_ids: Option<Vec<String>>,
     pub configs: Option<Map<String, Value>>,
+    pub lifecycle_order: Option<Map<String, Value>>,
     /// 权重覆盖（字段缺省 = 沿用现值；显式 null / 空 model_id = 清除覆盖）
     #[serde(default, deserialize_with = "deserialize_weight_override_update")]
     pub weight_override: Option<WeightOverrideInput>,
@@ -202,6 +205,8 @@ pub struct DeploymentView {
     /// 派生字段：`node_ids` 仍保留持久化原值，不因悬挂引用被静默改写。
     pub missing_node_ids: Vec<String>,
     pub configs: Map<String, Value>,
+    #[serde(default)]
+    pub lifecycle_order: Map<String, Value>,
     /// 权重覆盖（`None` = 未覆盖）
     pub weight_override: Option<WeightOverrideInput>,
     /// 是否覆盖权重
@@ -274,6 +279,41 @@ pub struct DeploymentView {
 
 fn db_err(e: sea_orm::DbErr) -> ModelinferError {
     ModelinferError::new(codes::DB_FAILED, format!("数据库操作失败: {e}"))
+}
+
+// This reserved key cannot be a shell variable. Strip it before exposing card
+// configs or constructing scripts, including on upgrades of existing deployments.
+const ORDER_KEY: &str = "$lifecycle-order";
+
+pub(crate) fn split_configs(raw: &str) -> (Map<String, Value>, Map<String, Value>) {
+    let mut configs = parse_json_map(raw);
+    let overrides = match configs.remove(ORDER_KEY) {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    (configs, overrides)
+}
+
+pub(crate) fn stage_orders(manifest: &Value, overrides: Map<String, Value>) -> Map<String, Value> {
+    let mut orders = manifest["lifecycle-order"].as_object().cloned().unwrap_or_default();
+    orders.extend(overrides);
+    orders
+}
+
+fn stored_configs(raw: &str, orders: Map<String, Value>) -> Result<String, ModelinferError> {
+    for (stage, order) in &orders {
+        if !crate::deploy::ALL_STAGES.contains(&stage.as_str())
+            || !order.as_str().is_some_and(|v| validate::LIFECYCLE_ORDERS.contains(&v))
+        {
+            return Err(ModelinferError::new(codes::LIFECYCLE_ORDER_INVALID,
+                format!("Invalid lifecycle_order.{stage}")));
+        }
+    }
+    let (mut configs, _) = split_configs(raw);
+    if !orders.is_empty() {
+        configs.insert(ORDER_KEY.into(), Value::Object(orders));
+    }
+    Ok(Value::Object(configs).to_string())
 }
 
 fn parse_json_map(s: &str) -> Map<String, Value> {
@@ -385,6 +425,7 @@ async fn to_view(db: &DatabaseConnection, m: deployment::Model) -> Result<Deploy
     let effective_images = crate::images::effective_images(&card_images, &images_override);
     let images_source = crate::images::images_source(&images_override).to_string();
 
+    let (card_configs, lifecycle_order) = split_configs(&m.configs_json);
     let auto_restart_policy = crate::deploy::autorestart::effective_policy(&m);
     let auto_restart_fail_count = crate::deploy::autorestart::effective_fail_count(&m);
     let auto_restart_enabled = auto_restart_policy != validate::AUTO_RESTART_POLICY_NEVER;
@@ -412,7 +453,8 @@ async fn to_view(db: &DatabaseConnection, m: deployment::Model) -> Result<Deploy
         head_node_id: m.head_node_id,
         nodes: nodes_view,
         missing_node_ids,
-        configs: parse_json_map(&m.configs_json),
+        configs: card_configs,
+        lifecycle_order,
         serve_model_name: m.serve_model_name,
         serve_port: access::normalize_serve_port(Some(m.serve_port.max(0) as u64)),
         serve_url_prefix: access::normalize_url_prefix(&m.serve_url_prefix),
@@ -907,7 +949,7 @@ pub async fn create_deployment(
         extra_env_json: Set(r.extra_env_json),
         head_node_id: Set(r.node_ids.first().cloned().unwrap_or_default()),
         node_ids_json: Set(serde_json::to_string(&r.node_ids).unwrap_or_else(|_| "[]".into())),
-        configs_json: Set(r.configs_json),
+        configs_json: Set(stored_configs(&r.configs_json, req.lifecycle_order)?),
         serve_model_name: Set(r.serve_model_name),
         serve_api_key: Set(r.serve_api_key),
         serve_port: Set(r.serve_port),
@@ -979,10 +1021,8 @@ pub async fn update_deployment(
         Some(v) => v.clone(),
         None => serde_json::from_str(&current.node_ids_json).unwrap_or_default(),
     };
-    let configs = req
-        .configs
-        .clone()
-        .unwrap_or_else(|| parse_json_map(&current.configs_json));
+    let (prior_configs, prior_orders) = split_configs(&current.configs_json);
+    let configs = req.configs.clone().unwrap_or(prior_configs);
     // 标准接入参数：请求未提供时沿用现值
     let serve = ServeInput::from_parts(
         req.serve_model_name.clone(),
@@ -1064,7 +1104,7 @@ pub async fn update_deployment(
     am.extra_env_json = Set(r.extra_env_json);
     am.head_node_id = Set(r.node_ids.first().cloned().unwrap_or_default());
     am.node_ids_json = Set(serde_json::to_string(&r.node_ids).unwrap_or_else(|_| "[]".into()));
-    am.configs_json = Set(r.configs_json);
+    am.configs_json = Set(stored_configs(&r.configs_json, req.lifecycle_order.unwrap_or(prior_orders))?);
     am.serve_model_name = Set(r.serve_model_name);
     am.serve_api_key = Set(r.serve_api_key);
     am.serve_port = Set(r.serve_port);
@@ -1291,12 +1331,22 @@ mod tests {
                 hub_source: "hf".into(),
                 node_ids: vec![n1.clone(), n2.clone()],
                 configs,
-                            ..Default::default()
+                lifecycle_order: serde_json::json!({"pre-start":"parallel"}).as_object().unwrap().clone(),
+                ..Default::default()
             },
         )
         .await
         .unwrap();
         assert_eq!(created.state, "stopped");
+        assert_eq!(created.lifecycle_order["pre-start"], "parallel");
+        let merged = stage_orders(&serde_json::json!({"lifecycle-order":{"start":"worker-first", "pre-start":"head-first"}}), created.lifecycle_order.clone());
+        assert_eq!(merged["pre-start"], "parallel");
+        assert_eq!(merged["start"], "worker-first");
+        let reset = update_deployment(&db, tmp.path(), &created.id, DeploymentUpdate {
+            lifecycle_order: Some(Map::new()), ..Default::default()
+        }).await.unwrap();
+        assert!(reset.lifecycle_order.is_empty());
+        assert_eq!(created.configs, reset.configs);
         assert_eq!(created.head_node_id, n1);
         assert_eq!(created.nodes[0].role, "head");
         assert_eq!(created.weight_id, "Qwen/Qwen3-0.6B");

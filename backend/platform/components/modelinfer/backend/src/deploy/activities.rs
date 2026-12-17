@@ -24,7 +24,7 @@ use crate::error::{ModelinferError, codes};
 use crate::images::{self, ImageEnsureReport, RealImageHubClient};
 use crate::nfs::{MountNode, mount_on_nodes_protected, umount_on_nodes};
 use crate::nodes;
-use crate::observability::{self, NodeRef, StageGlobal, kind, state};
+use crate::observability::{self, kind, state};
 use crate::plaza;
 use crate::ssh::{SshOutput, SshTarget};
 use crate::time;
@@ -404,64 +404,27 @@ impl DeployActivities {
         }))
     }
 
-    /// `run_stage` 主体（不含步骤记录）：逐节点执行阶段脚本，记录日志 / 结构化数据
+    /// `run_stage` 主体（不含步骤记录）：按阶段策略执行脚本，记录日志 / 结构化数据
     async fn run_stage_body(
         &self,
         rt: &DeployRuntime,
         req: &StageReq,
     ) -> Result<(), ActivityError> {
-        let mut stage_global = StageGlobal::new();
-        for node in rt.ordered_stage_nodes(&req.stage) {
-            let script = rt.stage_script(&req.stage);
-            let node_ref = NodeRef::new(&node.id, &node.name, &node.host);
-            // 阶段脚本可能长时间阻塞（如 head 等待服务就绪），SSH 命令超时按 manifest
-            // 声明的阶段超时放宽，避免被缺省 90s 强杀。
-            let timeout = Duration::from_secs(rt.stage_timeout_secs(&req.stage));
-            let mut last_err = None;
-            for attempt in 1..=2 {
-                let started_at = time::now_iso();
-                let exec = run_on_node(&self.deps, node, &script, timeout).await;
-                let finished_at = time::now_iso();
-                let (output, err) = match exec {
-                    Ok(out) => {
-                        let err = if out.exit_code == 0 {
-                            None
-                        } else {
-                            Some(stage_error(node, &out))
-                        };
-                        (out, err)
-                    }
-                    Err(e) => (synthesized_output(&e), Some(e)),
-                };
-                let record = observability::script_req(
-                    &req.run_id,
-                    &req.deployment_id,
-                    kind::START,
-                    &req.stage,
-                    &node_ref,
-                    attempt,
-                    &output,
-                    &started_at,
-                    &finished_at,
-                );
-                if let Err(e) =
-                    observability::record_script(&self.deps.db, &record, &mut stage_global).await
-                {
-                    tracing::warn!(target: "modelinfer_deploy", error = %e.msg, "记录脚本执行失败（忽略）");
-                }
-                match err {
-                    None => {
-                        last_err = None;
-                        break;
-                    }
-                    Some(e) => {
-                        last_err = Some(e);
-                    }
-                }
+        let (stage_global, mut errors) = super::stage::Stage {
+            deps: &self.deps,
+            run_id: &req.run_id,
+            deployment_id: &req.deployment_id,
+            kind: kind::START,
+            name: &req.stage,
+            script: &rt.stage_script(&req.stage),
+            timeout: Duration::from_secs(rt.stage_timeout_secs(&req.stage)),
+        }.run(rt.ordered_stage_nodes(&req.stage), &rt.stage_order(&req.stage)).await;
+        if !errors.is_empty() {
+            let mut first = errors.remove(0);
+            for error in errors {
+                first.msg.push_str(&format!("; {}", error.msg));
             }
-            if let Some(e) = last_err {
-                return Err(act_err(e));
-            }
+            return Err(act_err(first));
         }
         if let Err(e) = observability::finalize_stage(
             &self.deps.db,
@@ -1218,11 +1181,8 @@ impl DeployActivities {
             .and_then(|l| l.as_object())
             .cloned()
             .unwrap_or_default();
-        let lifecycle_order = manifest
-            .get("lifecycle-order")
-            .and_then(|m| m.as_object())
-            .cloned()
-            .unwrap_or_default();
+        let (_, overrides) = deployments::split_configs(&d.configs_json);
+        let lifecycle_order = deployments::stage_orders(&manifest, overrides);
         let workdir = crate::deploy::deployment_workdir(&d.id);
 
         let dep_nodes: Vec<DeployNode> = models
@@ -1277,53 +1237,18 @@ impl DeployActivities {
             let step = self
                 .begin_step(&d.id, &stop_run_id, kind::STOP, &step_id, stage, None)
                 .await;
-            let mut stage_failed: Option<String> = None;
-            let mut stage_global = StageGlobal::new();
-            for node in stage_nodes {
-                let script = format!("{workdir}/.modelinfer/{}", stage_file(stage));
-                let started_at = time::now_iso();
-                let exec = run_on_node(
-                    &self.deps,
-                    node,
-                    &script,
-                    Duration::from_secs(BOUNDED_STAGE_SSH_TIMEOUT_SECS),
-                )
-                .await;
-                let finished_at = time::now_iso();
-                let (output, err) = match exec {
-                    Ok(out) => {
-                        let err = if out.exit_code == 0 {
-                            None
-                        } else {
-                            Some(stage_error(node, &out))
-                        };
-                        (out, err)
-                    }
-                    Err(e) => (synthesized_output(&e), Some(e)),
-                };
-                let node_ref = NodeRef::new(&node.id, &node.name, &node.host);
-                let record = observability::script_req(
-                    &stop_run_id,
-                    &d.id,
-                    kind::STOP,
-                    stage,
-                    &node_ref,
-                    1,
-                    &output,
-                    &started_at,
-                    &finished_at,
-                );
-                if let Err(e) =
-                    observability::record_script(&self.deps.db, &record, &mut stage_global).await
-                {
-                    tracing::warn!(target: "modelinfer_deploy", error = %e.msg, "记录停止脚本执行失败（忽略）");
-                }
-                if let Some(e) = err {
-                    let msg = format!("{}@{}: {}", stage, node.host, e.msg);
-                    warnings.push(msg.clone());
-                    stage_failed = Some(msg);
-                }
-            }
+            let (stage_global, errors) = super::stage::Stage {
+                deps: &self.deps,
+                run_id: &stop_run_id,
+                deployment_id: &d.id,
+                kind: kind::STOP,
+                name: stage,
+                script: &format!("{workdir}/.modelinfer/{}", stage_file(stage)),
+                timeout: Duration::from_secs(BOUNDED_STAGE_SSH_TIMEOUT_SECS),
+            }.run(stage_nodes, &order).await;
+            let messages: Vec<_> = errors.into_iter().map(|e| e.msg).collect();
+            let stage_failed = (!messages.is_empty()).then(|| messages.join("; "));
+            warnings.extend(messages);
             if let Err(e) = observability::finalize_stage(
                 &self.deps.db,
                 &stop_run_id,
@@ -1789,6 +1714,97 @@ mod tests {
     }
 
     /// `run_on_node` MUST 把调用方给定的超时透传到 SSH 执行器（长启动阶段不再被 90s 强杀）
+    #[tokio::test]
+    async fn parallel_stage_merges_by_rank_even_when_head_finishes_last() {
+        use crate::ssh::{SshExec, SshTarget};
+
+        struct ReverseCompletion(tokio::sync::Notify);
+        #[async_trait::async_trait]
+        impl SshExec for ReverseCompletion {
+            async fn run(&self, target: &SshTarget, _: &str) -> Result<SshOutput, ModelinferError> {
+                if target.host == "10.0.0.1" {
+                    self.0.notified().await;
+                } else {
+                    self.0.notify_one();
+                }
+                let data = serde_json::json!({"global":{"last":target.host}});
+                Ok(SshOutput { exit_code: 0, stdout: format!("modelinfer:{data}"), stderr: String::new() })
+            }
+            async fn upload(&self, _: &SshTarget, _: &std::path::Path, _: &str) -> Result<(), ModelinferError> {
+                unreachable!()
+            }
+        }
+        let deps = deps_with(Arc::new(ReverseCompletion(tokio::sync::Notify::new()))).await;
+        let head = node();
+        let worker = DeployNode { id: "n2".into(), host: "10.0.0.2".into(), role: "worker".into(), ..node() };
+        for kind in [kind::START, kind::STOP, kind::HEALTH] {
+            let stage = super::super::stage::Stage {
+                deps: &deps, run_id: kind, deployment_id: "demo", kind,
+                name: "test", script: "test.sh", timeout: Duration::from_secs(5),
+            };
+            let (global, errors) = tokio::time::timeout(Duration::from_secs(3),
+                stage.run(vec![&head, &worker], "parallel")).await.expect("head must overlap worker");
+            assert!(errors.is_empty());
+            assert_eq!(global.node_count, 2);
+            assert_eq!(global.value["last"], worker.host);
+        }
+    }
+
+    #[tokio::test]
+    async fn parallel_stage_waits_for_slow_worker_and_retries_only_failed_head() {
+        use crate::ssh::{SshExec, SshTarget};
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+        struct Rendezvous {
+            barrier: tokio::sync::Barrier,
+            head: AtomicUsize,
+            worker: AtomicUsize,
+        }
+        #[async_trait::async_trait]
+        impl SshExec for Rendezvous {
+            async fn run(&self, target: &SshTarget, _: &str) -> Result<SshOutput, ModelinferError> {
+                let head = target.host == "10.0.0.1";
+                if head {
+                    if self.head.fetch_add(1, SeqCst) == 0 {
+                        self.barrier.wait().await;
+                    }
+                } else {
+                    self.barrier.wait().await;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    self.worker.fetch_add(1, SeqCst);
+                }
+                Ok(SshOutput { exit_code: if head { 42 } else { 0 }, stdout: String::new(), stderr: String::new() })
+            }
+            async fn upload(&self, _: &SshTarget, _: &std::path::Path, _: &str) -> Result<(), ModelinferError> {
+                unreachable!()
+            }
+        }
+        let ssh = Arc::new(Rendezvous {
+            barrier: tokio::sync::Barrier::new(2),
+            head: AtomicUsize::new(0),
+            worker: AtomicUsize::new(0),
+        });
+        let deps = deps_with(ssh.clone()).await;
+        let head = node();
+        let worker = DeployNode { id: "n2".into(), host: "10.0.0.2".into(), role: "worker".into(), ..node() };
+        let stage = super::super::stage::Stage {
+            deps: &deps, run_id: "run", deployment_id: "demo", kind: kind::START,
+            name: "pre-start", script: "pre-start.sh", timeout: Duration::from_secs(5),
+        };
+        let (_, failures) = tokio::time::timeout(Duration::from_secs(3),
+            stage.run(vec![&head, &worker], "parallel")).await.expect("nodes must overlap");
+        assert_eq!(ssh.head.load(SeqCst), 2);
+        assert_eq!(ssh.worker.load(SeqCst), 1);
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].msg.contains("pre-start@10.0.0.1"));
+        assert!(failures[0].msg.contains("exit=42"));
+        let (_, failures) = tokio::time::timeout(Duration::from_secs(3),
+            stage.run(vec![&head, &worker], "head-first")).await.expect("serial failure must skip worker");
+        assert_eq!(failures.len(), 1);
+        assert_eq!(ssh.head.load(SeqCst), 4);
+        assert_eq!(ssh.worker.load(SeqCst), 1);
+    }
+
     #[tokio::test]
     async fn run_on_node_passes_timeout_to_ssh() {
         let ssh = Arc::new(crate::ssh::MockSshExec::new().with_rule("stage_start", 0, "ok\n"));

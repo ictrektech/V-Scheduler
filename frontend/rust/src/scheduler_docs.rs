@@ -563,6 +563,11 @@ fn render(state: &Value, labels: &Value, context: &Value, transfer_only: bool) -
         } else {
             "<p>Inference → Deployments shows the last error (last_error). Open a deployment and check Runs and steps for each run and node step error. Auto-refresh preserves each error panel’s scroll position and keeps expanded step logs open. After automatic cleanup of a failed start, the stopped row retains the step error and details open the failed start. Otherwise the view follows the latest run until you select a historical run. This display change leaves APIs and permissions unchanged.</p>"
         });
+        html.push_str(if field(&context["locale"]).starts_with("zh") {
+            include_str!("stage_order.zh.html")
+        } else {
+            include_str!("stage_order.en.html")
+        });
     }
     if state["loading"] == true && state["spec"].is_null() {
         write!(html, r#"<p role="status">{}</p>"#, l("正在加载接口文档")).unwrap();
@@ -608,6 +613,11 @@ mod task_docs_tests {
                 "/tasks/{id}/retry",
                 "RETRY_NOT_ALLOWED",
                 "GET /statistics",
+                "lifecycle-order",
+                "lifecycle_order",
+                "pre-start: parallel",
+                "PUT /inference/runtime/deployments/{id}",
+                if locale == "en" { "Node order by inference stage" } else { "推理部署的阶段节点顺序" },
             ] {
                 assert!(html.contains(key), "{key}");
             }

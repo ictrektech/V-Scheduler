@@ -10,14 +10,12 @@ use sea_orm::EntityTrait;
 use serde::{Deserialize, Serialize};
 
 use crate::deploy::activities::{
-    BOUNDED_STAGE_SSH_TIMEOUT_SECS, MarkStateReq, apply_state, run_on_node, stage_error,
-    synthesized_output,
+    BOUNDED_STAGE_SSH_TIMEOUT_SECS, MarkStateReq, apply_state,
 };
 use crate::deploy::{DeployDeps, HEALTH_STAGE, load_runtime};
 use crate::entities::deployment;
 use crate::error::{ModelinferError, codes};
-use crate::observability::{self, NodeRef, StageGlobal, kind, state};
-use crate::time;
+use crate::observability::{self, kind, state};
 
 /// 单次健康巡检结果
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,49 +68,16 @@ pub async fn probe_once(
     .await
     .ok();
 
-    let mut failures = Vec::new();
-    let mut stage_global = StageGlobal::new();
-    for node in rt.ordered_stage_nodes(HEALTH_STAGE) {
-        let script = rt.stage_script(HEALTH_STAGE);
-        let node_ref = NodeRef::new(&node.id, &node.name, &node.host);
-        let started_at = time::now_iso();
-        let exec = run_on_node(
-            deps,
-            node,
-            &script,
-            Duration::from_secs(BOUNDED_STAGE_SSH_TIMEOUT_SECS),
-        )
-        .await;
-        let finished_at = time::now_iso();
-        let (output, err) = match exec {
-            Ok(out) => {
-                let err = if out.exit_code == 0 {
-                    None
-                } else {
-                    Some(stage_error(node, &out))
-                };
-                (out, err)
-            }
-            Err(e) => (synthesized_output(&e), Some(e)),
-        };
-        let record = observability::script_req(
-            &run_id,
-            deployment_id,
-            kind::HEALTH,
-            HEALTH_STAGE,
-            &node_ref,
-            1,
-            &output,
-            &started_at,
-            &finished_at,
-        );
-        if let Err(e) = observability::record_script(&deps.db, &record, &mut stage_global).await {
-            tracing::warn!(target: "modelinfer_deploy", error = %e.msg, "记录健康巡检脚本失败（忽略）");
-        }
-        if let Some(e) = err {
-            failures.push(format!("{}: {}", node.host, e.msg));
-        }
-    }
+    let (stage_global, errors) = super::stage::Stage {
+        deps,
+        run_id: &run_id,
+        deployment_id,
+        kind: kind::HEALTH,
+        name: HEALTH_STAGE,
+        script: &rt.stage_script(HEALTH_STAGE),
+        timeout: Duration::from_secs(BOUNDED_STAGE_SSH_TIMEOUT_SECS),
+    }.run(rt.ordered_stage_nodes(HEALTH_STAGE), &rt.stage_order(HEALTH_STAGE)).await;
+    let failures: Vec<_> = errors.into_iter().map(|e| e.msg).collect();
     if let Err(e) = observability::finalize_stage(
         &deps.db,
         &run_id,
@@ -279,7 +244,6 @@ mod tests {
     use crate::nodes;
     use crate::platform::{DeviceInfo, MockPlatformClient, NfsShareInfo, VolumeInfo};
     use crate::ssh::{MockSshExec, SshExec};
-    use crate::time;
 
     fn platform_ok() -> MockPlatformClient {
         let mut p = MockPlatformClient::new();
@@ -316,7 +280,7 @@ mod tests {
             "model": "org/w",
             "lifecycle": lifecycle,
         });
-        let now = time::now_iso();
+        let now = crate::time::now_iso();
         crate::entities::plaza_model::ActiveModel {
             id: Set("com.ictrek.hp-test@1.0.0".into()),
             model_id: Set("com.ictrek.hp-test".into()),

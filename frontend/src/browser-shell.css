@@ -434,6 +434,7 @@ p,small{font-size:12px;color:var(--ws-muted)}small{display:block}td{overflow-wra
 .deployment-overview dt{font-size:12px}
 .inference-deployments .inference-dialog .deploy-step{display:flex;align-items:center;gap:8px;grid-column:1/-1;margin:10px 0 0;padding:10px;background:linear-gradient(100deg,#eef1ff,transparent);border-radius:8px}
 .deploy-step span{background:linear-gradient(135deg,#4f6bff,#7c5cff);border-radius:7px;color:white;display:grid;place-items:center;width:22px;height:22px;font-size:12px}
+.inference-dialog .deployment-orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 16px}
 .inference-deployments .inference-dialog fieldset>details{grid-column:1/-1}
 .inference-deployments .inference-dialog summary{cursor:pointer;color:#4054bf}
 .inference-deployments .inference-dialog fieldset>button[type=submit]{grid-column:1/-1;background:#485edb;justify-self:end}

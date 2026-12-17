@@ -1045,6 +1045,23 @@ models:
         .await
         .unwrap();
 
+        for (body, code) in [
+            (r#"{"lifecycle_order":{"pre-start":"parallel"}}"#, 0),
+            (r#"{"lifecycle_order":{"pre-start":"random"}}"#, 20725),
+            (r#"{"lifecycle_order":{"bogus":"parallel"}}"#, 20725),
+        ] {
+            let req = axum::http::Request::builder().method("PUT")
+                .uri(format!("/api/deployments/{dep_id}"))
+                .header("content-type", "application/json").body(Body::from(body)).unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            let body = axum::body::to_bytes(res.into_body(), 1024 * 64).await.unwrap();
+            let v: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(v["code"], code, "body={v}");
+        }
+        let (_, current) = get_json(app.clone(), &format!("/api/deployments/{dep_id}")).await;
+        assert_eq!(current["data"]["lifecycle_order"]["pre-start"], "parallel");
+        assert!(current["data"]["configs"].get("$lifecycle-order").is_none());
+
         // 开启 unless-stop + 自定义次数阈值
         let req = axum::http::Request::builder()
             .method("PUT")
@@ -1058,6 +1075,7 @@ models:
         let body = axum::body::to_bytes(res.into_body(), 1024 * 64).await.unwrap();
         let v: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(v["code"], 0, "body={v}");
+        assert_eq!(v["data"]["lifecycle_order"]["pre-start"], "parallel");
         assert_eq!(v["data"]["auto_restart_policy"], "unless-stop");
         assert_eq!(v["data"]["auto_restart_fail_count"], 3);
         assert_eq!(v["data"]["auto_restart_enabled"], true);

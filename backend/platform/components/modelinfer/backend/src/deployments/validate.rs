@@ -42,7 +42,7 @@ pub fn check_unique_hostnames(nodes: &[NodeBrief]) -> Result<(), ModelinferError
 }
 
 /// 合法生命周期顺序
-pub const LIFECYCLE_ORDERS: [&str; 3] = ["head-first", "worker-first", "worker-first-reverse"];
+pub const LIFECYCLE_ORDERS: [&str; 4] = ["parallel", "head-first", "worker-first", "worker-first-reverse"];
 
 /// 校验 manifest `lifecycle-order` 取值（创建 / 更新部署配置时调用）
 pub fn check_lifecycle_order(manifest: &Value) -> Result<(), ModelinferError> {
@@ -514,6 +514,7 @@ mod tests {
     #[test]
     fn lifecycle_order_validation() {
         assert!(check_lifecycle_order(&json!({})).is_ok());
+        assert!(check_lifecycle_order(&json!({"lifecycle-order":{"pre-start":"parallel"}})).is_ok());
         assert!(check_lifecycle_order(&json!({"lifecycle-order": {"start": "worker-first-reverse"}})).is_ok());
         assert_eq!(
             check_lifecycle_order(&json!({"lifecycle-order": {"start": "random"}})).unwrap_err().code,

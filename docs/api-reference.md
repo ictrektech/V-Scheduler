@@ -797,3 +797,33 @@ curl --fail-with-body -sS 'http://<vos-host>:22888/v1/embeddings' \
 本机 ML Server 经安装、服务和容量检查后自动建立模型绑定，初始预留 4096 MiB 内存，独立 GPU 另预留 4096 MiB 显存。统一内存不重复计算。管理员自定义调度配置优先。503 的 SCHEDULER_BINDING_MISSING、SCHEDULER_BINDING_INVALID 和 MODEL_BINDING_PENDING 均发生在准入前，请检查节点心跳、资源预算和执行器。调用方应保留 error.code、error.message 与 X-Request-ID。网关默认不等待，已认证调用方可设置 X-VScheduler-Queue-Wait-Seconds（整数 0–300 秒）。试聊等待上限 120 秒，排队时显示序号和原因。QUEUE_FULL 表示未入队，QUEUE_TIMEOUT 表示等待超时。
 
 Local ML Server bindings require verified installation, service identity and node capacity. The initial estimate reserves 4096 MiB RAM and, on discrete GPUs, 4096 MiB VRAM. Unified memory counts once. Explicit scheduler configuration takes precedence. HTTP 503 SCHEDULER_BINDING_MISSING, SCHEDULER_BINDING_INVALID and MODEL_BINDING_PENDING occur before admission. Check node heartbeat, resource budget and executor. Retain error.code, error.message and X-Request-ID. The gateway defaults to no wait. Authenticated callers may set X-VScheduler-Queue-Wait-Seconds (integer 0–300). The playground waits up to 120 seconds and shows queue position and reason. QUEUE_FULL rejects entry. QUEUE_TIMEOUT ends the wait.
+
+## 推理部署的阶段节点顺序
+
+在「推理部署 → 部署列表」新建或编辑已停止的部署。选择卡片版本，展开「高级设置 → 阶段节点顺序」，把 pre-start 设为「全部节点并行」，保存后启动。在「详情 → 运行与步骤」查看各节点日志。选择「跟随卡片」可恢复该阶段的默认值。仅显示卡片声明的脚本。若没有该选项，请检查卡片和调度器是否支持。
+
+适用于各节点独立切分权重、分别写入不同文件的场景。parallel 并发下发同一阶段脚本，不保证同一时刻开始。所有节点执行结束才继续。启动阶段失败节点最多再试一次，仍失败则中止启动。停止阶段记录失败并继续清理，探活汇总各节点结果。原有超时不变。工作节点依赖主节点产物或多节点写同一文件时，请保持串行。
+
+卡片 manifest 示例
+
+```yaml
+lifecycle-order:
+  pre-start: parallel
+  start: worker-first-reverse
+```
+
+VOS 管理员使用 Authorization: Bearer <VOS_TOKEN>。VOS 基址 /api/com.ictrek.v-scheduler/scheduler/api/v1，网关基址 /scheduler/api/v1。{id} 替换为部署 ID。POST 创建时在原有 JSON 请求中添加 lifecycle_order。PUT 编辑已停止或失败且不在停止中的部署。Content-Type: application/json。
+
+POST /inference/runtime/deployments · PUT /inference/runtime/deployments/{id} · GET /inference/runtime/deployments · GET /inference/runtime/deployments/{id}
+
+lifecycle_order 是可选的阶段到字符串的映射。部署覆盖优先于卡片顶层 lifecycle-order，其次为 head-first（主节点先，工作节点按配置顺序）。worker-first 和 worker-first-reverse 分别按工作节点 rank 升序和降序执行，主节点最后。parallel 包含主节点和所有工作节点。未声明脚本的阶段不执行。创建时省略表示跟随卡片。PUT 省略或 null 保留覆盖，传对象整体替换，{} 清空。
+
+init-env, fetch-data, pre-start, start, wait-ready, health-probe, pre-stop, stop, cleanup-data, teardown-env
+
+PUT 请求示例
+
+```json
+{"lifecycle_order":{"pre-start":"parallel"}}
+```
+
+成功时 HTTP 200、code=0。创建、编辑和详情的 data.lifecycle_order 仅返回覆盖值，列表见 data.data[].lifecycle_order。业务失败仍为 HTTP 200，检查 code 和 msg。20725 表示未知部署阶段或非法顺序，20720 表示当前状态不可编辑。字段类型错误可返回 HTTP 422。保存不启动脚本。

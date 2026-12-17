@@ -3,6 +3,7 @@
 //! 设计要点：**Workflow 只持有 `deployment_id`**，所有上下文（节点凭据、模型路径、生命周期
 //! 脚本）在各 Activity 内实时加载，避免将 SSH 密码等敏感信息写入 Temporal history。
 
+mod stage;
 pub mod activities;
 pub mod autorestart;
 pub mod control;
@@ -316,7 +317,7 @@ pub struct DeployPlan {
     pub stages_start: Vec<String>,
     pub stages_stop: Vec<String>,
     pub has_health_probe: bool,
-    /// 各阶段节点顺序（`head-first` / `worker-first` / `worker-first-reverse`）
+    /// 各阶段节点顺序（`head-first` / `worker-first` / `worker-first-reverse` / `parallel`）
     #[serde(default)]
     pub stage_order: Map<String, Value>,
     /// 各阶段超时（秒）
@@ -356,7 +357,7 @@ pub async fn load_runtime(
     for (idx, n) in models.iter().enumerate() {
         dep_nodes.push(DeployNode::from_model(n, if idx == 0 { "head" } else { "worker" }));
     }
-    let configs: Map<String, Value> = serde_json::from_str(&d.configs_json).unwrap_or_default();
+    let (configs, overrides) = crate::deployments::split_configs(&d.configs_json);
     let extra_env: Map<String, Value> = serde_json::from_str(&d.extra_env_json).unwrap_or_default();
     let manifest: Value = serde_json::from_str(&card.manifest_json).unwrap_or(Value::Null);
     // 生效镜像：运行配置覆盖（非空，整体替换）优先，否则卡片 `manifest.images`
@@ -370,11 +371,7 @@ pub async fn load_runtime(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let lifecycle_order = manifest
-        .get("lifecycle-order")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let lifecycle_order = crate::deployments::stage_orders(&manifest, overrides);
     let lifecycle_timeout = manifest
         .get("lifecycle-timeout")
         .and_then(Value::as_object)

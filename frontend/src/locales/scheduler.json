@@ -5166,5 +5166,9 @@
   "在「模型与上游 → 调用方式」选择局域网 Key 直连、VOS 登录或 VOS 内部。登录用 POST /v1000/user/login 获取 data.access_token，经 /api/com.ictrek.v-scheduler/v1 调用。个人或模型 Key 直连网关 /v1。本机 ML Server 自动按节点容量建立默认绑定，初始内存预算为 4 GiB，可在模型设置调整。试聊排队时显示位置。503 SCHEDULER_BINDING_MISSING 表示请求未排队，请核对节点、资源与服务状态。接口和权限不变。": [
     "In Models & Providers → API usage, choose direct LAN key, VOS login or inside VOS. POST /v1000/user/login returns data.access_token for /api/com.ictrek.v-scheduler/v1. Personal and model keys connect directly to /v1. Local ML Server uses a capacity-checked default binding with a 4 GiB initial memory budget. Adjust it in model settings. The playground shows queue position. HTTP 503 SCHEDULER_BINDING_MISSING means the request was not queued. Check node health, capacity and service status. API contracts and permissions are unchanged.",
     "在「模型與上游 → 呼叫方式」選擇區域網路 Key 直連、VOS 登入或 VOS 內部。登入用 POST /v1000/user/login 取得 data.access_token，經 /api/com.ictrek.v-scheduler/v1 呼叫。個人或模型 Key 直連閘道 /v1。本機 ML Server 依節點容量自動繫結，初始記憶體預算為 4 GiB，可在模型設定調整。試聊會顯示排隊位置。503 SCHEDULER_BINDING_MISSING 表示未排隊，請檢查節點、資源與服務狀態。介面與權限不變。"
+  ],
+  "在「推理部署 → 高级设置 → 阶段节点顺序」可单独指定 pre-start 全部节点并行。卡片使用 lifecycle-order，部署 API 使用 lifecycle_order。请在 API 文档中展开「推理部署的阶段节点顺序」查看参数和示例。": [
+    "In Inference deployments → Advanced settings → Node order by stage, select parallel execution for pre-start. Use lifecycle-order in the card and lifecycle_order in the deployment API. See Node order by inference stage in API docs for parameters and examples.",
+    "在「推理部署 → 進階設定 → 階段節點順序」可單獨指定 pre-start 全部節點並行。卡片使用 lifecycle-order，部署 API 使用 lifecycle_order。請在 API 文件中展開「推理部署的階段節點順序」查看參數和範例。"
   ]
 }

@@ -188,6 +188,7 @@ impl State {
 
     fn selected_version(&mut self, effects: &mut Vec<Value>) {
         let manifest = self.manifest();
+        self.form["lifecycle_order"] = json!({});
         self.form["configs"] = Value::Object(
             values(&manifest["configs"])
                 .iter()
@@ -300,6 +301,7 @@ impl State {
             })
             .ok_or("invalid_env")?;
         let mut body = json!({"name":name,"plaza_model_id":format!("{card}@{version}"),"hub_source":source,"node_ids":nodes,
+            "lifecycle_order":self.form["lifecycle_order"].as_object().cloned().unwrap_or_default(),
             "configs":self.form["configs"],"weight_override":weight,"images_override":images,"extra_env":env,
             "local_proxy_enabled":self.form["local_proxy_enabled"]==true,
             "local_proxy_port":proxy_port,
@@ -540,6 +542,16 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             }
             _ => state.form[field_name] = value.clone(),
         },
+        "stage-order" if state.pending.is_empty() => {
+            let orders = &mut state.form["lifecycle_order"];
+            if text.is_empty() {
+                if let Some(map) = orders.as_object_mut() {
+                    map.remove(field_name);
+                }
+            } else {
+                orders[field_name] = value.clone();
+            }
+        }
         "config" if state.pending.is_empty() => state.form["configs"][field_name] = value.clone(),
         "save" if state.pending.is_empty() && !state.references => match state.payload() {
             Ok(body) => {
@@ -748,4 +760,29 @@ fn cleanup_retains_start_failure_only_until_retry() {
         &mut effects,
     );
     assert!(!render::page(&state, &Value::Null).contains("exit=42"));
+}
+
+#[test]
+fn deployment_stage_order_overrides_round_trip() {
+    let mut state = State::default();
+    state.dialog = "form".into();
+    state.cards = vec![json!({"model_id":"demo","versions":[{"version":"1","manifest_json":
+        json!({"lifecycle":{"pre-start":"pre-start.sh","start":"start.sh"},
+               "lifecycle-order":{"start":"worker-first"}}).to_string()}]})];
+    state.form = json!({"name":"demo","node_ids":["a","b"],"head_node_id":"a","card_id":"demo",
+        "version":"1","image_overrides_text":"[]","extra_environment_text":"{}","configs":{}});
+    let mut effects = Vec::new();
+    for order in ["parallel", ""] {
+        change(&mut state, &json!({"type":"stage-order","action":"pre-start","value":order}),
+            &Value::Null, &mut effects);
+        let body = state.payload().unwrap();
+        let html = render::page(&state, &json!({"locale":"en"}));
+        assert!(html.contains("pre-start") && html.contains("parallel"));
+        assert!(!html.contains("data-operation=\"teardown-env\""));
+        if order.is_empty() {
+            assert_eq!(body["lifecycle_order"], json!({}));
+        } else {
+            assert_eq!(body["lifecycle_order"], json!({"pre-start":"parallel"}));
+        }
+    }
 }

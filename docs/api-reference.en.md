@@ -526,3 +526,33 @@ The app establishes or restores a session with same-origin HTTPS POST `/api/com.
 ## Reference-image approval in automatic binding
 
 Scheduler automatic binding sends reference-image approval: models with reference_allowed=true in matching calibrations enter the sorted reference_models array. Omitted or false means no approval; non-boolean values produce invalid reference approval. Asynchronous bindings always include the array; synchronous bindings omit it. This service-to-service field does not change task, permit or remote registration APIs. The receiving application must support it to use reference images. Check integration and budgets in Node management → Unified application integration; read the contract in API documentation → Application integration.
+
+## Node order by inference stage
+
+In Inference deployments → Deployments, create a deployment or edit a stopped one. Select a card version, open Advanced settings → Node order by stage, choose All nodes in parallel for pre-start, save and start. Check Details → Runs and steps for per-node logs. Use card restores the default for a stage. Only declared scripts appear. If controls are missing, check the card and scheduler support.
+
+Use parallel when nodes split weights independently and write separate files. Parallel dispatch overlaps scripts within one stage without guaranteeing identical start times. The stage waits for all nodes. During startup only failed nodes retry once. Persistent failure aborts startup. Stop records failures and continues cleanup. Health probes aggregate results. Existing timeouts apply. Keep serial order when workers depend on head output or writers share a file.
+
+Card manifest example
+
+```yaml
+lifecycle-order:
+  pre-start: parallel
+  start: worker-first-reverse
+```
+
+VOS administrators use Authorization: Bearer <VOS_TOKEN>. VOS base /api/com.ictrek.v-scheduler/scheduler/api/v1 or gateway base /scheduler/api/v1. Replace {id} with the deployment ID. Add lifecycle_order to the usual POST creation body. PUT edits a stopped or failed deployment unless stopping. Content-Type: application/json.
+
+POST /inference/runtime/deployments · PUT /inference/runtime/deployments/{id} · GET /inference/runtime/deployments · GET /inference/runtime/deployments/{id}
+
+Optional lifecycle_order maps stage names to strings. Deployment overrides take precedence over top-level card lifecycle-order, then head-first (head then configured workers). worker-first and worker-first-reverse run workers by ascending or descending rank, respectively, then the head. parallel includes head and workers. Undeclared stages do not run. Omit on creation to inherit. On PUT omit or pass null to preserve, send an object to replace all overrides or {} to clear.
+
+init-env, fetch-data, pre-start, start, wait-ready, health-probe, pre-stop, stop, cleanup-data, teardown-env
+
+PUT request example
+
+```json
+{"lifecycle_order":{"pre-start":"parallel"}}
+```
+
+HTTP 200 with code=0 indicates success. Creation, update and detail return only overrides in data.lifecycle_order. Lists use data.data[].lifecycle_order. Check code and msg even on HTTP 200. Correct an invalid stage or order for 20725. Wait for an editable state for 20720. Wrong JSON field types can return HTTP 422. Saving does not start scripts.

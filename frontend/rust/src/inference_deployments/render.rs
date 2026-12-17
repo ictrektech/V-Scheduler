@@ -681,6 +681,31 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
     )
     .unwrap();
     let manifest = state.manifest();
+    let stages = [
+        "init-env", "fetch-data", "pre-start", "start", "wait-ready", "health-probe",
+        "pre-stop", "stop", "cleanup-data", "teardown-env",
+    ];
+    if stages.iter().any(|stage| manifest["lifecycle"].get(*stage).is_some()) {
+        write!(html, r#"<details data-disclosure="deployment-order"><summary>{}</summary><p>{}</p><div class="deployment-orders">"#,
+            l("阶段节点顺序", "Node order by stage"),
+            l("并行时，主节点和工作节点同时开始，全部结束后才进入下一阶段。若工作节点依赖主节点生成的文件，请使用主节点优先。",
+              "Parallel runs the head and workers together and waits for all nodes before continuing. Use head first if workers need files produced by the head.")).unwrap();
+        let choices = [
+            ("head-first", l("主节点优先", "Head first")),
+            ("worker-first", l("工作节点优先（正序）", "Workers first (ascending)")),
+            ("worker-first-reverse", l("工作节点优先（逆序）", "Workers first (descending)")),
+            ("parallel", l("全部节点并行", "All nodes in parallel")),
+        ];
+        for stage in stages {
+            if manifest["lifecycle"].get(stage).is_none() { continue; }
+            let inherited = choices.iter().find(|(key, _)| manifest["lifecycle-order"][stage] == *key)
+                .unwrap_or(&choices[0]);
+            let mut options = vec![(String::new(), format!("{} · {}", l("跟随卡片", "Use card"), inherited.1))];
+            options.extend(choices.iter().map(|(key, label)| (key.to_string(), label.clone())));
+            select(html, stage, "stage-order", stage, field(&f["lifecycle_order"][stage]), &options);
+        }
+        html.push_str("</div></details>");
+    }
     write!(
         html,
         r#"<details data-disclosure="deployment-card"><summary>{}</summary>"#,
