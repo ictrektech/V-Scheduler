@@ -107,6 +107,16 @@ fn proxy_target(head_host: &str, port: u16) -> String {
     format!("{head_host}:{port}")
 }
 
+/// A suggestion is not a reservation. The actual enable operation binds again.
+pub async fn probe_port(active: Option<u16>, preferred: i32) -> Result<u16, String> {
+    if let Some(port) = active.filter(|p| within_published_range(i32::from(*p))) {
+        if preferred == 0 || preferred == i32::from(port) {
+            return Ok(port);
+        }
+    }
+    bind_preferred(preferred).await.map(|(_, port)| port)
+}
+
 /// 绑定监听：指定端口直接绑定；`0` 时在区间内取第一个空闲端口
 async fn bind_preferred(preferred: i32) -> Result<(TcpListener, u16), String> {
     if preferred > 0 {
@@ -317,6 +327,15 @@ mod tests {
         assert!(first_port < second_port);
         assert_eq!(second.local_addr().unwrap().port(), second_port);
         assert!(map_published_port(second_port, "31200-31300").is_some());
+        // Keep all range-binding assertions together so concurrent tests do not
+        // race to claim the same suggested port.
+        let hint = probe_port(None, 0).await.unwrap();
+        let (_occupied, port) = bind_preferred(i32::from(hint)).await.unwrap();
+        assert_eq!(probe_port(Some(port), 0).await.unwrap(), port);
+        assert!(probe_port(None, i32::from(port)).await.is_err());
+        let (_next, allocated) = bind_preferred(0).await.unwrap();
+        assert_ne!(allocated, port);
+        assert_eq!(map_published_port(allocated, "31200-31300"), Some(allocated + 200));
     }
 
     #[test]

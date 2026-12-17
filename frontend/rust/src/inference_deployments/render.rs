@@ -86,6 +86,7 @@ fn error(html: &mut String, state: &State, l: Labels) {
             "请填写部署名称、卡片版本及主节点",
             "Enter a deployment name, card version and head node",
         ),
+        "proxy_range" => l("请输入 31000–31100 的整数端口", "Enter an integer port from 31000 to 31100"),
         "weight_required" => l("请选择已下载的模型权重", "Select downloaded model weights"),
         "invalid_images" => l(
             "镜像覆盖需要是有效的镜像数组",
@@ -629,15 +630,18 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
             "checkbox",
             "",
         ),
-        (
-            "local_proxy_port",
-            "反代端口（0 为自动）",
-            "Proxy port (0 for automatic)",
-            "number",
-            "min=\"0\" max=\"65535\"",
-        ),
     ] {
         input(html, &l(cn, en), "form", key, &f[key], kind, limits);
+    }
+    let manual = f["proxy_mode"] == "manual";
+    select(html, &l("反代端口","Proxy port"), "form", "proxy_mode",
+        if manual { "manual" } else { "auto" }, &[
+            ("auto".into(), l("自动分配（31000–31100）","Automatic (31000–31100)")),
+            ("manual".into(), l("手动指定","Manual")),
+        ]);
+    if manual {
+        input(html, &l("监听端口（31000–31100）","Listening port (31000–31100)"),
+            "form", "local_proxy_port", &f["local_proxy_port"], "number", r#"min="31000" max="31100" required"#);
     }
     write!(
         html,

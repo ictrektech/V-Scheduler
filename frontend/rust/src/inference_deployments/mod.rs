@@ -171,6 +171,9 @@ impl State {
                     .or_else(|| row["node_ids"][0].as_str())
                     .unwrap_or_default()
             );
+            let manual = matches!(row["local_proxy_port"].as_u64(), Some(31000..=31100));
+            row["proxy_mode"] = json!(if manual { "manual" } else { "auto" });
+            if !manual { row["local_proxy_port"] = Value::Null; }
             row["serve_api_key"] = Value::Null;
             row["image_overrides_text"] = pretty(&row["images_override"], "[]");
             row["extra_environment_text"] = pretty(&row["extra_env"], "{}");
@@ -237,6 +240,9 @@ impl State {
     }
 
     fn payload(&self) -> Result<Value, &'static str> {
+        let proxy_port = if self.form["proxy_mode"] == "manual" {
+            self.form["local_proxy_port"].as_u64().filter(|p| (31000..=31100).contains(p)).ok_or("proxy_range")?
+        } else { 0 };
         let name = field(&self.form["name"]).trim();
         let card = field(&self.form["card_id"]);
         let version = field(&self.form["version"]);
@@ -296,7 +302,7 @@ impl State {
         let mut body = json!({"name":name,"plaza_model_id":format!("{card}@{version}"),"hub_source":source,"node_ids":nodes,
             "configs":self.form["configs"],"weight_override":weight,"images_override":images,"extra_env":env,
             "local_proxy_enabled":self.form["local_proxy_enabled"]==true,
-            "local_proxy_port":self.form["local_proxy_port"].as_u64().unwrap_or(0),
+            "local_proxy_port":proxy_port,
             "auto_restart_policy":self.form["auto_restart_policy"].as_str().unwrap_or("never"),
             "auto_restart_fail_count":self.form["auto_restart_fail_count"].as_u64().unwrap_or(10).clamp(1,100)});
         for key in [

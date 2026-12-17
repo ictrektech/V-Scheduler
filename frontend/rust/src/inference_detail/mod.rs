@@ -51,7 +51,9 @@ impl State {
         if self.error.is_empty() {
             return;
         }
-        let error = if self.error == "weights_required" {
+        let error = if self.error == "proxy_range" {
+            l("请输入 31000–31100 的整数端口", "Enter an integer port from 31000 to 31100")
+        } else if self.error == "weights_required" {
             l(
                 "请选择权重文件并填写有效的目标目录",
                 "Select weight files and a valid target directory",

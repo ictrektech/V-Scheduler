@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -36,6 +36,8 @@ pub struct LocalProxyVo {
     pub active_port: u16,
     /// 宿主机映射端口（0 = 未发布）
     pub published_port: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested_port: Option<u16>,
     /// 转发目标 `head_host:serve_port`
     pub target: String,
     pub last_error: String,
@@ -63,12 +65,25 @@ pub struct DeploymentAccessVo {
     pub local_proxy: LocalProxyVo,
 }
 
+#[derive(Deserialize, Default)]
+pub struct AccessQuery {
+    #[serde(default)]
+    pub suggest_port: bool,
+}
+
 /// `GET /api/deployments/{id}/access`
 pub async fn get_access(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
+    Query(query): Query<AccessQuery>,
 ) -> Result<Json<ResultBody<DeploymentAccessVo>>, ModelinferError> {
-    let vo = resolve_access_vo(&state, &id).await?;
+    let mut vo = resolve_access_vo(&state, &id).await?;
+    if query.suggest_port {
+        let active = state.local_proxy.active_port(&id);
+        vo.local_proxy.suggested_port = Some(
+            crate::localproxy::probe_port(active, 0).await.unwrap_or(0)
+        );
+    }
     Ok(Json(ResultBody::ok(vo, state.version)))
 }
 
@@ -128,6 +143,7 @@ pub async fn resolve_access_vo(
             last_error: d.vrouter_last_error.clone(),
         },
         local_proxy: LocalProxyVo {
+            suggested_port: None,
             enabled: d.local_proxy_enabled,
             port: crate::localproxy::normalize_proxy_port(d.local_proxy_port).max(0) as u16,
             active_port: state.local_proxy.active_port(&d.id).unwrap_or(0),
@@ -221,6 +237,21 @@ pub async fn update_local_proxy(
     Path(id): Path<String>,
     Json(body): Json<LocalProxyUpdate>,
 ) -> Result<Json<ResultBody<DeploymentAccessVo>>, ModelinferError> {
+    // Check manual changes before replacing a working listener. Disabling must
+    // always remain possible, even when an old saved port is no longer usable.
+    if let Some(port) = body.port.filter(|p| *p != 0) {
+        let current = deployments::get_deployment(&state.db, &id).await?;
+        if body.enabled || !current.local_proxy_enabled {
+            let preferred = crate::localproxy::validate_proxy_port(port)?;
+            if preferred > 0 {
+                crate::localproxy::probe_port(state.local_proxy.active_port(&id), preferred)
+                    .await.map_err(|msg| ModelinferError::new(
+                        crate::error::codes::PARAM_INVALID,
+                        format!("{msg}，请选择自动分配或其他空闲端口"),
+                    ))?;
+            }
+        }
+    }
     deployments::update_local_proxy(&state.db, &id, body.enabled, body.port).await?;
     if body.enabled {
         crate::localproxy::ensure(&state.db, &state.local_proxy, &id).await?;

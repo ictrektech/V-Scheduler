@@ -45,6 +45,8 @@ pub(super) fn handle(
     if !matches!(
         field(&event["type"]),
         "proxy_open"
+            | "proxy_mode"
+            | "proxy_hint"
             | "proxy_port"
             | "proxy_save"
             | "proxy_toggle"
@@ -57,9 +59,29 @@ pub(super) fn handle(
     match field(&event["type"]) {
         "proxy_open" => {
             state.modal = "proxy".into();
-            state.draft = json!(state.access["local_proxy"]["port"].as_u64().unwrap_or(0));
+            state.error.clear();
+            let fixed = port(&state.access["local_proxy"]["port"]).filter(|p| (31000..=31100).contains(p));
+            state.draft = json!({"manual":fixed.is_some(),"port":fixed,"loading":true});
+            effects.push(request(&format!("{base}/access?suggest_port=true"), "GET", None,
+                json!({"type":"proxy_hint"})));
         }
-        "proxy_port" => state.draft = event["value"].clone(),
+        "proxy_hint" if state.modal == "proxy" => {
+            state.draft["loading"] = json!(false);
+            let hint = &event["value"]["local_proxy"]["suggested_port"];
+            state.draft["hint"] = hint.clone();
+            if state.draft["port"].is_null() && state.draft["edited"] != true {
+                state.draft["port"] = json!(port(hint));
+            }
+        }
+        "proxy_mode" => {
+            state.draft["manual"] = json!(event["value"] == "manual");
+            state.error.clear();
+        }
+        "proxy_port" => {
+            state.draft["edited"] = json!(true);
+            state.draft["port"] = event["value"].clone();
+            state.error.clear();
+        }
         "proxy_save" | "proxy_toggle" if state.pending.is_empty() => {
             let save = event["type"] == "proxy_save";
             let enabled = if save {
@@ -68,9 +90,15 @@ pub(super) fn handle(
                 event["value"] == true
             };
             let port = if save {
-                state.draft.as_u64().unwrap_or(0)
+                if state.draft["manual"] == true {
+                    let Some(value) = port(&state.draft["port"]).filter(|p| (31000..=31100).contains(p)) else {
+                        state.error = "proxy_range".into();
+                        return true;
+                    };
+                    value
+                } else { 0 }
             } else {
-                state.access["local_proxy"]["port"].as_u64().unwrap_or(0)
+                port(&state.access["local_proxy"]["port"]).filter(|p| (31000..=31100).contains(p)).unwrap_or(0)
             };
             state.pending = "proxy".into();
             state.error.clear();
@@ -263,7 +291,7 @@ pub(super) fn render(html: &mut String, state: &State, context: &Value, l: Label
     item(
         html,
         &l("期望端口", "Requested port"),
-        &port(&proxy["port"])
+        &port(&proxy["port"]).filter(|p| (31000..=31100).contains(p))
             .map(|port| port.to_string())
             .unwrap_or_else(|| {
                 if field(&context["locale"]).starts_with("zh") {
@@ -317,13 +345,57 @@ pub(super) fn modal(html: &mut String, state: &State, l: Labels) {
     } else {
         " disabled"
     };
-    write!(html,r#"<form data-submit="proxy_save"><label>{}<input type="number" value="{}" min="0" max="65535" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label><button type="submit"{disabled}>{}</button></form></dialog>"#,
-        l("代理端口（0 为自动）","Proxy port (0 for automatic)"),state.draft.as_u64().map(|port|port.to_string()).unwrap_or_default(),l("保存","Save")).unwrap();
+    let manual = state.draft["manual"] == true;
+    let selected = if manual { " selected" } else { "" };
+    write!(html, r#"<form class="proxy-settings" data-submit="proxy_save"><label>{}<select data-action="proxy_mode" data-focus="proxy-mode"{disabled}><option value="auto">{}</option><option value="manual"{selected}>{}</option></select></label>"#,
+        l("分配方式","Allocation"), l("自动分配","Automatic"), l("手动指定","Manual")).unwrap();
+    if manual {
+        let value = port(&state.draft["port"]).map(|p| p.to_string()).unwrap_or_default();
+        write!(html,r#"<label>{}<input type="number" required value="{value}" min="31000" max="31100" step="1" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
+            l("监听端口（31000–31100）","Listening port (31000–31100)")).unwrap();
+    } else {
+        let hint = if state.draft["loading"] == true {
+            l("正在检测…", "Checking…")
+        } else if let Some(p) = port(&state.draft["hint"]) {
+            p.to_string()
+        } else if state.draft["hint"] == 0 {
+            l("暂无可用端口", "No available port")
+        } else { l("启用时检测", "Check on enable") };
+        write!(html, r#"<label>{}<output aria-live="polite">{hint}</output></label><p>{}</p>"#,
+            l("预计监听端口","Suggested listener"),
+            l("启用时从 31000–31100 自动选择空闲端口。局域网调用请使用下方的反代访问地址。","An available port in 31000–31100 is selected on enable. Use the reverse proxy URL for LAN access.")).unwrap();
+    }
+    write!(html,r#"<button type="submit"{disabled}>{}</button></form></dialog>"#, l("保存","Save")).unwrap();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_is_not_a_reservation_and_invalid_manual_ports_never_submit() {
+        let mut s = State::default();
+        s.access = json!({"local_proxy":{"enabled":true,"port":8080}});
+        let mut effects = Vec::new();
+        let mut send = |s: &mut State, e: Value| {
+            effects.clear();
+            handle(s, &e, "deployments/test", &mut effects);
+            effects.first().cloned().unwrap_or_default()
+        };
+        assert_eq!(send(&mut s,json!({"type":"proxy_open"}))["path"],"deployments/test/access?suggest_port=true");
+        send(&mut s,json!({"type":"proxy_hint","ok":true,"value":{"local_proxy":{"suggested_port":31003}}}));
+        let mut html = String::new();
+        modal(&mut html,&s,super::super::en);
+        assert!(html.contains("31003") && !html.contains("8080"));
+        send(&mut s,json!({"type":"proxy_mode","value":"manual"}));
+        assert_eq!(s.draft["port"],31003);
+        for v in [0, 8080, 31101, 113808] {
+            send(&mut s,json!({"type":"proxy_port","value":v}));
+            assert!(send(&mut s,json!({"type":"proxy_save"})).is_null());
+        }
+        send(&mut s,json!({"type":"proxy_mode","value":"auto"}));
+        assert_eq!(send(&mut s,json!({"type":"proxy_save"}))["body"],json!({"enabled":true,"port":0}));
+    }
+
     #[test]
     fn reverse_proxy_uses_browser_host_published_port_and_protocol_prefix() {
         let access =
