@@ -15222,14 +15222,14 @@
       },
       "post": {
         "summary": "Download directly on the target",
-        "description": "Download directly on the target",
+        "description": "Download directly on the target. Slow Ollama downloads continue while bytes advance. Retries default to 120 seconds without progress.",
         "x-summary": {
           "zh-CN": "让目标节点直接下载",
           "en": "Download directly on the target"
         },
         "x-description": {
-          "zh-CN": "让目标节点直接下载",
-          "en": "Download directly on the target"
+          "zh-CN": "让目标节点直接下载。Ollama 下载在字节持续增加时不会因低速重试，默认连续 120 秒无进展后重试。",
+          "en": "Download directly on the target. Slow Ollama downloads continue while bytes advance. Retries default to 120 seconds without progress."
         },
         "security": [
           {
@@ -15567,7 +15567,11 @@
     "/ollama-nodes/{id}/ocr": {
       "post": {
         "summary": "Run OCR on the managed node's existing Ollama QA runtime",
-        "description": "VOS administrator only. Prepare weights with the node transfer API first. Processes one image without streaming or preloading and runs with 4096 context tokens, up to 2048 output tokens and a 180 second inference timeout.",
+        "description": "VOS administrators only. Prepare node weights first. Non-streaming OCR accepts one image with a 4096-token context and up to 2048 output tokens. Ollama checks for load stalls. Advancing reads have no total time limit.",
+        "x-description": {
+          "zh-CN": "仅 VOS 管理员可用。先准备节点权重。单图非流式识别，上下文 4096，最多输出 2048 个 token。加载由 Ollama 检测停滞，读取持续推进时不设总时限。",
+          "en": "VOS administrators only. Prepare node weights first. Non-streaming OCR accepts one image with a 4096-token context and up to 2048 output tokens. Ollama checks for load stalls. Advancing reads have no total time limit."
+        },
         "parameters": [
           {
             "name": "id",
@@ -15848,14 +15852,14 @@
     "/ollama-nodes/{id}/runtime/{role}/{action}": {
       "post": {
         "summary": "Start or stop a model on a node",
-        "description": "Start or stop a model on a node",
+        "description": "Start or stop a node model. Ollama checks for load stalls on start (five minutes of inactivity by default). Advancing NFS reads have no total time limit. Stop is unchanged.",
         "x-summary": {
           "zh-CN": "启动或停止节点模型",
           "en": "Start or stop a model on a node"
         },
         "x-description": {
-          "zh-CN": "启动或停止节点模型",
-          "en": "Start or stop a model on a node"
+          "zh-CN": "启动或停止节点模型。启动时由 Ollama 检测加载停滞，默认连续 5 分钟无活动才超时，NFS 读取持续推进时不设总时限。停止操作不变。",
+          "en": "Start or stop a node model. Ollama checks for load stalls on start (five minutes of inactivity by default). Advancing NFS reads have no total time limit. Stop is unchanged."
         },
         "security": [
           {

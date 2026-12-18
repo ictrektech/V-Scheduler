@@ -179,12 +179,17 @@ pub(crate) async fn call(model: &str, action: Action) -> Result<Value> {
     } else {
         let client = reqwest::Client::builder()
             .unix_socket(path)
-            .timeout(Duration::from_secs(180))
+            .connect_timeout(Duration::from_secs(5))
             .build()?;
         CLIENT.get_or_init(|| client)
     };
-    let response = client
-        .post("http://localhost/command")
+    let request = client.post("http://localhost/command");
+    let request = if matches!(action, Action::Runtime { start: true, .. }) {
+        request
+    } else {
+        request.timeout(Duration::from_secs(180))
+    };
+    let response = request
         .json(&Command {
             model: model.into(),
             action,

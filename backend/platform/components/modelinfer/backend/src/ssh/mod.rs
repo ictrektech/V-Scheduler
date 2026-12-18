@@ -498,7 +498,7 @@ impl SshExec for RealSshExec {
         let cmd = format!("/bin/sh -c {}", crate::deploy::script::sh_quote(cmd));
         let connect_timeout = self.connect_timeout;
         let operation = tokio::task::spawn_blocking(move || {
-            let session = connect_session(&target, connect_timeout, timeout)?;
+            let session = connect_session(&target, connect_timeout, timeout.min(Duration::from_secs(605)))?;
             let mut channel = open_channel(&session, &cmd)?;
             channel.write_all(&input).map_err(|_| {
                 ModelinferError::new(codes::SSH_COMMAND_FAILED, "Unable to write SSH stdin")
@@ -963,10 +963,13 @@ fn relay_connection(
     let mut remote_eof = false;
     let mut sent_eof = false;
     let mut last_data = Instant::now();
-    while last_data.elapsed() < Duration::from_secs(600) {
+    // Until the first response byte the runner is responsible for load stalls.
+    let mut responded = false;
+    while !responded || last_data.elapsed() < Duration::from_secs(600) {
         let mut progress = false;
         if !client_eof && to_remote.0 == to_remote.1 {
             match socket.read(&mut input) {
+                Ok(0) if !responded => break,
                 Ok(0) => { client_eof = true; progress = true; }
                 Ok(count) => { to_remote = (0, count); progress = true; }
                 Err(e) if e.kind() == WouldBlock => {}
@@ -985,7 +988,7 @@ fn relay_connection(
         if !remote_eof && to_client.0 == to_client.1 {
             match channel.read(&mut output) {
                 Ok(0) => { remote_eof = channel.eof(); }
-                Ok(count) => { to_client = (0, count); progress = true; }
+                Ok(count) => { responded = true; to_client = (0, count); progress = true; }
                 Err(e) if e.kind() == WouldBlock => {}
                 Err(e) => return Err(e),
             }

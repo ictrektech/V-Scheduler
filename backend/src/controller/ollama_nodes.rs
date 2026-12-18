@@ -561,7 +561,6 @@ pub(super) async fn ocr(
     let failed = || Error(StatusCode::BAD_GATEWAY, "OLLAMA_OCR_INFERENCE_FAILED");
     let output = client()
         .post(format!("{}/buffered-ocr", node.origin("qa")))
-        .timeout(Duration::from_secs(180))
         .json(&json!({
             "model": input.model, "stream": false,
             "messages": [{"role": "user", "content": input.prompt, "images": [input.image]}],
@@ -636,9 +635,13 @@ pub(super) async fn management(
         url.push('?');
         url.push_str(query);
     }
-    let response = client()
-        .request(parts.method, url)
-        .timeout(Duration::from_secs(100))
+    let request = client().request(parts.method, url);
+    let request = if path.starts_with("runtime/") && path.ends_with("/start") {
+        request
+    } else {
+        request.timeout(Duration::from_secs(100))
+    };
+    let response = request
         .header(header::CONTENT_TYPE, "application/json")
         .body(bytes)
         .send()

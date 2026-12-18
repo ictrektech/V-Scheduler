@@ -85,7 +85,6 @@ fn model_hub_configuration_preserves_options_and_shared_storage_hint() {
         "OLLAMA_PULL_RETRY_DELAY_SECONDS",
         "OLLAMA_PULL_RETRY_MAX_DELAY_SECONDS",
         "OLLAMA_PULL_SLOW_WINDOW_SECONDS",
-        "OLLAMA_PULL_MIN_SPEED_BYTES_PER_SECOND",
         "OLLAMA_CONTEXT_LENGTH",
         "OLLAMA_KEEP_ALIVE",
         "OLLAMA_EMBEDDING_CONTEXT_LENGTH",

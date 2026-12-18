@@ -467,6 +467,10 @@
     "Use runtime/{role}/{action} to start or stop a model, and models to manage weights. Models & upstreams shows the node model ID, invocation address and access key settings.",
     "透過 runtime/{role}/{action} 啟停模型，使用 models 管理權重。模型與上游顯示節點模型 ID、呼叫位址和存取 Key 設定。"
   ],
+  "分节点 Ollama 首次加载 NFS 权重时，读取位置、映射驻留页或进程主缺页计数增加会延长等待。默认 5 分钟是加载无活动时限。下载有新增字节就继续，连续无进展默认 120 秒后重试。若停滞，请检查节点的共享挂载与读取权限。调用端也需允许长请求。": [
+    "When a remote Ollama runner loads NFS weights, advancing file offsets, resident mapped pages or major page faults renew the wait. The default five minutes measure load inactivity. Downloads continue while bytes advance and retry after 120 seconds without progress by default. If stalled, check the share and read permissions on the node. Allow long requests in your client.",
+    "分節點 Ollama 首次載入 NFS 權重時，讀取位置、映射常駐頁或行程主缺頁計數增加會延長等待。預設 5 分鐘是載入無活動時限。下載有新增位元組就繼續，連續無進展預設 120 秒後重試。若停滯，請檢查節點的共用掛載與讀取權限。用戶端也需允許長請求。"
+  ],
   "完整字段、状态与响应见调度管理 API 的分节点后端分组。撤销默认保留权重。": [
     "See Remote Node Backends in Scheduling Management API for fields, states and responses. Removing a deployment retains weights by default.",
     "完整欄位、狀態與回應見排程管理 API 的分節點後端群組。撤銷預設保留權重。"

@@ -857,3 +857,11 @@ Inference → Details → Runs and steps → View steps. Expand a running stage 
 VOS administrators send Authorization: Bearer `<VOS_TOKEN>`. Under /api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime use GET /tasks or GET /tasks/{id} with the returned task_id. In data.tasks[] or data, progress_detail includes phase, layers_done and percent (0–100 or null if unknown). process_read_bytes and process_write_bytes count bytes for the current import process, reset on retry and are null for unavailable samples or older tasks.
 
 GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/deployments/{id}/runs/{run_id}/logs uses the same administrator credentials. Substitute deployment and run IDs. Optional filters are stage and node_id. Each data.data[] snapshot identifies a node and attempt. While running=true, stdout and stderr each show the last 64 KiB, finished_at is empty and exit_code=-1 is provisional. Once running=false, the same id returns the final exit code and first 256 KiB per stream. truncated signals clipping. Live previews are memory-only. Replace rows by id when polling.
+
+### Remote Ollama cold starts / 分节点 Ollama 首次加载
+
+分节点 Ollama 首次加载 NFS 权重时，读取位置、映射驻留页或进程主缺页计数增加会延长等待。默认 5 分钟是加载无活动时限。下载有新增字节就继续，连续无进展默认 120 秒后重试。若停滞，请检查节点的共享挂载与读取权限。调用端也需允许长请求。
+
+When a remote Ollama runner loads NFS weights, advancing file offsets, resident mapped pages or major page faults renew the wait. The default five minutes measure load inactivity. Downloads continue while bytes advance and retry after 120 seconds without progress by default. If stalled, check the share and read permissions on the node. Allow long requests in your client.
+
+See API documentation → Remote Node Backends. The administrator endpoints `POST /api/v1/ollama-nodes/{id}/runtime/{role}/start` (qa, embedding, rerank) and `POST /api/v1/ollama-nodes/{id}/downloads` retain their request, response and authentication contracts. The runner owns `OLLAMA_LOAD_TIMEOUT`. Download inactivity uses `OLLAMA_PULL_SLOW_WINDOW_SECONDS`. The former minimum-speed setting no longer triggers retries. Upgrade the serving Ollama image on each worker as well as the controller.

@@ -356,6 +356,7 @@ curl -fsS &quot;$SCHEDULER/workers/$NODE/resources&quot; -H &quot;Authorization:
   <p>{@label:管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id}?mode=managed 即可部署并接入独立后端，提交后轮询 GET。mode=existing 复用目标节点上已有的 V-Scheduler，撤销接入会保留该服务。@}</p>
   <p>{@label:部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。@}</p>
   <p>{@label:通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。@}</p>
+  <p>{@label:分节点 Ollama 首次加载 NFS 权重时，读取位置、映射驻留页或进程主缺页计数增加会延长等待。默认 5 分钟是加载无活动时限。下载有新增字节就继续，连续无进展默认 120 秒后重试。若停滞，请检查节点的共享挂载与读取权限。调用端也需允许长请求。@}</p>
   <p>{@label:完整字段、状态与响应见调度管理 API 的分节点后端分组。撤销默认保留权重。@}</p>
   <p>{@label:Model Hub 继续支持 v-scheduler:6005、旧别名、原宿主端口和 VOS 路径。新应用可使用 v-scheduler-node-backend:6005。已有应用无需迁移调用地址、请求或认证。@}</p>
   <p>{@label:版本 API 的 images 按实际容器返回。读取 Ollama 角色请使用 images[].components。@}</p>

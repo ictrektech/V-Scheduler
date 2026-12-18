@@ -643,6 +643,18 @@ async fn pull_ollama(hub: &Hub, task: &mut Value) -> Result<()> {
     }
     bail!("pull failed")
 }
+// Keep per-layer high water marks. Retransmitted snapshots and heartbeats
+// must not reset the inactivity clock or double-count downloaded bytes.
+fn advance_layer(layer: &mut (u64, u64), completed: u64, total: u64) -> Option<u64> {
+    layer.1 = layer.1.max(total);
+    if completed <= layer.0 {
+        return None;
+    }
+    let delta = completed - layer.0;
+    layer.0 = completed;
+    Some(delta)
+}
+
 async fn ollama_attempt(hub: &Hub, task: &mut Value, url: &str, name: &str) -> Result<()> {
     let response = hub
         .client
@@ -657,13 +669,14 @@ async fn ollama_attempt(hub: &Hub, task: &mut Value, url: &str, name: &str) -> R
     let mut success = false;
     let start = Instant::now();
     let mut newly = 0u64;
-    let mut baseline = HashMap::<String, u64>::new();
-    let window = number("OLLAMA_PULL_SLOW_WINDOW_SECONDS", 120).max(1);
+    let window = Duration::from_secs(number("OLLAMA_PULL_SLOW_WINDOW_SECONDS", 120).max(1));
     let mut progress_at = Instant::now();
-    let mut healthy = false;
-    let mut slow_since = None;
-    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(window), stream.next()).await?
-    {
+    let mut stages = std::collections::HashSet::new();
+    while !success {
+        let remaining = window.saturating_sub(progress_at.elapsed());
+        ensure!(!remaining.is_zero(), "Ollama transfer stalled");
+        let Some(chunk) = tokio::time::timeout(remaining, stream.next()).await
+            .map_err(|_| anyhow::anyhow!("Ollama transfer stalled"))? else { break };
         pending.extend_from_slice(&chunk?);
         while let Some(end) = pending.iter().position(|x| *x == b'\n') {
             let line: Vec<u8> = pending.drain(..=end).collect();
@@ -674,38 +687,25 @@ async fn ollama_attempt(hub: &Hub, task: &mut Value, url: &str, name: &str) -> R
             ensure!(value["error"].is_null(), "Ollama rejected pull");
             if value["status"] == "success" {
                 success = true;
+                break;
+            }
+            if value["digest"].is_null() && value["status"].as_str().is_some_and(|status|
+                matches!(status, "pulling manifest" | "verifying sha256 digest" | "writing manifest" | "removing any unused layers")
+                && stages.insert(status.to_owned())) {
+                progress_at = Instant::now();
             }
             if let Some(digest) = value["digest"].as_str() {
                 let completed = value["completed"].as_u64().unwrap_or(0);
                 let total = value["total"].as_u64().unwrap_or(0);
-                let first = *baseline.entry(digest.into()).or_insert(completed);
-                let previous = layers
-                    .insert(digest.into(), (completed, total))
-                    .map(|x| x.0)
-                    .unwrap_or(first);
-                if completed > previous {
-                    newly += completed - previous;
+                let layer = layers.entry(digest.into()).or_default();
+                if let Some(delta) = advance_layer(layer, completed, total) {
+                    newly += delta;
                     progress_at = Instant::now();
                 }
                 let (done, total) = layers
                     .values()
                     .fold((0u64, 0u64), |(a, b), (c, t)| (a + c, b + t));
                 let speed = newly as f64 / start.elapsed().as_secs_f64().max(0.01);
-                let threshold = number("OLLAMA_PULL_MIN_SPEED_BYTES_PER_SECOND", 262144) as f64;
-                if speed >= threshold {
-                    healthy = true;
-                    slow_since = None;
-                } else if healthy {
-                    let since = slow_since.get_or_insert_with(Instant::now);
-                    ensure!(
-                        since.elapsed().as_secs() < window,
-                        "Ollama transfer stalled"
-                    );
-                }
-                ensure!(
-                    progress_at.elapsed().as_secs() < window,
-                    "Ollama transfer stalled"
-                );
                 task["progress"] = json!(if total > 0 {
                     (done as f64 / total as f64).min(0.99)
                 } else {
@@ -729,6 +729,17 @@ async fn ollama_attempt(hub: &Hub, task: &mut Value, url: &str, name: &str) -> R
 
 #[cfg(test)]
 mod completion_tests {
+    #[test]
+    fn slow_bytes_renew_the_wait_but_replays_do_not() {
+        let mut layer = (0, 0);
+        for done in 1..=1000 {
+            assert_eq!(advance_layer(&mut layer, done, 1024), Some(1));
+            assert_eq!(advance_layer(&mut layer, done - 1, 0), None);
+            assert_eq!(advance_layer(&mut layer, done, 1024), None);
+        }
+        assert_eq!(layer, (1000, 1024));
+    }
+
     use super::*;
     #[tokio::test]
     async fn terminal_download_is_not_visible_before_active_bookkeeping_can_finish() {

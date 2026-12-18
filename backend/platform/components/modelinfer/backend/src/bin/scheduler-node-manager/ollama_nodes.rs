@@ -813,6 +813,12 @@ fn allowed(role: &str, method: &Method, path: &str) -> bool {
 
 const HUB_REPLY_LIMIT: usize = 8 << 20;
 
+// Only these allowlisted calls can synchronously read an entire shared model.
+fn waits_for_weights(path: &str) -> bool {
+    matches!(path, "api/chat" | "api/v1/node-weights/shared" | "api/v1/ollama/runtime/start")
+        || path.ends_with("/models/start")
+}
+
 // The destination comes from the node inspection allowlist. OpenSSH forwarding
 // may be disabled independently of the existing SSH command channel.
 fn hub_request_command(
@@ -836,8 +842,9 @@ fn hub_request_command(
     } else {
         String::new()
     };
+    let limit = if waits_for_weights(path) { 0 } else { 600 };
     Some(format!(
-        "curl --silent --globoff --noproxy '*' --max-time 600 --max-filesize {HUB_REPLY_LIMIT} \
+        "curl --silent --globoff --noproxy '*' --connect-timeout 12 --max-time {limit} --max-filesize {HUB_REPLY_LIMIT} \
          --request {} {data}--write-out '\\n%{{http_code}}' {}",
         parts.method, sh_quote(&url)
     ))
@@ -881,7 +888,8 @@ pub async fn proxy(
             return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
         };
         let Ok(output) = app.ssh.run_with_input(
-            &nodes::ssh_target_of(&node), &command, body.to_vec(), Duration::from_secs(605),
+            &nodes::ssh_target_of(&node), &command, body.to_vec(),
+            if waits_for_weights(resource) { Duration::MAX } else { Duration::from_secs(605) },
         ).await else { return unavailable(); };
         let Some((payload, status)) = output.stdout.rsplit_once('\n') else {
             return unavailable();
@@ -909,7 +917,6 @@ pub async fn proxy(
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(12))
-            .read_timeout(Duration::from_secs(600))
             .pool_max_idle_per_host(0)
             .build()
             .unwrap()
@@ -919,8 +926,13 @@ pub async fn proxy(
         url.push('?');
         url.push_str(query);
     }
-    let mut upstream = client
-        .request(parts.method, url)
+    let upstream = client.request(parts.method.clone(), url);
+    let upstream = if parts.method == axum::http::Method::GET || path == "api/show" {
+        upstream.timeout(Duration::from_secs(600))
+    } else {
+        upstream
+    };
+    let mut upstream = upstream
         .header(header::CONNECTION, "close")
         .body(body);
     if let Some(value) = parts.headers.get(header::CONTENT_TYPE) {
@@ -950,6 +962,18 @@ pub async fn proxy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_weight_operations_skip_the_curl_deadline() {
+        for path in ["api/v1/inference-services/v-scheduler-ollama-qa/models/start",
+                     "api/chat", "api/v1/node-weights/shared", "api/v1/models",
+                     "api/v1/inference-services/v-scheduler-ollama-qa/models/stop"] {
+            let (parts, _) = axum::http::Request::post("/").body(()).unwrap().into_parts();
+            let cmd = hub_request_command("127.0.0.1:6005".parse().unwrap(), &parts, path, false).unwrap();
+            assert!(cmd.contains("--connect-timeout 12"));
+            assert_eq!(cmd.contains("--max-time 0 "), !path.ends_with("/stop") && !path.ends_with("/models"));
+        }
+    }
 
     #[test]
     fn thor_images_are_not_selected_for_an_orin_node() {

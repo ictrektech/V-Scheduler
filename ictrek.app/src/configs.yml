@@ -231,26 +231,14 @@ configs:
   - name: OLLAMA_PULL_SLOW_WINDOW_SECONDS
     type: integer
     title:
-      zh-CN: Ollama 低速检测时长
-      en: Ollama Slow Download Window
+      zh-CN: Ollama 无进展检测时长
+      en: Ollama Download Inactivity Window
     description:
-      zh-CN: 下载层连续无进展，或从正常速度持续降为低速达到该秒数后，重新连接并续传。
-      en: Reconnect and resume after this many seconds without progress or at a sustained low speed after a healthy transfer.
+      zh-CN: 下载层连续无进展达到该秒数后，重新连接并续传。
+      en: Reconnect and resume after this many seconds without progress.
     default: 120
     minimum: 30
     maximum: 3600
-
-  - name: OLLAMA_PULL_MIN_SPEED_BYTES_PER_SECOND
-    type: integer
-    title:
-      zh-CN: Ollama 低速阈值（字节/秒）
-      en: Ollama Minimum Download Speed (bytes/s)
-    description:
-      zh-CN: 已经达到正常速度后，持续低于此速度会自动重连。设为 0 可关闭低速检测；无进展检测仍生效。
-      en: Reconnect if speed remains below this value after a healthy transfer. Set to 0 to disable low-speed detection; no-progress detection remains enabled.
-    default: 262144
-    minimum: 0
-    maximum: 104857600
 
   - name: OLLAMA_CONTEXT_LENGTH
     type: integer

@@ -392,15 +392,20 @@ pub async fn action(hub: &Hub, service: &Value, request: Value, start: bool) -> 
             map.remove("confirm_timeout_seconds");
         }
     }
-    let response = hub
+    let action = hub
         .client
         .post(format!(
             "{}{}",
             service["base_url"].as_str().unwrap().trim_end_matches('/'),
             path
-        ))
-        .timeout(Duration::from_secs(300))
-        .json(&body)
+        ));
+    // Built-in runners own the stall timer. The response is silent during NFS faults.
+    let action = if start && ollama && service["metadata"]["builtin"] == true {
+        action
+    } else {
+        action.timeout(Duration::from_secs(300))
+    };
+    let response = action.json(&body)
         .send()
         .await?;
     ensure!(

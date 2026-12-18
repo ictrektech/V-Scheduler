@@ -219,8 +219,11 @@ async fn record_download_progress(db: &PgPool, id: &str, task: &Value) -> sqlx::
 }
 
 async fn json_request(request: reqwest::RequestBuilder) -> anyhow::Result<Value> {
+    receive_json(request.timeout(Duration::from_secs(620))).await
+}
+
+async fn receive_json(request: reqwest::RequestBuilder) -> anyhow::Result<Value> {
     let data = request
-        .timeout(Duration::from_secs(620))
         .send()
         .await?
         .error_for_status()?
@@ -249,7 +252,7 @@ async fn execute(db: &PgPool, job: &Job) -> anyhow::Result<()> {
     let origin = format!("{}/api/v1/node-weights", node.origin("hub"));
     if job.method == "nfs" {
         anyhow::ensure!(node.nfs, "NFS unavailable");
-        json_request(
+        receive_json(
             client()
                 .post(format!("{origin}/shared"))
                 .json(&json!({"source":job.source,"model_id":job.model_id})),
