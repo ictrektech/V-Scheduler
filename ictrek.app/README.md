@@ -8,13 +8,13 @@ A single `v-scheduler` service image contains the Rust controller/Agent and comp
 4. After all required profile publications and Feishu updates succeed, run `./ictrek.app/scripts/update_version.sh patch` locally in a clean checkout. It checks local and remote trigger/public tag collisions and atomically pushes the version commit with `vos-v-scheduler-vX.Y.Z`. It never creates `vX.Y.Z`; CI owns the public tag.
 5. Check the GitHub workflow, public release artifact `v_scheduler_X.Y.Z_pull.tar`, and App Store publication. Update/push the final VAI submodule reference. A triggered workflow is not a successful release.
 
-The workflow runs protocol/frontend checks, reads images from Feishu, renders the package, creates release notes/public tag/release and publishes through the existing App Store SSH tunnel. Required secrets: `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `APPSTORE_IP`, `APPSTORE_TOKEN`. The spreadsheet ID is a fixed identifier in code, never a secret.
+The workflow runs protocol/frontend checks, reads images from Feishu, renders the package, creates release notes/public tag/release and publishes directly to the asset manager using Console OIDC. Required secrets: `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `VOS_APPSTORE_URL`, `VOS_CONSOLE_USERNAME`, `VOS_CONSOLE_PASSWORD`. The spreadsheet ID is a fixed identifier in code, never a secret.
 
 Package assembly, archive verification, and version updates use the locked Rust tools under `tools/package-tools` to resolve Feishu image tags and published app dependencies, render package templates, and verify the staged manifest in the archive. Run their regression suite with `cargo test --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml`.
 
 Registry verification uses `docker buildx imagetools inspect --raw` for both Docker schema 2 and OCI manifests, including on build hosts whose older `docker manifest inspect` command cannot read OCI images.
 
-Configure these as repository-level Actions secrets when organization secrets are unavailable to the private repository. App Store publication runs in a separate job that downloads the published GitHub asset. If only that job fails, rerun the failed job. For an already published GitHub version, resume without rebuilding or bumping:
+Keep the three store inputs in the restricted vos-appstore environment. App Store publication runs in a separate job that downloads the published GitHub asset. If only that job fails, rerun the failed job. For an already published GitHub version, resume without rebuilding or bumping:
 
 ```sh
 gh workflow run vos-release.yml --repo ictrektech/V-Scheduler --ref main -f version=0.0.1
@@ -69,4 +69,4 @@ configure its file and RGW gateway VIPs.
 
 ### Shared store publisher
 
-Other VOS repositories can pin `ictrektech/V-Scheduler/.github/actions/publish-vos` to a reviewed full commit SHA in a separate Ubuntu job with `contents: read` and environment `vos-appstore`. Supply the manifest ID, the GitHub version without the leading v, and the five store inputs defined in action.yml. The action checks a single .tar release asset against its GitHub digest and reads its manifest before login. Use `vos-package-tools verify-asset FILE APP_ID RELEASE_VERSION` on Linux to validate a downloaded archive without opening a tunnel or publishing. The workflow requires the environment secrets `APPSTORE_KNOWN_HOSTS`, `VOS_CONSOLE_USERNAME` and `VOS_CONSOLE_PASSWORD` in addition to the SSH host and tunnel credential. Never pass a Console password to SSH.
+Other VOS repositories can pin `ictrektech/V-Scheduler/.github/actions/publish-vos` to a reviewed full commit SHA in a separate Ubuntu job with `contents: read` and environment `vos-appstore`. Supply the manifest ID, the GitHub version without the leading v, and the three store inputs defined in action.yml. The action checks a single .tar release asset against its GitHub digest and reads its manifest before login. Use `vos-package-tools verify-asset FILE APP_ID RELEASE_VERSION` on Linux to validate a downloaded archive without publishing. Set `VOS_APPSTORE_URL` to the direct store origin. Store the Console login in `VOS_CONSOLE_USERNAME` and `VOS_CONSOLE_PASSWORD`. Only the Console HTTPS endpoint receives the password. Use an HTTPS store origin when available to protect the temporary store cookie in transit.

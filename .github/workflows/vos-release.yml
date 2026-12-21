@@ -105,19 +105,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-
-      - name: Build publishing tool without store credentials
-        run: cargo build --locked --target-dir "$RUNNER_TEMP/v-scheduler-package-tools" --manifest-path ictrek.app/tools/package-tools/Cargo.toml
-
-      - name: Download and publish the GitHub package to VOS App Store
+        with:
+          persist-credentials: false
+      - name: Resolve existing GitHub release
+        id: store_version
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
-          VOS_CONSOLE_USERNAME: ${{ secrets.VOS_CONSOLE_USERNAME }}
-          VOS_CONSOLE_PASSWORD: ${{ secrets.VOS_CONSOLE_PASSWORD }}
-          APPSTORE_KNOWN_HOSTS: ${{ secrets.APPSTORE_KNOWN_HOSTS }}
-          APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
-          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          "$CARGO_TARGET_DIR/debug/vos-package-tools" github-store-package . "$RELEASE_TAG"
+          version="${REQUESTED_VERSION:-${GITHUB_REF_NAME#vos-v-scheduler-v}}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Publish directly to apps-prod
+        uses: ./.github/actions/publish-vos
+        with:
+          app-id: com.ictrek.v-scheduler
+          version: ${{ steps.store_version.outputs.version }}
+          store-url: ${{ secrets.VOS_APPSTORE_URL }}
+          username: ${{ secrets.VOS_CONSOLE_USERNAME }}
+          password: ${{ secrets.VOS_CONSOLE_PASSWORD }}

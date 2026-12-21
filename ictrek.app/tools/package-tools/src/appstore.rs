@@ -1,9 +1,9 @@
 use crate::is_version;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use reqwest::{
     Url,
     blocking::{Client, Response},
-    header::{COOKIE, HOST, LOCATION, SET_COOKIE},
+    header::{COOKIE, LOCATION, SET_COOKIE},
     redirect::Policy,
 };
 use serde::Deserialize;
@@ -12,138 +12,22 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    thread,
     time::Duration,
 };
 
-const PORT: &str = "32222";
-const FORWARD: &str = "127.0.0.1:18899:127.0.0.1:18090";
-const URL: &str = "http://127.0.0.1:18899";
-const ASKPASS: &str = "VOS_PACKAGE_ASKPASS";
-
-pub(super) fn askpass_requested() -> bool {
-    env::var(ASKPASS).as_deref() == Ok("1")
-}
-
-pub(super) fn askpass() -> Result<()> {
-    println!(
-        "{}",
-        env::var("APPSTORE_TOKEN").context("APPSTORE_TOKEN is not configured")?
+fn store_origin(raw: &str) -> Result<String> {
+    let url = Url::parse(raw).context("invalid VOS_APPSTORE_URL")?;
+    ensure!(
+        matches!(url.scheme(), "https" | "http")
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "VOS_APPSTORE_URL must be the store origin without credentials, path, query or fragment"
     );
-    Ok(())
-}
-
-struct Tunnel {
-    _directory: tempfile::TempDir,
-    socket: PathBuf,
-    target: String,
-}
-
-impl Tunnel {
-    fn open() -> Result<Self> {
-        let host = env::var("APPSTORE_IP")
-            .ok()
-            .filter(|host| !host.is_empty())
-            .context("APPSTORE_IP is not configured")?;
-        ensure!(
-            host.bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"-.:".contains(&byte))
-                && !host.starts_with('-'),
-            "invalid APPSTORE_IP"
-        );
-        ensure!(
-            env::var("APPSTORE_TOKEN").is_ok_and(|token| !token.is_empty()),
-            "APPSTORE_TOKEN is not configured"
-        );
-        let runner_temp = env::var_os("RUNNER_TEMP")
-            .map(PathBuf::from)
-            .unwrap_or_else(env::temp_dir);
-        let directory = tempfile::Builder::new()
-            .prefix("v-scheduler-appstore-")
-            .tempdir_in(runner_temp)?;
-        let known_hosts = directory.path().join("known_hosts");
-        fs::write(&known_hosts, env::var("APPSTORE_KNOWN_HOSTS")?)?;
-        let tunnel = Self {
-            socket: directory.path().join("ssh"),
-            _directory: directory,
-            target: format!("tunneluser@{host}"),
-        };
-        let mut hosts_option = std::ffi::OsString::from("UserKnownHostsFile=");
-        hosts_option.push(&known_hosts);
-        let status = Command::new("ssh")
-            .env(ASKPASS, "1")
-            .env("SSH_ASKPASS", env::current_exe()?)
-            .env("SSH_ASKPASS_REQUIRE", "force")
-            .env("DISPLAY", ":0")
-            .args(["-M", "-S"])
-            .arg(&tunnel.socket)
-            .args([
-                "-f",
-                "-N",
-                "-L",
-                FORWARD,
-                "-p",
-                PORT,
-                "-o",
-                "BatchMode=no",
-                "-o",
-                "ExitOnForwardFailure=yes",
-                "-o",
-                "PreferredAuthentications=password",
-                "-o",
-                "PubkeyAuthentication=no",
-                "-o",
-                "ServerAliveInterval=30",
-                "-o",
-                "ServerAliveCountMax=3",
-                "-o",
-                "ConnectTimeout=15",
-                "-o",
-                "StrictHostKeyChecking=yes",
-                "-o",
-            ])
-            .arg(hosts_option)
-            .arg(&tunnel.target)
-            .stdin(Stdio::null())
-            .status()
-            .context("open VOS App Store SSH tunnel")?;
-        ensure!(status.success(), "VOS App Store SSH tunnel failed");
-        for _ in 0..30 {
-            let ready = Command::new("curl")
-                .args(["-fsS", "--max-time", "2", &format!("{URL}/healthz")])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .context("check VOS App Store health")?;
-            if ready.success() {
-                return Ok(tunnel);
-            }
-            ensure!(
-                tunnel.control("check"),
-                "VOS App Store SSH tunnel exited before becoming ready"
-            );
-            thread::sleep(Duration::from_secs(1));
-        }
-        bail!("VOS App Store SSH tunnel did not become ready")
-    }
-
-    fn control(&self, operation: &str) -> bool {
-        Command::new("ssh")
-            .args(["-S"])
-            .arg(&self.socket)
-            .args(["-O", operation, "-p", PORT, &self.target])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    }
-}
-
-impl Drop for Tunnel {
-    fn drop(&mut self) {
-        self.control("exit");
-    }
+    Ok(url.origin().ascii_serialization())
 }
 
 fn package_path(app: &Path, version: &str) -> Result<PathBuf> {
@@ -170,7 +54,6 @@ pub(super) fn build_package(app: &Path, version: &str) -> Result<()> {
         .arg(app)
         .env_remove("VOS_DEPENDENCY_CATALOG_URL")
         .env("PACKAGE_VERSION", version)
-        .env_remove("APPSTORE_TOKEN")
         .status()
         .context("build the VOS pull package")?;
     ensure!(
@@ -273,13 +156,23 @@ fn cookie(response: &Response, name: &str) -> Result<String> {
         .context("missing login cookie")
 }
 
-fn login(client: &Client) -> Result<String> {
-    let host = format!("{}:18090", env::var("APPSTORE_IP")?);
-    let start = client
-        .get(format!("{URL}/api/auth/login"))
-        .header(HOST, &host)
-        .send()?;
+fn login(client: &Client, store: &str) -> Result<String> {
+    let start = client.get(format!("{store}/api/auth/login")).send()?;
     let authorize = redirect(start, &format!("{CONSOLE}/oauth/authorize"))?;
+    let callbacks: Vec<_> = authorize
+        .query_pairs()
+        .filter(|(k, _)| k == "redirect_uri")
+        .map(|(_, v)| v.into_owned())
+        .collect();
+    let clients: Vec<_> = authorize
+        .query_pairs()
+        .filter(|(k, _)| k == "client_id")
+        .map(|(_, v)| v.into_owned())
+        .collect();
+    ensure!(
+        callbacks == [format!("{store}/api/auth/callback")] && clients == ["vam-release-external"],
+        "unexpected Console OIDC client or callback"
+    );
     let response=client.post(format!("{CONSOLE}/api/auth/login")).json(&serde_json::json!({
         "username":env::var("VOS_CONSOLE_USERNAME")?,"password":env::var("VOS_CONSOLE_PASSWORD")?
     })).send()?.error_for_status()?;
@@ -289,15 +182,14 @@ fn login(client: &Client) -> Result<String> {
         .header(COOKIE, session)
         .send()
         .map_err(|e| e.without_url())?;
-    let callback = redirect(result, &format!("http://{host}/api/auth/callback"))?;
+    let callback = redirect(result, &format!("{store}/api/auth/callback"))?;
     ensure!(
         callback.query_pairs().any(|(k, _)| k == "code"),
         "Console declined authorization"
     );
     let response = client
-        .get(format!("{URL}/api/auth/callback"))
+        .get(format!("{store}/api/auth/callback"))
         .query(&callback.query_pairs().collect::<Vec<_>>())
-        .header(HOST, host)
         .send()
         .map_err(|e| e.without_url())?;
     cookie(&response, "vam_session=")
@@ -371,17 +263,25 @@ pub(super) fn publish_asset(package: &Path, app_id: &str, release: &str) -> Resu
         "invalid legacy retirement request"
     );
     ensure!(package.is_file(), "published pull package is missing");
-    let _tunnel = Tunnel::open()?;
+    let store = store_origin(&env::var("VOS_APPSTORE_URL").context("missing VOS_APPSTORE_URL")?)?;
     let client = Client::builder()
         .redirect(Policy::none())
         .no_proxy()
         .timeout(Duration::from_secs(30))
         .build()?;
-    let session = login(&client)?;
+    let health = client
+        .get(format!("{store}/healthz"))
+        .send()
+        .map_err(|e| e.without_url())?;
+    ensure!(
+        health.status().is_success() && health.text()?.trim() == "ok",
+        "store health check failed"
+    );
+    let session = login(&client, &store)?;
     let result = (|| -> Result<Published> {
-        let result = confirm_publish(&upload(URL, package, &session)?, version, app_id)?;
+        let result = confirm_publish(&upload(&store, package, &session)?, version, app_id)?;
         let reply: serde_json::Value = client
-            .get(format!("{URL}{APPS}/{}/{version}", result.app_id))
+            .get(format!("{store}{APPS}/{}/{version}", result.app_id))
             .header(COOKIE, &session)
             .send()?
             .error_for_status()?
@@ -407,7 +307,7 @@ pub(super) fn publish_asset(package: &Path, app_id: &str, release: &str) -> Resu
         );
         let download = client
             .get(format!(
-                "{URL}/repository/apps-prod/apps/{app_id}/{version}/app.tar.gz"
+                "{store}/repository/apps-prod/apps/{app_id}/{version}/app.tar.gz"
             ))
             .send()?
             .error_for_status()?
@@ -417,7 +317,7 @@ pub(super) fn publish_asset(package: &Path, app_id: &str, release: &str) -> Resu
             "store download differs from GitHub package"
         );
         if retire {
-            let legacy = format!("{URL}{APPS}/com.ictrek.v-agent");
+            let legacy = format!("{store}{APPS}/com.ictrek.v-agent");
             let reply: serde_json::Value = client
                 .delete(format!("{legacy}?all=true"))
                 .header(COOKIE, &session)
@@ -434,7 +334,7 @@ pub(super) fn publish_asset(package: &Path, app_id: &str, release: &str) -> Resu
         Ok(result)
     })();
     let logout = client
-        .post(format!("{URL}/api/auth/logout"))
+        .post(format!("{store}/api/auth/logout"))
         .header(COOKIE, session)
         .send()?;
     ensure!(logout.status().is_success(), "App Store logout failed");
@@ -471,6 +371,27 @@ mod tests {
     }
 
     #[test]
+    fn store_address_is_a_direct_origin() {
+        assert_eq!(
+            store_origin("http://store.test:18090/").unwrap(),
+            "http://store.test:18090"
+        );
+        assert_eq!(
+            store_origin("https://store.test").unwrap(),
+            "https://store.test"
+        );
+        for url in [
+            "ssh://store.test",
+            "http://store.test/#/repositories/apps-prod",
+            "https://user@store.test",
+            "https://store.test/api",
+            "https://store.test/?query",
+        ] {
+            assert!(store_origin(url).is_err());
+        }
+    }
+
+    #[test]
     fn binds_manifest_to_app_and_release() {
         let m = b"id: com.ictrek.map-tiles\nversion: 1.2.3-20261221.1.abc\n";
         assert!(checked_version(m, "com.ictrek.map-tiles", "1.2.3").is_ok());
@@ -485,7 +406,7 @@ mod tests {
         fs::write(&package, "fixture-package").unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
+        let server = std::thread::spawn(move || {
             let (mut connection, _) = listener.accept().unwrap();
             connection
                 .set_read_timeout(Some(Duration::from_secs(3)))

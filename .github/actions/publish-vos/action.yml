@@ -10,14 +10,8 @@ inputs:
   retire-legacy:
     description: Explicit v-Octop migration only
     default: 'false'
-  host:
-    description: Store SSH host
-    required: true
-  tunnel-token:
-    description: SSH tunnel credential
-    required: true
-  known-hosts:
-    description: Pinned OpenSSH host record
+  store-url:
+    description: Direct asset manager origin without the browser fragment
     required: true
   username:
     description: Console username
@@ -58,9 +52,7 @@ runs:
         APP_ID: ${{ inputs.app-id }}
         VERSION: ${{ inputs.version }}
         RETIRE_LEGACY: ${{ inputs.retire-legacy }}
-        APPSTORE_IP: ${{ inputs.host }}
-        APPSTORE_TOKEN: ${{ inputs.tunnel-token }}
-        APPSTORE_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        VOS_APPSTORE_URL: ${{ inputs.store-url }}
         VOS_CONSOLE_USERNAME: ${{ inputs.username }}
         VOS_CONSOLE_PASSWORD: ${{ inputs.password }}
       run: |

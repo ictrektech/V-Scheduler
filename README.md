@@ -868,7 +868,6 @@ See API documentation → Remote Node Backends. The administrator endpoints `POS
 
 ### GitHub Actions 发布到 VOS 应用商店
 
-在干净的 main 上运行 `ictrek.app/scripts/update_version.sh patch`。工作流从依赖映射中 PGV 的最新公开 GitHub Release 确定版本，验证安装包并发布 GitHub Release。随后下载该 Release 的 pull 包，通过 SSH 隧道连接资产管理，使用 Console OIDC 登录，在 `apps-prod` 发布到 `stable`，回查应用 ID、版本和渠道，再退出资产管理会话。
+在干净的 main 上运行 `ictrek.app/scripts/update_version.sh patch`。工作流从 PGV 的最新公开 GitHub Release 解析依赖，验证安装包并发布 GitHub Release。商店任务下载同一份包，使用 Console OIDC 直连资产管理，发布到 `apps-prod` 的 `stable` 渠道，回查应用 ID、版本、渠道和下载内容，再退出会话。
 
-- 保留仓库 Secrets `APPSTORE_IP`、`APPSTORE_TOKEN`（SSH 隧道）和飞书打包凭证。仅在 GitHub Environment `vos-appstore` 配置 `VOS_CONSOLE_USERNAME`、`VOS_CONSOLE_PASSWORD` 和 `APPSTORE_KNOWN_HOSTS`（已核实的 OpenSSH `[主机]:32222` 主机密钥记录）。允许分支 `main` 和标签 `vos-v-scheduler-v*`。限制可推送这些引用的人员。账号改密后同步更新环境密码。
-- 商店发布使用 `POST /api/v1/repositories/apps-prod/appstore/apps`，multipart 字段为 `package`、`channel=stable`、`force=false`。发布失败时先检查商店有无目标版本。若 GitHub 包已发布且商店尚无此版本，在 main 手动运行 VOS Pull Package Release，填写不带 v 的版本号，保持 `build_package=false`。已有版本不会自动覆盖。
+在 GitHub Environment `vos-appstore` 配置 `VOS_APPSTORE_URL`（仅协议、主机和端口）、`VOS_CONSOLE_USERNAME` 和 `VOS_CONSOLE_PASSWORD`。只允许分支 `main` 和标签 `vos-v-scheduler-v*`。打包使用独立的飞书凭证。若 GitHub 已发布且商店尚无此版本，在 main 手动运行 VOS Pull Package Release，填写不带 v 的版本号，保持 `build_package=false`。已有版本不会自动覆盖。

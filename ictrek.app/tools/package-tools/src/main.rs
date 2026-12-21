@@ -169,9 +169,6 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
 }
 
 fn main() -> Result<()> {
-    if appstore::askpass_requested() {
-        return appstore::askpass();
-    }
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [action, path, app_id, version] if action == "verify-asset" => {
