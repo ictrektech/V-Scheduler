@@ -1,6 +1,13 @@
 use crate::is_version;
 use anyhow::{Context, Result, bail, ensure};
+use reqwest::{
+    Url,
+    blocking::{Client, Response},
+    header::{COOKIE, HOST, LOCATION, SET_COOKIE},
+    redirect::Policy,
+};
 use serde::Deserialize;
+use std::io::Write;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -55,15 +62,7 @@ impl Tunnel {
             .prefix("v-scheduler-appstore-")
             .tempdir_in(runner_temp)?;
         let known_hosts = directory.path().join("known_hosts");
-        let keys = Command::new("ssh-keyscan")
-            .args(["-H", "-p", PORT, &host])
-            .output()
-            .context("read VOS App Store SSH host keys")?;
-        ensure!(
-            keys.status.success() && !keys.stdout.is_empty(),
-            "VOS App Store SSH host key lookup failed"
-        );
-        fs::write(&known_hosts, keys.stdout)?;
+        fs::write(&known_hosts, env::var("APPSTORE_KNOWN_HOSTS")?)?;
         let tunnel = Self {
             socket: directory.path().join("ssh"),
             _directory: directory,
@@ -111,7 +110,7 @@ impl Tunnel {
         ensure!(status.success(), "VOS App Store SSH tunnel failed");
         for _ in 0..30 {
             let ready = Command::new("curl")
-                .args(["-fsS", "--max-time", "2", &format!("{URL}/api/health")])
+                .args(["-fsS", "--max-time", "2", &format!("{URL}/healthz")])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
@@ -166,11 +165,10 @@ pub(super) fn build_package(app: &Path, version: &str) -> Result<()> {
         fs::read_to_string(app.join("VERSION"))?.trim() == version,
         "release tag does not match ictrek.app/VERSION"
     );
-    let _tunnel = Tunnel::open()?;
     let status = Command::new(env::current_exe()?)
         .arg("package")
         .arg(app)
-        .env("VOS_DEPENDENCY_CATALOG_URL", URL)
+        .env_remove("VOS_DEPENDENCY_CATALOG_URL")
         .env("PACKAGE_VERSION", version)
         .env_remove("APPSTORE_TOKEN")
         .status()
@@ -190,6 +188,8 @@ struct PublishReply {
 
 #[derive(Deserialize)]
 struct Published {
+    channel: String,
+    status: String,
     app_id: String,
     version: String,
 }
@@ -206,40 +206,139 @@ fn confirm_publish(response: &[u8], version: &str) -> Result<Published> {
         .data
         .context("VOS App Store did not return the published package identity")?;
     ensure!(
-        published.app_id == "com.ictrek.v-scheduler" && published.version == version,
+        published.app_id == "com.ictrek.v-scheduler"
+            && published.version == version
+            && published.status == "published"
+            && published.channel == "stable",
         "VOS App Store returned a different app or version"
     );
     Ok(published)
 }
 
-fn upload(store: &str, package: &Path) -> Result<Vec<u8>> {
+fn upload(store: &str, package: &Path, cookie: &str) -> Result<Vec<u8>> {
     let mut part = std::ffi::OsString::from("package=@");
     part.push(package);
-    for stable in [true, false] {
-        let mut command = Command::new("curl");
-        command
-            .args(["-fsS", "--max-time", "120", "-F"])
-            .arg(&part)
-            .args(["-F", "force=true"]);
-        if stable {
-            command.args(["-F", "channel=stable"]);
-        }
-        let result = command
-            .arg(format!("{store}/api/appstore/apps"))
-            .output()
-            .context("upload package to the VOS App Store")?;
-        if result.status.success() {
-            return Ok(result.stdout);
-        }
-    }
-    bail!("VOS App Store package upload failed");
+    let mut child = Command::new("curl")
+        .args([
+            "-q",
+            "-fsS",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "180",
+            "-H",
+            "@-",
+            "-F",
+        ])
+        .arg(part)
+        .args(["-F", "force=false", "-F", "channel=stable"])
+        .arg(format!("{store}{APPS}"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    writeln!(child.stdin.take().unwrap(), "Cookie: {cookie}")?;
+    let output = child.wait_with_output()?;
+    ensure!(output.status.success(), "App Store upload failed");
+    Ok(output.stdout)
+}
+
+const APPS: &str = "/api/v1/repositories/apps-prod/appstore/apps";
+const CONSOLE: &str = "https://console.ictrek.com";
+
+fn redirect(response: Response, expected: &str) -> Result<Url> {
+    ensure!(response.status().is_redirection(), "OIDC redirect missing");
+    let url = Url::parse(
+        response
+            .headers()
+            .get(LOCATION)
+            .context("missing Location")?
+            .to_str()?,
+    )?;
+    ensure!(
+        url.as_str().split('?').next() == Some(expected),
+        "unexpected OIDC destination"
+    );
+    Ok(url)
+}
+
+fn cookie(response: &Response, name: &str) -> Result<String> {
+    response
+        .headers()
+        .get_all(SET_COOKIE)
+        .iter()
+        .filter_map(|x| x.to_str().ok())
+        .filter_map(|v| v.split(';').next())
+        .find(|v| v.starts_with(name) && v.len() > name.len())
+        .map(str::to_owned)
+        .context("missing login cookie")
+}
+
+fn login(client: &Client) -> Result<String> {
+    let host = format!("{}:18090", env::var("APPSTORE_IP")?);
+    let start = client
+        .get(format!("{URL}/api/auth/login"))
+        .header(HOST, &host)
+        .send()?;
+    let authorize = redirect(start, &format!("{CONSOLE}/oauth/authorize"))?;
+    let response=client.post(format!("{CONSOLE}/api/auth/login")).json(&serde_json::json!({
+        "username":env::var("VOS_CONSOLE_USERNAME")?,"password":env::var("VOS_CONSOLE_PASSWORD")?
+    })).send()?.error_for_status()?;
+    let session = cookie(&response, "vos_console_session=")?;
+    let result = client
+        .get(authorize)
+        .header(COOKIE, session)
+        .send()
+        .map_err(|e| e.without_url())?;
+    let callback = redirect(result, &format!("http://{host}/api/auth/callback"))?;
+    ensure!(
+        callback.query_pairs().any(|(k, _)| k == "code"),
+        "Console declined authorization"
+    );
+    let response = client
+        .get(format!("{URL}/api/auth/callback"))
+        .query(&callback.query_pairs().collect::<Vec<_>>())
+        .header(HOST, host)
+        .send()
+        .map_err(|e| e.without_url())?;
+    cookie(&response, "vam_session=")
 }
 
 pub(super) fn publish(app: &Path, version: &str) -> Result<()> {
     let package = package_path(app, version)?;
     ensure!(package.is_file(), "published pull package is missing");
     let _tunnel = Tunnel::open()?;
-    let result = confirm_publish(&upload(URL, &package)?, version)?;
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let session = login(&client)?;
+    let result = (|| -> Result<Published> {
+        let result = confirm_publish(&upload(URL, &package, &session)?, version)?;
+        let reply: serde_json::Value = client
+            .get(format!("{URL}{APPS}/{}/{version}", result.app_id))
+            .header(COOKIE, &session)
+            .send()?
+            .error_for_status()?
+            .json()?;
+        let detail = &reply["data"];
+        ensure!(
+            reply["code"] == 0
+                && detail["id"] == result.app_id
+                && detail["current_version"] == version
+                && detail["releases"].as_array().is_some_and(|rows| rows
+                    .iter()
+                    .any(|row| row["version"] == version && row["channel"] == "stable")),
+            "published app detail did not match stable release"
+        );
+        Ok(result)
+    })();
+    let logout = client
+        .post(format!("{URL}/api/auth/logout"))
+        .header(COOKIE, session)
+        .send()?;
+    ensure!(logout.status().is_success(), "App Store logout failed");
+    let result = result?;
     println!(
         "Published {}@{} to VOS App Store",
         result.app_id, result.version
@@ -264,7 +363,7 @@ mod tests {
         for rejected in ["01.0.20", "../1.0.20", "1.0.20-rc1", "1.0.٢٠"] {
             assert!(package_path(Path::new("ictrek.app"), rejected).is_err());
         }
-        let ready = br#"{"code":0,"data":{"app_id":"com.ictrek.v-scheduler","version":"1.0.20"}}"#;
+        let ready = br#"{"code":0,"data":{"app_id":"com.ictrek.v-scheduler","version":"1.0.20","channel":"stable","status":"published"}}"#;
         assert!(confirm_publish(ready, "1.0.20").is_ok());
         assert!(confirm_publish(ready, "1.0.21").is_err());
         assert!(confirm_publish(br#"{"code":1}"#, "1.0.20").is_err());
@@ -272,57 +371,53 @@ mod tests {
     }
 
     #[test]
-    fn uploads_the_same_package_when_the_store_requires_the_legacy_form() {
+    fn uploads_stable_once_without_overwriting() {
         let root = tempfile::tempdir_in(env::temp_dir()).unwrap();
         let package = root.path().join("fixture.tar");
         fs::write(&package, "fixture-package").unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
-            for stable in [true, false] {
-                let (mut connection, _) = listener.accept().unwrap();
-                connection
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let mut stream = BufReader::new(&mut connection);
-                let mut line = String::new();
-                stream.read_line(&mut line).unwrap();
-                assert!(line.starts_with("POST /api/appstore/apps "));
-                let mut length = 0;
-                loop {
-                    line.clear();
-                    stream.read_line(&mut line).unwrap();
-                    if line == "\r\n" || line.is_empty() {
-                        break;
-                    }
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                }
-                let mut body = vec![0; length];
-                stream.read_exact(&mut body).unwrap();
-                let body = String::from_utf8(body).unwrap();
-                assert!(body.contains("name=\"package\"; filename=\"fixture.tar\""));
-                assert!(body.contains("fixture-package"));
-                assert!(body.contains("name=\"force\"\r\n\r\ntrue"));
-                assert_eq!(body.contains("name=\"channel\"\r\n\r\nstable"), stable);
-                let (status, reply) = if stable {
-                    ("400 Bad Request", "{}")
-                } else {
-                    (
-                        "200 OK",
-                        r#"{"code":0,"data":{"app_id":"com.ictrek.v-scheduler","version":"1.0.20"}}"#,
-                    )
-                };
-                write!(
-                    connection,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                    reply.len()
-                )
+            let (mut connection, _) = listener.accept().unwrap();
+            connection
+                .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
+            let mut stream = BufReader::new(&mut connection);
+            let mut line = String::new();
+            stream.read_line(&mut line).unwrap();
+            assert!(line.starts_with("POST /api/v1/repositories/apps-prod/appstore/apps "));
+            let mut length = 0;
+            loop {
+                line.clear();
+                stream.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
             }
+            let mut body = vec![0; length];
+            stream.read_exact(&mut body).unwrap();
+            let body = String::from_utf8(body).unwrap();
+            assert!(body.contains("name=\"package\"; filename=\"fixture.tar\""));
+            assert!(body.contains("fixture-package"));
+            assert!(body.contains("name=\"force\"\r\n\r\nfalse"));
+            assert!(body.contains("name=\"channel\"\r\n\r\nstable"));
+            let status = "200 OK";
+            let reply = r#"{"code":0,"data":{"app_id":"com.ictrek.v-scheduler","version":"1.0.20","channel":"stable","status":"published"}}"#;
+            write!(
+                connection,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
         });
-        let published = confirm_publish(&upload(&base, &package).unwrap(), "1.0.20").unwrap();
+        let published = confirm_publish(
+            &upload(&base, &package, "vam_session=fixture").unwrap(),
+            "1.0.20",
+        )
+        .unwrap();
         assert_eq!(published.version, "1.0.20");
         server.join().unwrap();
     }

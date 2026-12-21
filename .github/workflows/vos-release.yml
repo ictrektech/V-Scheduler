@@ -85,8 +85,6 @@ jobs:
       - name: Build pull-mode package
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
-          APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
-          APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
         run: |
           VERSION="${RELEASE_TAG#vos-v-scheduler-v}"
           cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- appstore-package ictrek.app "$VERSION"
@@ -98,17 +96,28 @@ jobs:
         run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- github-release . "$RELEASE_TAG"
 
   appstore:
+    environment: vos-appstore
+    permissions:
+      contents: read
+    timeout-minutes: 15
     needs: release
     if: ${{ always() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && !inputs.build_package)) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
+      - name: Build publishing tool without store credentials
+        run: cargo build --locked --target-dir "$RUNNER_TEMP/v-scheduler-package-tools" --manifest-path ictrek.app/tools/package-tools/Cargo.toml
+
       - name: Download and publish the GitHub package to VOS App Store
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/v-scheduler-package-tools
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+          VOS_CONSOLE_USERNAME: ${{ secrets.VOS_CONSOLE_USERNAME }}
+          VOS_CONSOLE_PASSWORD: ${{ secrets.VOS_CONSOLE_PASSWORD }}
+          APPSTORE_KNOWN_HOSTS: ${{ secrets.APPSTORE_KNOWN_HOSTS }}
           APPSTORE_IP: ${{ secrets.APPSTORE_IP }}
           APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
-        run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- github-store-package . "$RELEASE_TAG"
+        run: |
+          "$CARGO_TARGET_DIR/debug/vos-package-tools" github-store-package . "$RELEASE_TAG"
