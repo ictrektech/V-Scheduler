@@ -194,7 +194,7 @@ struct Published {
     version: String,
 }
 
-fn confirm_publish(response: &[u8], version: &str) -> Result<Published> {
+fn confirm_publish(response: &[u8], version: &str, app_id: &str) -> Result<Published> {
     let reply: PublishReply =
         serde_json::from_slice(response).context("invalid VOS App Store publish response")?;
     ensure!(
@@ -206,7 +206,7 @@ fn confirm_publish(response: &[u8], version: &str) -> Result<Published> {
         .data
         .context("VOS App Store did not return the published package identity")?;
     ensure!(
-        published.app_id == "com.ictrek.v-scheduler"
+        published.app_id == app_id
             && published.version == version
             && published.status == "published"
             && published.channel == "stable",
@@ -225,7 +225,7 @@ fn upload(store: &str, package: &Path, cookie: &str) -> Result<Vec<u8>> {
             "--noproxy",
             "*",
             "--max-time",
-            "180",
+            "300",
             "-H",
             "@-",
             "-F",
@@ -305,6 +305,71 @@ fn login(client: &Client) -> Result<String> {
 
 pub(super) fn publish(app: &Path, version: &str) -> Result<()> {
     let package = package_path(app, version)?;
+    publish_asset(&package, "com.ictrek.v-scheduler", version)
+}
+
+#[derive(Deserialize)]
+struct Identity {
+    id: String,
+    version: String,
+}
+
+fn checked_version(manifest: &[u8], app_id: &str, release: &str) -> Result<String> {
+    let identity: Identity = serde_yaml::from_slice(manifest)?;
+    ensure!(
+        identity.id == app_id
+            && regex::Regex::new(r"^com[.]ictrek[.][a-z0-9-]+$")?.is_match(app_id),
+        "unexpected application ID"
+    );
+    let version = identity.version;
+    let build_suffix = matches!(app_id, "com.ictrek.map-tiles" | "com.ictrek.ai-album")
+        && version
+            .strip_prefix(release)
+            .is_some_and(|s| s.starts_with('-'));
+    ensure!(
+        (version == release || build_suffix)
+            && regex::Regex::new(r"^[0-9]+[.][0-9]+[.][0-9]+[a-zA-Z0-9.+-]*$")?.is_match(&version),
+        "manifest and release versions disagree"
+    );
+    Ok(version)
+}
+
+pub(super) fn package_version(package: &Path, app_id: &str, release: &str) -> Result<String> {
+    // Stream the nested archive without extracting untrusted paths onto the runner.
+    let mut outer = Command::new("tar")
+        .arg("-xOf")
+        .arg(package)
+        .args(["--no-wildcards", "--no-anchored", "app.tar.gz"])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let manifest = Command::new("tar")
+        .args([
+            "-xzOf",
+            "-",
+            "--no-wildcards",
+            "--no-anchored",
+            "manifest.yml",
+        ])
+        .stdin(outer.stdout.take().unwrap())
+        .output()?;
+    ensure!(
+        outer.wait()?.success() && manifest.status.success(),
+        "could not read package manifest"
+    );
+    checked_version(&manifest.stdout, app_id, release)
+}
+
+pub(super) fn publish_asset(package: &Path, app_id: &str, release: &str) -> Result<()> {
+    let version = package_version(package, app_id, release)?;
+    let version = version.as_str();
+    let retire = env::var("RETIRE_LEGACY").as_deref() == Ok("true");
+    ensure!(
+        !retire
+            || (app_id == "com.ictrek.v-octop"
+                && env::var("GITHUB_EVENT_NAME").as_deref() == Ok("workflow_dispatch")
+                && env::var("GITHUB_REPOSITORY").as_deref() == Ok("ictrektech/v-octop")),
+        "invalid legacy retirement request"
+    );
     ensure!(package.is_file(), "published pull package is missing");
     let _tunnel = Tunnel::open()?;
     let client = Client::builder()
@@ -314,7 +379,7 @@ pub(super) fn publish(app: &Path, version: &str) -> Result<()> {
         .build()?;
     let session = login(&client)?;
     let result = (|| -> Result<Published> {
-        let result = confirm_publish(&upload(URL, &package, &session)?, version)?;
+        let result = confirm_publish(&upload(URL, package, &session)?, version, app_id)?;
         let reply: serde_json::Value = client
             .get(format!("{URL}{APPS}/{}/{version}", result.app_id))
             .header(COOKIE, &session)
@@ -331,6 +396,41 @@ pub(super) fn publish(app: &Path, version: &str) -> Result<()> {
                     .any(|row| row["version"] == version && row["channel"] == "stable")),
             "published app detail did not match stable release"
         );
+        let archive = Command::new("tar")
+            .arg("-xOf")
+            .arg(package)
+            .args(["--no-wildcards", "--no-anchored", "app.tar.gz"])
+            .output()?;
+        ensure!(
+            archive.status.success() && !archive.stdout.is_empty(),
+            "empty VOS archive"
+        );
+        let download = client
+            .get(format!(
+                "{URL}/repository/apps-prod/apps/{app_id}/{version}/app.tar.gz"
+            ))
+            .send()?
+            .error_for_status()?
+            .bytes()?;
+        ensure!(
+            download.as_ref() == archive.stdout.as_slice(),
+            "store download differs from GitHub package"
+        );
+        if retire {
+            let legacy = format!("{URL}{APPS}/com.ictrek.v-agent");
+            let reply: serde_json::Value = client
+                .delete(format!("{legacy}?all=true"))
+                .header(COOKIE, &session)
+                .send()?
+                .json()?;
+            ensure!(
+                matches!(reply["code"].as_i64(), Some(0 | 20407)),
+                "legacy retirement failed"
+            );
+            let after: serde_json::Value =
+                client.get(legacy).header(COOKIE, &session).send()?.json()?;
+            ensure!(after["code"] == 20407, "legacy entry still present");
+        }
         Ok(result)
     })();
     let logout = client
@@ -364,10 +464,18 @@ mod tests {
             assert!(package_path(Path::new("ictrek.app"), rejected).is_err());
         }
         let ready = br#"{"code":0,"data":{"app_id":"com.ictrek.v-scheduler","version":"1.0.20","channel":"stable","status":"published"}}"#;
-        assert!(confirm_publish(ready, "1.0.20").is_ok());
-        assert!(confirm_publish(ready, "1.0.21").is_err());
-        assert!(confirm_publish(br#"{"code":1}"#, "1.0.20").is_err());
-        assert!(confirm_publish(br#"{"code":0}"#, "1.0.20").is_err());
+        assert!(confirm_publish(ready, "1.0.20", "com.ictrek.v-scheduler").is_ok());
+        assert!(confirm_publish(ready, "1.0.21", "com.ictrek.v-scheduler").is_err());
+        assert!(confirm_publish(br#"{"code":1}"#, "1.0.20", "com.ictrek.v-scheduler").is_err());
+        assert!(confirm_publish(br#"{"code":0}"#, "1.0.20", "com.ictrek.v-scheduler").is_err());
+    }
+
+    #[test]
+    fn binds_manifest_to_app_and_release() {
+        let m = b"id: com.ictrek.map-tiles\nversion: 1.2.3-20261221.1.abc\n";
+        assert!(checked_version(m, "com.ictrek.map-tiles", "1.2.3").is_ok());
+        assert!(checked_version(m, "com.ictrek.map-tiles", "1.2.4").is_err());
+        assert!(checked_version(m, "com.ictrek.pgv", "1.2.3").is_err());
     }
 
     #[test]
@@ -416,6 +524,7 @@ mod tests {
         let published = confirm_publish(
             &upload(&base, &package, "vam_session=fixture").unwrap(),
             "1.0.20",
+            "com.ictrek.v-scheduler",
         )
         .unwrap();
         assert_eq!(published.version, "1.0.20");

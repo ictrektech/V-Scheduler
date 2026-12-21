@@ -66,3 +66,7 @@ The Keepalived project starts with `v-scheduler keepalived`. The same binary
 validates the generated configuration, runs the health hooks, and writes VRRP
 state files for cluster status. The existing `KEEPALIVED_*` environment values
 configure its file and RGW gateway VIPs.
+
+### Shared store publisher
+
+Other VOS repositories can pin `ictrektech/V-Scheduler/.github/actions/publish-vos` to a reviewed full commit SHA in a separate Ubuntu job with `contents: read` and environment `vos-appstore`. Supply the manifest ID, the GitHub version without the leading v, and the five store inputs defined in action.yml. The action checks a single .tar release asset against its GitHub digest and reads its manifest before login. Use `vos-package-tools verify-asset FILE APP_ID RELEASE_VERSION` on Linux to validate a downloaded archive without opening a tunnel or publishing. The workflow requires the environment secrets `APPSTORE_KNOWN_HOSTS`, `VOS_CONSOLE_USERNAME` and `VOS_CONSOLE_PASSWORD` in addition to the SSH host and tunnel credential. Never pass a Console password to SSH.

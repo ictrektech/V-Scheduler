@@ -174,6 +174,20 @@ fn main() -> Result<()> {
     }
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [action, path, app_id, version] if action == "verify-asset" => {
+            let actual = appstore::package_version(
+                Path::new(path),
+                app_id.to_str().context("invalid app ID")?,
+                version.to_str().context("invalid version")?,
+            )?;
+            println!("Verified package {actual}");
+            Ok(())
+        }
+        [action, path, app_id, version] if action == "publish-asset" => appstore::publish_asset(
+            Path::new(path),
+            app_id.to_str().context("invalid app ID")?,
+            version.to_str().context("invalid version")?,
+        ),
         [action, root, options @ ..]
             if action == "publish-image" || action == "publish-gateway-image" =>
         {
@@ -185,7 +199,9 @@ fn main() -> Result<()> {
         [action, root, options @ ..] if action == "package" => {
             package::run(Path::new(root), options)
         }
-        [action] if action == "write-release-credentials" => github_release::write_feishu_credentials(),
+        [action] if action == "write-release-credentials" => {
+            github_release::write_feishu_credentials()
+        }
         [action, repo, tag] if action == "github-release" || action == "github-store-package" => {
             let tag = tag.to_str().context("invalid release tag")?;
             let repo = Path::new(repo);

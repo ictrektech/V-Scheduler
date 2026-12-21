@@ -1,0 +1,69 @@
+name: Publish a VOS GitHub release to apps-prod
+description: Verify one GitHub tarball, publish via Console OIDC and verify the stable channel.
+inputs:
+  app-id:
+    description: Expected manifest ID
+    required: true
+  version:
+    description: GitHub release version without v
+    required: true
+  retire-legacy:
+    description: Explicit v-Octop migration only
+    default: 'false'
+  host:
+    description: Store SSH host
+    required: true
+  tunnel-token:
+    description: SSH tunnel credential
+    required: true
+  known-hosts:
+    description: Pinned OpenSSH host record
+    required: true
+  username:
+    description: Console username
+    required: true
+  password:
+    description: Console password
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build locked publisher
+      shell: bash
+      run: |
+        set -euo pipefail
+        cargo build --locked --target-dir "$RUNNER_TEMP/vos-publisher" \
+          --manifest-path "$GITHUB_ACTION_PATH/../../../ictrek.app/tools/package-tools/Cargo.toml"
+    - name: Verify release asset
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.+-]*$ ]]
+        cd "$RUNNER_TEMP/vos-publisher"
+        gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets,tagName > release.json
+        jq -e '.tagName == ("v"+env.VERSION)' release.json >/dev/null
+        jq -e '[.assets[] | select(.name | endswith(".tar"))] |
+          if length == 1 then .[0] else error("expected one VOS tarball") end' release.json > asset.json
+        name=$(jq -er .name asset.json)
+        digest=$(jq -er .digest asset.json)
+        [[ "$name" =~ ^[A-Za-z0-9_.+-]+\.tar$ && "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+        gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" --pattern "$name" --output package.tar
+        printf '%s  package.tar\n' "${digest#sha256:}" | sha256sum -c -
+    - name: Publish and verify stable package
+      shell: bash
+      env:
+        APP_ID: ${{ inputs.app-id }}
+        VERSION: ${{ inputs.version }}
+        RETIRE_LEGACY: ${{ inputs.retire-legacy }}
+        APPSTORE_IP: ${{ inputs.host }}
+        APPSTORE_TOKEN: ${{ inputs.tunnel-token }}
+        APPSTORE_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        VOS_CONSOLE_USERNAME: ${{ inputs.username }}
+        VOS_CONSOLE_PASSWORD: ${{ inputs.password }}
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP/vos-publisher"
+        ./debug/vos-package-tools publish-asset package.tar "$APP_ID" "$VERSION"
