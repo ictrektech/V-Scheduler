@@ -1,0 +1,64 @@
+name: Verify Console PAT
+on: workflow_dispatch
+permissions: {}
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: vos-appstore
+    timeout-minutes: 3
+    steps:
+      - name: Check issuance and reuse without a package
+        env:
+          STORE: ${{ secrets.VOS_APPSTORE_URL }}
+          USERNAME: ${{ secrets.VOS_CONSOLE_USERNAME }}
+          PASSWORD: ${{ secrets.VOS_CONSOLE_PASSWORD }}
+        shell: python
+        run: |
+          import datetime as dt, email.utils, os, sys, requests
+          base = 'https://console.ictrek.com/api'
+          url = os.environ['STORE'].rstrip('/') + '/api/v1/repositories/apps-prod/appstore/apps'
+          stage = 'console-login'
+          def call(client, method, path, **kwargs):
+              return client.request(method, path, timeout=12, allow_redirects=False, **kwargs)
+          def check(r):
+              j = r.json()
+              print(stage, r.status_code, int(j['code']), flush=True)
+              if not r.ok or j['code'] != 0: raise ValueError()
+              return j['data']
+          try:
+              with requests.Session() as c:
+                  r = call(c,'POST',base+'/auth/login',json=dict(username=os.environ['USERNAME'],password=os.environ['PASSWORD']))
+                  check(r)
+                  try:
+                      stage = 'issue'
+                      now = email.utils.parsedate_to_datetime(r.headers['Date'])
+                      expiry = now + dt.timedelta(seconds=90)
+                      item = check(call(c,'POST',base+'/tokens',json=dict(name='vos-ci-probe-'+os.environ['GITHUB_RUN_ID'],permissions=[],expires_at=expiry.isoformat())))
+                      if not item['token'].startswith('vct_') or not item['expires_at'] or abs((dt.datetime.fromisoformat(item['expires_at'])-expiry).total_seconds()) > 1: raise ValueError()
+                      stage = 'list'
+                      items = check(call(c,'GET',base+'/tokens'))['list']
+                      if not any(x['id']==item['id'] for x in items): raise ValueError()
+                  finally:
+                      call(c,'POST',base+'/auth/logout')
+              stage = 'store'
+              with requests.Session() as s:
+                  def probe(key):
+                      return call(s,'POST',url,headers={'Authorization':'Bearer '+key},files={'channel':(None,'stable'),'force':(None,'false')})
+                  bad = probe('vct_invalid')
+                  print('negative control',bad.status_code,flush=True)
+                  if bad.status_code not in (401,403): raise ValueError()
+                  s.headers['Authorization']='Bearer '+item['token']
+                  for _ in range(2):
+                      s.cookies.clear()
+                      detail=check(call(s,'GET',url+'/com.ictrek.v-scheduler/0.1.18'))
+                      if detail['id']!='com.ictrek.v-scheduler': raise ValueError()
+                  s.cookies.clear()
+                  stage='upload-validation'
+                  r=probe(item['token'])
+                  j=r.json()
+                  print(stage,r.status_code,int(j['code']),flush=True)
+                  if j['code']!=20001 or 'package' not in j['msg']: raise ValueError()
+                  print('Verified PAT reuse and upload validation. No package sent.')
+          except Exception as exc:
+              sys.exit(stage+' failed: '+type(exc).__name__)
