@@ -187,3 +187,10 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 @media(prefers-reduced-motion:reduce) {
   .shell .meter>div,.shell .remote-node-chevron { transition:none }
 }
+
+.shell .infer-power { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:13px; font-weight:600; white-space:nowrap }
+.shell .infer-power::before { content:""; width:7px; height:7px; background:currentColor; border-radius:50% }
+.shell .infer-power-on { color:#09643e; background:#dff7ea }
+.shell .infer-power-pending { color:#874300; background:#fff0ce }
+.shell .infer-power-off { color:#ac2331; background:#ffe7ea }
+.shell button:is([data-action="shutdown"],[data-action="reboot"]):disabled { opacity:.45; cursor:not-allowed; box-shadow:none }

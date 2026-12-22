@@ -7,6 +7,8 @@
 安装完成且对应镜像已在本机后，断网开机或重启应用会复用本地镜像，无需连接外网镜像仓库。直连显示器可从本机 VOS 打开 V-Scheduler；物理网卡没有局域网 IP 不影响本机界面。PGV 等本地依赖仍需就绪；云端模型、远程节点及尚未下载的镜像或权重需要相应网络。首次安装和升级须先准备目标版本镜像。此启动修复不改变 Scheduler API 的路径、鉴权或请求响应。
 
 
+在「推理部署 → 节点监控」查看列表或节点详情。绿色表示已开机且在线，橙色表示正在检测连接、关机或重启，红色表示离线或已关机。离线也可能是网络中断。只有在线节点可点「关机」或「重启」。指令下发后等待下一次连接检测，恢复网络或开机后可点「测试连接」更新状态。颜色和按钮限制仅用于界面，节点查询和电源 API 不变。
+
 「推理部署 → 节点监控 / 创建部署 / 推理镜像」显示「主节点（本机）」及其可用状态。开启宿主机执行权限的 VOS 实例启动后自动发现并登记本机。未登记时，节点监控也显示主节点行并计入节点总数；权限关闭时，行内显示不可操作原因。资源与任务标识内置本机 Agent。分节点后端面向远程节点。 [推理部署和节点 API](docs/inference-migration.md)
 
 **Inference deployments → Node monitoring / New deployment / Inference images** shows **Primary node (this host)** and its availability. VOS instances with host execution enabled detect and register the primary automatically at startup. Node monitoring displays the primary as a counted table row even before registration. When host execution is disabled, the row explains why local operations are unavailable. Resources and tasks identifies the embedded local Agent. Remote backend deployment targets remote nodes.

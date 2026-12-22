@@ -54,6 +54,10 @@ Administrators can open **Resources and tasks → Execution resources** for the 
 
 ## ModelInfer 本机节点、部署文件和电源 / Local nodes, deployment files and power
 
+在「推理部署 → 节点监控」查看列表或节点详情。绿色表示已开机且在线，橙色表示正在检测连接、关机或重启，红色表示离线或已关机。离线也可能是网络中断。只有在线节点可点「关机」或「重启」。指令下发后等待下一次连接检测，恢复网络或开机后可点「测试连接」更新状态。颜色和按钮限制仅用于界面，节点查询和电源 API 不变。
+
+Open Inference Deployments → Node Monitoring and check the list or node details. Green means online. Amber indicates a connection check, shutdown or restart in progress. Red means offline or powered off. Network loss can also cause an offline status. Shut down and Restart are available only for online nodes. After sending a command, wait for the next connectivity check. After restoring connectivity or power, click Test connection to refresh the status. These indicators and button restrictions apply only to the UI. The node and power APIs are unchanged.
+
 
 「节点监控」「创建部署」和「推理镜像」均显示主节点。VOS 已授予宿主机执行权限时，Scheduler 启动后扫描并登记本机，已有本机登记继续使用。权限关闭或扫描尚未成功时，页面显示当前状态，此时无法执行本机 Docker 操作。
 

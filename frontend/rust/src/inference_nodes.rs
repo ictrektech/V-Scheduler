@@ -15,6 +15,7 @@ fn en(_: &str, en: &str) -> String {
 #[serde(default)]
 struct State {
     rows: Vec<Value>,
+    power: std::collections::BTreeMap<String, (String, Value)>,
     node: Value,
     monitors: Vec<Value>,
     mirror_catalog: Vec<Value>,
@@ -35,6 +36,7 @@ struct State {
     dialog: String,
     selected: String,
     error: String,
+    checking: String,
     busy: bool,
     loading: bool,
     epoch: u64,
@@ -59,6 +61,39 @@ fn request(path: &str, method: &str, body: Option<Value>, event: Value) -> Value
     effect
 }
 impl State {
+    fn reconcile_power(&mut self) {
+        self.power.retain(|id, (_, checked)| {
+            self.rows
+                .iter()
+                .chain(std::iter::once(&self.node))
+                .filter(|row| row["id"] == id.as_str())
+                .all(|row| row["status"] == "online" && &row["last_checked_at"] == checked)
+        });
+    }
+    fn can_power(&self, row: &Value) -> bool {
+        row["status"] == "online" && !self.power.contains_key(field(&row["id"]))
+    }
+    fn badge(&self, row: &Value, l: Labels) -> String {
+        let (tone, label) = match field(&row["status"]) {
+            _ if !self.checking.is_empty() && row["id"] == self.checking => (
+                "pending",
+                l("准备中 · 检测连接", "Preparing · checking connection"),
+            ),
+            "online" => match self.power.get(field(&row["id"])) {
+                Some((op, _)) if op == "shutdown" => ("pending", l("关机中", "Shutting down")),
+                Some(_) => ("pending", l("重启中", "Restarting")),
+                None => ("on", l("已开机 · 在线", "Online")),
+            },
+            "offline" => ("off", l("离线 / 可能已关机", "Offline / possibly off")),
+            "shutdown" | "powered_off" | "off" => ("off", l("已关机", "Powered off")),
+            "starting" | "pending" | "preparing" => ("pending", l("准备中", "Preparing")),
+            "stopping" | "shutting_down" => ("pending", l("关机中", "Shutting down")),
+            "rebooting" => ("pending", l("重启中", "Restarting")),
+            "" | "unknown" => ("pending", l("待检测", "Awaiting check")),
+            other => ("pending", esc(other)),
+        };
+        format!(r#"<span class="infer-power infer-power-{tone}">{label}</span>"#)
+    }
     fn page(&self) -> u64 {
         self.page.max(1)
     }
@@ -195,6 +230,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             state.loading = false;
             if ok {
                 state.rows = items(&value["data"]);
+                state.reconcile_power();
                 state.stats = value["stats"].clone();
                 state.pages = value["pages"].as_u64().unwrap_or(0);
                 state.total = value["total"].as_u64().unwrap_or(0);
@@ -210,6 +246,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             state.loading = false;
             if ok {
                 state.node = value[0].clone();
+                state.reconcile_power();
                 if value[1].is_object() {
                     state.monitors = items(&value[1]["components"]);
                 }
@@ -406,6 +443,9 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         }
         "test" | "rescan" | "monitor" if !state.busy => {
             if state.find(text).is_some() {
+                if matches!(action, "test" | "rescan") {
+                    state.checking = text.into();
+                }
                 let operation = if action == "monitor" {
                     "monitor/deploy"
                 } else {
@@ -423,6 +463,9 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         }
         "delete" | "shutdown" | "reboot" if !state.busy => {
             if let Some(node) = state.find(text) {
+                if action != "delete" && !state.can_power(node) {
+                    return;
+                }
                 effects.push(
                     json!({"kind":"confirm","text":format!("{} {}?",code,field(&node["name"])),
                     "event":{"type":"confirmed","operation":action,"id":text,"force":false}}),
@@ -432,6 +475,13 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         "confirmed" if ok && !state.busy => {
             let node = enc(field(&event["id"]));
             let operation = field(&event["operation"]);
+            if operation != "delete"
+                && !state
+                    .find(field(&event["id"]))
+                    .is_some_and(|row| state.can_power(row))
+            {
+                return;
+            }
             let path = format!("nodes/{node}");
             let (path, method, body) = if operation == "delete" {
                 (path, "DELETE", None)
@@ -442,11 +492,17 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                     Some(json!({"action":operation,"force":event["force"]==true})),
                 )
             };
+            if matches!(operation, "shutdown" | "reboot") {
+                let key = field(&event["id"]);
+                let checked = state.find(key).unwrap()["last_checked_at"].clone();
+                state.power.insert(key.into(), (operation.into(), checked));
+            }
             state.busy = true;
             state.error.clear();
             effects.push(request(&path,method,body,json!({"type":"mutated","operation":operation,"id":event["id"],"force":event["force"]})));
         }
         "mutated" => {
+            state.checking.clear();
             state.busy = false;
             if ok {
                 if event["close"] == true {
@@ -459,6 +515,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                     state.load(id, effects);
                 }
             } else {
+                state.power.remove(field(&event["id"]));
                 let operation = field(&event["operation"]);
                 if matches!(operation, "shutdown" | "reboot")
                     && event["force"] != true
@@ -539,7 +596,8 @@ fn row_buttons(html: &mut String, state: &State, row: &Value, l: Labels) {
     ] {
         if name != "delete" || row["access_mode"] != "local" {
             let text = l(cn, en);
-            button(html, &text, name, id, &text, state.busy);
+            let blocked = matches!(name, "shutdown" | "reboot") && !state.can_power(row);
+            button(html, &text, name, id, &text, state.busy || blocked);
         }
     }
 }
@@ -605,7 +663,7 @@ fn list(html: &mut String, state: &State, l: Labels) {
         html.push_str("<tr><th>");
         button(html, &name, "detail", field(&row["id"]), "", false);
         write!(html,r#"</th><td><code>{}</code><small>{}</small></td><td>{}</td><td>{}</td><td><div class="deployment-actions">"#,
-            esc(field(&row["host"])),esc(field(&row["hostname"])),esc(field(&row["status"])),esc(field(&row["arch"]))).unwrap();
+            esc(field(&row["host"])),esc(field(&row["hostname"])),state.badge(row, l),esc(field(&row["arch"]))).unwrap();
         row_buttons(html, state, row, l);
         html.push_str("</div></td></tr>");
     }
@@ -658,7 +716,11 @@ fn detail(html: &mut String, state: &State, l: Labels) {
             html,
             "<div><dt>{}</dt><dd>{}</dd></div>",
             l(cn, en),
-            esc(field(&row[key]))
+            if key == "status" {
+                state.badge(row, l)
+            } else {
+                esc(field(&row[key]))
+            }
         )
         .unwrap();
     }
@@ -1012,4 +1074,78 @@ pub(crate) fn update(input: &[u8]) -> Value {
     json!({"html":html,"state":state,"effects":effects,"privateFields":{
         "ssh_key":state.form["ssh_key"],"ssh_password":state.form["ssh_password"],"sudo_password":state.form["sudo_password"]
     }})
+}
+
+#[cfg(test)]
+mod power_tests {
+    use super::*;
+    #[test]
+    fn power_actions_follow_connectivity_and_confirmation() {
+        let mut state = State::default();
+        let mut effects = vec![];
+        let ctx = json!({});
+        for (status, tone) in [
+            ("online", "on"),
+            ("offline", "off"),
+            ("preparing", "pending"),
+            ("shutdown", "off"),
+            ("unknown", "pending"),
+        ] {
+            state.rows = vec![json!({"id":"n","status":status,"last_checked_at":"t1"})];
+            let mut html = String::new();
+            list(&mut html, &state, cn);
+            assert!(html.contains(&format!("infer-power-{tone}")));
+            for op in ["shutdown", "reboot"] {
+                let button = html
+                    .split(&format!("data-action=\"{op}\""))
+                    .nth(1)
+                    .unwrap()
+                    .split('>')
+                    .next()
+                    .unwrap();
+                assert_eq!(button.contains(" disabled"), status != "online");
+                effects.clear();
+                change(
+                    &mut state,
+                    &json!({"type":op,"value":"n"}),
+                    &ctx,
+                    &mut effects,
+                );
+                assert_eq!(effects.len(), usize::from(status == "online"));
+            }
+        }
+        change(
+            &mut state,
+            &json!({"type":"test","value":"n"}),
+            &ctx,
+            &mut effects,
+        );
+        assert!(state.badge(&state.rows[0], cn).contains("准备中"));
+        change(
+            &mut state,
+            &json!({"type":"mutated","ok":true}),
+            &ctx,
+            &mut effects,
+        );
+        effects.clear();
+        let confirm = json!({"type":"confirmed","operation":"shutdown","id":"n","ok":true});
+        change(&mut state, &confirm, &ctx, &mut effects);
+        assert!(effects.is_empty());
+        state.rows[0]["status"] = json!("online");
+        change(&mut state, &confirm, &ctx, &mut effects);
+        assert!(state.badge(&state.rows[0], en).contains("Shutting down"));
+        change(
+            &mut state,
+            &json!({"type":"mutated","operation":"shutdown","id":"n","ok":false}),
+            &ctx,
+            &mut effects,
+        );
+        assert!(state.can_power(&state.rows[0]));
+        change(&mut state, &confirm, &ctx, &mut effects);
+        state.reconcile_power();
+        assert!(!state.can_power(&state.rows[0]));
+        state.rows[0]["last_checked_at"] = json!("t2");
+        state.reconcile_power();
+        assert!(state.can_power(&state.rows[0]));
+    }
 }

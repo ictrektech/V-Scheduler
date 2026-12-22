@@ -71,6 +71,10 @@
     "If the upstream fails, bundled public monitoring images retry matching mirrors from the built-in catalog without changing image names. Custom images do not use public mirrors automatically; cancelling a download stops fallback.",
     "内置公共监控镜像在原站下载失败后，自动使用镜像中心目录中的匹配镜像源重试，镜像名称不变。自定义镜像不会自动使用公共镜像源；取消下载后不再换源。"
   ],
+  "在「推理部署 → 节点监控」查看列表或节点详情。绿色表示已开机且在线，橙色表示正在检测连接、关机或重启，红色表示离线或已关机。离线也可能是网络中断。只有在线节点可点「关机」或「重启」。指令下发后等待下一次连接检测，恢复网络或开机后可点「测试连接」更新状态。颜色和按钮限制仅用于界面，节点查询和电源 API 不变。": [
+    "Open Inference Deployments → Node Monitoring and check the list or node details. Green means online. Amber indicates a connection check, shutdown or restart in progress. Red means offline or powered off. Network loss can also cause an offline status. Shut down and Restart are available only for online nodes. After sending a command, wait for the next connectivity check. After restoring connectivity or power, click Test connection to refresh the status. These indicators and button restrictions apply only to the UI. The node and power APIs are unchanged.",
+    "在「推理部署 → 節點監控」查看清單或節點詳情。綠色表示已開機且在線，橙色表示正在檢查連線、關機或重新啟動，紅色表示離線或已關機。離線也可能是網路中斷。只有在線節點可關機或重新啟動。指令送出後等待下次連線檢查，恢復網路或開機後可按「測試連線」更新狀態。顏色與按鈕限制僅用於介面，節點查詢和電源 API 不變。"
+  ],
   "节点监控依赖自动准备": [
     "Automatic monitoring dependencies",
     "節點監控依賴自動準備"
