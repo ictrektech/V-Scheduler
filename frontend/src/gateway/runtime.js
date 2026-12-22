@@ -1052,6 +1052,9 @@ const app = {
   updatePlaygroundMode() {
     const endpoint = this.playgroundEndpoint();
     const isEmbedding = endpoint?.id === "embeddings";
+    $("pgEditLabel").hidden = endpoint?.id !== "edits";
+    if ($("pgEditLabel").hidden) $("pgEditFiles").value = "";
+    $("pgEditHint").textContent=VRouterI18n.t("请选择参考图（可多选），输入编辑要求后发送");
     $("pgStream").disabled = !endpoint?.stream;
     $("pgStream").checked = !!endpoint?.stream && $("pgStream").checked;
     VRouterI18n.bind($("pgInput"), "placeholder", () => endpoint?.id === 'decisions' ? '{"input":"A billing issue","questions":[{"name":"billing","type":"predicate","instructions":"Is this about billing?"}]}' : endpoint?.id === 'systemone' ? '{"state":"A billing issue", "questions":{"billing":{"type":"noul","instructions":"Is this about billing?"}}}' : isEmbedding ? VRouterI18n.t("输入要向量化的文本，Enter 发送") : VRouterI18n.t("输入消息，Enter 发送，Shift+Enter 换行"));
@@ -1358,7 +1361,7 @@ const app = {
     $(fields.base).value = preset.base;
     $(fields.base).placeholder = preset.requiresGateway ? VRouterI18n.t('已授权的兼容网关地址') : preset.base;
     const note = $(fields.name === 'ufName' ? 'ufProviderNote' : 'regProviderNote');
-    VRouterI18n.bind(note,'textContent',()=>VRouterI18n.t(preset.hint || '填写 Key 后测试并选择模型；模型版本和权限以上游实际返回为准。'));
+    VRouterI18n.bind(note,'textContent',()=>VRouterI18n.t(preset.dshIds?.includes('qwen-token-plan-cn') || preset.id === 'qwen-token-plan-cn' ? '选择中国内地 Token Plan，填写套餐专用 Key。图片模型的联通测试会生成一张图片并消耗额度。千问 2.0 系列需要团队版。' : preset.hint || '填写 Key 后测试并选择模型；模型版本和权限以上游实际返回为准。'));
     note.hidden = false;
     $(fields.protocol).value = preset.protocol;
     if(fields.protocol==='ufProtocol')this.catalogProviderId=preset.catalogId||'';
@@ -1773,13 +1776,16 @@ const app = {
       this.toast(VRouterI18n.t("所选执行节点暂不可用。"));
       return;
     }
+    const refs = endpoint.id === "edits" ? Array.from($("pgEditFiles").files) : [];
+    if (endpoint.id === "edits" && !refs.length) return this.toast(VRouterI18n.t("请选择参考图（可多选），输入编辑要求后发送"));
+    if (refs.length) $("pgEditFiles").value="";
     input.value = "";
     this.pgAppend("user", text);
     const out = this.pgAppend("assistant", "…");
     const controller = new AbortController();
     this.pgRequest = controller;
     const timeout = new AbortController();
-    const deadline = setTimeout(() => timeout.abort(), 180000);
+    const deadline = setTimeout(() => timeout.abort(), ["images","edits"].includes(endpoint.id) ? 310000 : 180000);
     const upstreams = this.state.upstreams.slice();
     let selected = pinned === 'auto' ? undefined : upstreams.find(u => u.id === pinned);
     let upstreamResponded = false;
@@ -1843,10 +1849,18 @@ const app = {
         local_ollama: model !== "auto" && selectedUpstream?.source === "v-scheduler" && selectedUpstream.protocol === "ollama",
       });
       if (request.error) throw new Error(request.error);
+      const requestHeaders = new Headers({...headers,...request.headers});
+      let body = JSON.stringify(request.body);
+      if (refs.length) {
+        body = new FormData();
+        body.append("model",native);
+        body.append("prompt",text);
+        refs.forEach(file=>body.append("image", file));
+        requestHeaders.delete("Content-Type");
+      }
       const res = await fetch(API + "/v1" + endpoint.path, {
         method: "POST",
-        headers:{...headers,...request.headers},
-        body: JSON.stringify(request.body),
+        headers:requestHeaders, body,
         signal: AbortSignal.any([controller.signal, timeout.signal]),
       });
       const routed = res.headers.get("X-VRouter-Upstream");
@@ -1910,6 +1924,18 @@ const app = {
           }}).text;
         }
         out.textContent = answer;
+        if (["images","edits"].includes(endpoint.id) && Array.isArray(data.data)) {
+          const urls=data.data.map(item=>item?.url).filter(url=>typeof url==="string" && /^https?:\/\//i.test(url));
+          if (urls.length) {
+            out.textContent="";
+            urls.forEach((url,i)=>{
+              const link=document.createElement("a");
+              link.href=url;link.rel="noopener noreferrer";link.target="_blank";
+              link.textContent=VRouterI18n.t("打开图片")+" "+(i+1);
+              out.append(link,document.createElement("br"));
+            });
+          }
+        }
       } else {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();

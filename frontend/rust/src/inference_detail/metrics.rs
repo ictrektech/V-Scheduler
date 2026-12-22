@@ -55,13 +55,13 @@ pub(super) fn render(html: &mut String, state: &State, l: Labels) {
     let heading = l("推理指标", "Inference metrics");
     write!(
         html,
-        r#"<section class="inference-settings-section"><h3>{heading}</h3>"#
+        r#"<section class="inference-settings-section"><div class="metric-heading"><h3>{heading}</h3>"#
     )
     .unwrap();
     if state.metrics["supported"] == false {
         write!(
             html,
-            "<p>{}</p></section>",
+            "</div><p>{}</p></section>",
             l(
                 "此推理引擎暂未提供指标",
                 "Metrics unavailable for this inference engine"
@@ -89,7 +89,7 @@ pub(super) fn render(html: &mut String, state: &State, l: Labels) {
         )
         .unwrap();
     }
-    html.push_str("</select></label>");
+    html.push_str("</select></label></div>");
     groups(html, &state.metrics, l);
     html.push_str("</section>");
 }
@@ -104,10 +104,15 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
         )
         .unwrap();
     }
-    for group in groups {
+    html.push_str(r#"<div class="metric-grid">"#);
+    for (index, group) in groups.iter().enumerate() {
         let name = esc(field(&group["name"]));
-        let unit = esc(field(&group["unit"]));
-        write!(html,r#"<figure class="inference-metric"><figcaption>{name} <small>{unit}</small></figcaption>"#).unwrap();
+        let unit = field(&group["unit"]);
+        write!(
+            html,
+            r#"<figure class="inference-metric"><figcaption>{name}</figcaption>"#
+        )
+        .unwrap();
         let series = values(&group["series"]);
         let samples: Vec<Vec<(f64, f64)>> = series
             .iter()
@@ -139,40 +144,100 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                 .flatten()
                 .map(|(_, y)| *y)
                 .fold(0.0, f64::max);
-            write!(html,r##"<svg viewBox="0 0 480 104" role="img" aria-label="{name}"><path d="M10 8v86h460" fill="none" stroke="#cbd5e1"/>"##).unwrap();
-            for (i, points) in samples.iter().enumerate() {
-                let color = ["#465edb", "#3977ac", "#a25021", "#8651a0"][i % 4];
+            let palette = [
+                "#405cda", "#008577", "#b45412", "#9147ba", "#bb3260", "#2274a7",
+            ];
+            let color =
+                |i: usize| palette[(if samples.len() == 1 { index } else { i }) % palette.len()];
+            let label = |i: usize| {
+                esc(&series[i]["labels"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|labels| labels.values())
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" · "))
+            };
+            let reading = |v: f64| {
+                let mut scaled = v;
+                let mut suffix = unit;
+                if unit == "B/s" {
+                    for next in ["KiB/s", "MiB/s", "GiB/s", "TiB/s"] {
+                        if scaled.abs() < 1024.0 {
+                            break;
+                        }
+                        scaled /= 1024.0;
+                        suffix = next;
+                    }
+                }
+                format!(
+                    r#"<strong>{scaled:.2} <small>{}</small></strong>"#,
+                    esc(suffix)
+                )
+            };
+            if samples.len() == 1 {
                 write!(
                     html,
-                    r#"<polyline fill="none" stroke="{color}" stroke-width="2" points=""#
+                    r#"<div class="metric-reading">{}</div>"#,
+                    reading(samples[0].last().unwrap().1)
                 )
                 .unwrap();
-                for (x, y) in points {
-                    let x = 10.0 + (x - x_min) * 460.0 / (x_max - x_min).max(1.0);
-                    let y = 94.0 - (y - y_min) * 86.0 / (y_max - y_min).max(f64::EPSILON);
-                    write!(html, "{x:.2},{y:.2} ").unwrap();
-                }
-                html.push_str("\"/>");
             }
-            html.push_str("</svg>");
+            write!(html,r#"<svg class="metric-chart" viewBox="0 0 320 88" preserveAspectRatio="none" role="img" aria-label="{name}"><path d="M2 6H318M2 44H318M2 82H318" fill="none" stroke="currentColor" stroke-dasharray="3 4"/>"#).unwrap();
             for (i, points) in samples.iter().enumerate() {
-                if let Some((_, value)) = points.last() {
-                    let label = series[i]["labels"]
-                        .as_object()
-                        .into_iter()
-                        .flat_map(|labels| labels.values())
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(" · ");
+                if points.is_empty() {
+                    continue;
+                }
+                let ink = color(i);
+                let mut path = String::new();
+                let mut end = (0., 0.);
+                for &(time, value) in points {
+                    let x = if x_max == x_min {
+                        316.
+                    } else {
+                        4. + (time - x_min) * 312. / (x_max - x_min)
+                    };
+                    let y = 82. - (value - y_min) * 76. / (y_max - y_min).max(f64::EPSILON);
+                    write!(path, "{x:.2},{y:.2} ").unwrap();
+                    end = (x, y);
+                }
+                if samples.len() == 1 {
                     write!(
                         html,
-                        "<p>{} <strong>{value:.2}</strong> {unit}</p>",
-                        esc(&label)
+                        r#"<polygon points="4,82 {path}316,82" fill="{ink}" opacity=".08"/>"#
                     )
                     .unwrap();
                 }
+                write!(html,r#"<g><title>{}</title><polyline fill="none" stroke="{ink}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="{path}"/><circle cx="{:.2}" cy="{:.2}" r="3" fill="{ink}"/></g>"#,label(i),end.0,end.1).unwrap();
             }
+            let elapsed = (x_max - x_min).round() as u64;
+            let span = if elapsed >= 3600 {
+                format!("{} h {} min", elapsed / 3600, elapsed % 3600 / 60)
+            } else if elapsed >= 60 {
+                format!("{} min", elapsed / 60)
+            } else {
+                format!("{elapsed} s")
+            };
+            write!(
+                html,
+                r#"</svg><div class="metric-axis"><span>−{span}</span><span>{}</span></div>"#,
+                l("最近采样", "Latest sample")
+            )
+            .unwrap();
+            for (i, points) in samples.iter().enumerate() {
+                if let Some((_, value)) = points.last() {
+                    write!(html,r#"<div class="metric-legend"><i style="background:{}"></i><span>{}</span>{}</div>"#,color(i),label(i),if samples.len()>1{reading(*value)}else{String::new()}).unwrap();
+                }
+            }
+        } else {
+            write!(
+                html,
+                "<p>{}</p>",
+                l("此时间范围内暂无数据", "No samples in this time range")
+            )
+            .unwrap();
         }
         html.push_str("</figure>");
     }
+    html.push_str("</div>");
 }

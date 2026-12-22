@@ -19,6 +19,7 @@ mod radius;
 mod responses_oauth;
 mod tool_id;
 
+pub(super) mod token_images;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -262,5 +263,5 @@ pub(super) async fn models(g:&Gateway,u:&Upstream)->Api<Vec<Model>> {
     if !response.status().is_success(){return Err(upstream_failure(response.status().as_u16(),"native provider discovery failed; verify credentials and configuration"));}
     let value=read_json(response,4<<20).await?;
     let mut rows:Vec<Model>=serde_json::from_value(value["models"].clone()).map_err(|_|Failure::new(502,"invalid native provider catalog"))?;
-    models_dev::enrich_native(g,u,&mut rows);Ok(rows)
+    models_dev::enrich_native(g,u,&mut rows);token_images::enrich(u,&mut rows);Ok(rows)
 }

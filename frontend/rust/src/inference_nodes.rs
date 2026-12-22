@@ -798,7 +798,7 @@ fn detail(html: &mut String, state: &State, l: Labels) {
     html.push_str("</section>");
     write!(
         html,
-        r#"<section class="inference-settings-section"><h3>{}</h3>"#,
+        r#"<section class="inference-settings-section"><div class="metric-heading"><h3>{}</h3>"#,
         l("节点指标", "Node metrics")
     )
     .unwrap();
@@ -816,6 +816,7 @@ fn detail(html: &mut String, state: &State, l: Labels) {
         state.range(),
         &ranges,
     );
+    html.push_str("</div>");
     crate::inference_detail::metrics::groups(html, &state.metrics, l);
     html.push_str("</section>");
 }

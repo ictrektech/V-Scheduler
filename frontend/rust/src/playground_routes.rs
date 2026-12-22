@@ -9,6 +9,7 @@ pub(crate) const ENDPOINTS: &[(&str, &str, &str, bool)] = &[
     ("completions", "/completions", "Text Completions", true),
     ("embeddings", "/embeddings", "Embeddings", false),
     ("images", "/images/generations", "Image Generations", false),
+    ("edits", "/images/edits", "Image Edits", false),
     ("videos", "/videos/generations", "Video Generations", false),
     ("decisions", "/decisions", "OpenAI Decisions", false),
     ("systemone", "/systemone", "System One (Jev)", false),
@@ -170,6 +171,7 @@ fn catalog(models: &[Value], upstreams: &[Value]) -> Value {
         for (id, path, _, _) in ENDPOINTS {
             let existing = entry.get(*id).and_then(Value::as_array);
             let mut candidates = existing.cloned().unwrap_or_default();
+            if *id=="edits" && virtual_model {continue;}
             if virtual_model {
                 let wanted = normalize(path);
                 if items(&model["endpoints"])
@@ -188,6 +190,8 @@ fn catalog(models: &[Value], upstreams: &[Value]) -> Value {
                 continue;
             }
             for upstream in &available {
+                if *id == "edits" && upstream["provider"]!="qwen-token-plan-cn"
+                    && !field(&upstream["base_url"]).starts_with("https://token-plan.cn-beijing.maas.aliyuncs.com/") {continue;}
                 let key = field(&upstream["id"]);
                 if !key.is_empty() && !seen.contains(key) && supports(upstream, model, path) {
                     seen.insert(key.to_owned());

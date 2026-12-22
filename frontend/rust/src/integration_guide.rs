@@ -17,6 +17,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ("scheduling", "注册调度模式与直接放行"),
     ("reference", "完整 API 索引与错误处理"),
     ("nodes", "节点注册与资源查询"),
+    ("token-images", "阿里云 Token Plan 图片生成与编辑"),
     ("application-backends", "为接入应用指定执行节点"),
     ("remote-ollama", "分节点后端"),
     ("lifecycle", "节点、应用、预算与停止的统一流程"),

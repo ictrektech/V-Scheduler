@@ -690,7 +690,7 @@ async fn configured_models(g: &Gateway, u: &mut Upstream) -> Api<Vec<Model>> {
             .is_ok_and(|r| matches!(r.status().as_u16(), 401 | 403));
         }
         if !response.status().is_success() {
-            if [404,405,501].contains(&response.status().as_u16()) {let rows=models_dev::fallback_models(g,u);if !rows.is_empty(){eprintln!("provider models endpoint unsupported; Models.dev metadata retained without account verification");return Ok(rows);}}
+            if [404,405,501].contains(&response.status().as_u16()) {let mut rows=models_dev::fallback_models(g,u);provider_runtime::token_images::enrich(u,&mut rows);if !rows.is_empty(){eprintln!("provider models endpoint unsupported; Models.dev metadata retained without account verification");return Ok(rows);}}
             return Err(Failure::upstream_http(response.status(), &u.id));
         }
         let value = read_json(response, 1 << 20).await?;
@@ -729,6 +729,7 @@ async fn configured_models(g: &Gateway, u: &mut Upstream) -> Api<Vec<Model>> {
                 u.detected_auth_mode = probe.effective_auth_mode();
             }
             enrich_ollama_models(g, u, &mut result).await;
+            provider_runtime::token_images::enrich(u,&mut result);
             return Ok(result);
         }
         let last = text(&value, "last_id");
@@ -822,6 +823,10 @@ fn probe_diagnosis(error: &Failure) -> Value {
 }
 
 async fn probe_model(g: &Gateway, u: &Upstream, model: &str) -> Api<()> {
+    if provider_runtime::token_images::normalize(u,&mut Model{id:model.into(),..Default::default()}) {
+        provider_runtime::token_images::call(g,u,model,false,json!({"prompt":"A mountain at sunrise","n":1}),&[],&[]).await?;
+        return Ok(());
+    }
     if u.protocol == "pi" {
         let response=provider_runtime::response(g,u,"chat",json!({"model":model,"max_tokens":1,"messages":[{"role":"user","content":"ping"}]})).await?;
         if !response.status().is_success(){return Err(provider_runtime::upstream_failure(response.status().as_u16(),"native provider model test failed"));}

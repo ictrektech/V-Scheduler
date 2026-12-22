@@ -31,7 +31,7 @@ fn request(input: &Value) -> Value {
         "messages" => json!({"model":model,"stream":stream,"max_tokens":1024,"messages":messages}),
         "completions" => json!({"model":model,"stream":stream,"prompt":text,"max_tokens":1024}),
         "embeddings" => json!({"model":model,"input":text}),
-        "images" | "videos" => json!({"model":model,"prompt":text}),
+        "images" | "edits" | "videos" => json!({"model":model,"prompt":text}),
         _ => json!({"model":model,"stream":stream,"messages":messages}),
     };
     if let Some(deployment) = input["deployment"]

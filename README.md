@@ -901,3 +901,28 @@ For offline use include both weights and images. Catalog-only entries stay in co
 Image Studio 的 SSH 后端由调度器自动邀请、启动和批准计算 Agent。同一目标共用一个 Agent。通过 GET /backend-deployments/{id} 查看 compute_agent，待后端 running 且 Agent ready 再登记模型。遇到 409 BACKEND_EXECUTOR_TARGET_NOT_READY 时保留已验证的 transfer_id，等就绪后重试。手动邀请仍需管理员批准，撤销后不会自动重新批准。
 
 The scheduler invites, starts and approves one shared compute Agent per Image Studio SSH target. Check compute_agent with GET /backend-deployments/{id}. Register models when the backend is running and the Agent is ready. On 409 BACKEND_EXECUTOR_TARGET_NOT_READY retain the verified transfer_id and retry when ready. Manual invitations require administrator approval. Revocation blocks automatic reapproval.
+
+## 阿里云 Token Plan 图片生成与编辑
+
+qwen-image-3.0-pro · wan2.7-image · wan2.7-image-pro · qwen-image-2.0 · qwen-image-2.0-pro
+
+在「模型与上游」添加云端上游，原生 Provider 选 Qwen Token Plan CN，保留默认地址并填写套餐 Key。已有上游请重新获取模型列表，勾选图片模型并保存。从「调用方式」复制实际模型名。目录仅供选择，权限以套餐为准。
+
+选择中国内地 Token Plan，填写套餐专用 Key。图片模型的联通测试会生成一张图片并消耗额度。千问 2.0 系列需要团队版。
+
+用有模型权限的网关 Key 作为 Bearer 凭据，套餐 Key 仅填在上游。生成和编辑都要传 model 和非空 prompt。编辑支持 image 或 images 传网址、图片 Data URI 或其数组，也可用 multipart/form-data 重复上传 image 或 image[]。整个请求最多 32 MiB。
+
+可选 size 支持 1024x1024、1024*1024 或 auto。n、seed、watermark、prompt_extend、negative_prompt 等可选参数也可写入 parameters 对象，顶层同名值优先。未填按模型默认值处理。同步返回 data[].url，请及时下载。仅支持 URL 输出，不支持流式或遮罩。
+
+400 检查提示词、参考图和模型参数，401/403 核对网关权限和套餐，413 缩小文件，429 等待额度恢复，502/504 先核实上游结果再重试，避免重复扣费。
+
+推理部署 → 节点监控 → 节点详情中可切换时间范围，查看各指标的最新采样值与趋势。不同磁盘、网卡用同色圆点和曲线对应。各图独立缩放，时间跨度按实际采样计算，监控 API 不变。
+
+```http
+POST /v1/images/generations
+{"model":"UPSTREAM/qwen-image-3.0-pro","prompt":"A mountain at sunrise","size":"1024x1024","n":1}
+POST /v1/images/edits
+{"model":"UPSTREAM/wan2.7-image","prompt":"Change the sky to sunset","image":"https://example.org/input.png"}
+```
+
+[Token Plan](https://docs.bailian.console.aliyun.com/zh/model-studio/token-plan-image-generation)

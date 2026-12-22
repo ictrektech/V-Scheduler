@@ -562,3 +562,28 @@ HTTP 200 with code=0 indicates success. Creation, update and detail return only 
 The scheduler invites, starts and approves one shared compute Agent per Image Studio SSH target. Check compute_agent with GET /backend-deployments/{id}. Register models when the backend is running and the Agent is ready. On 409 BACKEND_EXECUTOR_TARGET_NOT_READY retain the verified transfer_id and retry when ready. Manual invitations require administrator approval. Revocation blocks automatic reapproval.
 
 Deployment list and detail responses include nullable compute_agent with node_id, source (auto or manual), state and nullable last_error. States are deploying (starting), waiting (enrolling), pending (manual approval), approved (waiting for a valid heartbeat), ready (dispatchable) and failed (inspect last_error). Administrators can inspect the latest 100 automatic records including target_id, retry_at and updated_at in GET /management under compute_agents.
+
+## Alibaba Cloud Token Plan image generation and editing
+
+qwen-image-3.0-pro · wan2.7-image · wan2.7-image-pro · qwen-image-2.0 · qwen-image-2.0-pro
+
+Under Models and upstreams add a cloud upstream, select native provider Qwen Token Plan CN, keep its default URL and enter the plan key. For an existing upstream refresh the catalog, select image models and save. Copy the exact model name from the invocation examples. Catalog entries do not guarantee plan access.
+
+Use a mainland China Token Plan key. Testing an image model generates one image and consumes quota. Qwen Image 2.0 requires Team.
+
+Use a gateway Bearer key with model access. Store the plan key only on the upstream. Both calls require model and a nonempty prompt. Edits accept image or images as HTTP(S) URLs, image data URIs or arrays, or repeated multipart/form-data image or image[] files. The request limit is 32 MiB.
+
+Optional size accepts 1024x1024, 1024*1024 or auto. Put optional n, seed, watermark, prompt_extend and negative_prompt in parameters or at the top level. Top-level values win. Model defaults apply when omitted. Download temporary data[].url results promptly. Only synchronous URL output is supported, without streaming or masks.
+
+For 400 check prompt, references and parameters. For 401/403 check gateway permissions and plan access. Reduce file size for 413 and wait for quota for 429. Check the upstream result before retrying 502/504 to avoid duplicate charges.
+
+Open Inference deployment → Node monitoring → node details. Change the time range to see latest samples and trends. Match disks and interfaces by line and dot color. Each chart scales independently over the sampled interval. Monitoring APIs are unchanged.
+
+```http
+POST /v1/images/generations
+{"model":"UPSTREAM/qwen-image-3.0-pro","prompt":"A mountain at sunrise","size":"1024x1024","n":1}
+POST /v1/images/edits
+{"model":"UPSTREAM/wan2.7-image","prompt":"Change the sky to sunset","image":"https://example.org/input.png"}
+```
+
+[Token Plan](https://docs.bailian.console.aliyun.com/zh/model-studio/token-plan-image-generation)

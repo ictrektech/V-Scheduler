@@ -184,6 +184,7 @@
               </div>
               <div>
                 <div class="chat-box" id="pgChat"><div class="chat-empty">选择模型后开始对话</div></div>
+                <label id="pgEditLabel" hidden><span id="pgEditHint"></span><input id="pgEditFiles" type="file" multiple accept="image/jpeg,image/png,image/webp,image/bmp,image/gif"></label>
                 <div class="pg-input">
                   <textarea id="pgInput" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
                   <button class="btn primary" id="pgSend" onclick="app.pgSend()">发送</button>

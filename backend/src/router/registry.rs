@@ -860,6 +860,7 @@ pub(super) fn normalize_model(model: &mut Model) {
 /// Publish useful, conservative defaults for catalogs without metadata. Never
 /// advertise tools, vision or native Responses support merely from a provider name.
 pub(super) fn normalize_upstream_model(model: &mut Model, u: &Upstream) {
+    if super::provider_runtime::token_images::normalize(u,model){return;}
     if ocr::ollama_ocr_name(u, &model.id) {
         ocr::set_only(model);
     } else if u.protocol == "paddleocr" {

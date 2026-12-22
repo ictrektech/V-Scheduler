@@ -1010,6 +1010,15 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
     } else {
         "/chat/completions"
     };
+    if matches!(actual_suffix,"/images/generations"|"/images/edits") && provider_runtime::token_images::supports(&u) {
+        if method != axum::http::Method::POST { return Err(Failure::new(405,"POST required")); }
+        if let Some(lease)=exchange.lease.as_ref(){lease.begin();}
+        exchange.speed_started = Some(Instant::now());
+        let response=lease::guard(exchange.lease.as_ref(),provider_runtime::token_images::call(&g,&u,&native,actual_suffix=="/images/edits",value,&bytes,&parts)).await?;
+        exchange.status=response.status().as_u16();
+        g.registry.lock().unwrap().result(&u.id,response.status().is_success());
+        return finish_response(exchange,response,conversion).await;
+    }
     let mut rewritten = bytes.to_vec();
     if !parts.is_empty() {
         rewritten = rewrite_multipart(&bytes, &parts, &u, &native)?;

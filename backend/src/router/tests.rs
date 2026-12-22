@@ -3327,3 +3327,46 @@ async fn cross_node_ollama_live_inference_reaches_selected_executor() {
     assert_eq!(output["choices"][0]["message"]["content"].as_str().map(str::trim),Some("7"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn token_plan_image_gateway_roundtrip() {
+    let root=temp();
+    let server=Router::new().route("/api/v1/services/aigc/multimodal-generation/generation",post(|headers:HeaderMap,Json(body):Json<Value>|async move {
+        assert_eq!(headers["authorization"],"Bearer fixture");
+        assert_eq!(body["model"],"qwen-image-3.0-pro");
+        let parts=body["input"]["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(parts.last().unwrap()["text"],"mountain");
+        match parts.len(){
+            1=>assert_eq!(body["parameters"]["size"],"1024*1024"),
+            2=>assert_eq!(parts[0]["image"],"https://example.org/input.png"),
+            3=>{assert_eq!(parts[0]["image"],"data:image/png;base64,YWJj");assert_eq!(body["parameters"]["watermark"],false);}
+            _=>panic!()
+        }
+        Json(json!({"output":{"choices":[{"message":{"content":[{"image":"https://example.org/a.png"},{"image":"https://example.org/b.png"}]}}]},"usage":{"image_count":2}}))
+    }));
+    let listener=tokio::net::TcpListener::bind("127.0.0.2:0").await.unwrap();
+    let address=listener.local_addr().unwrap();
+    let task=tokio::spawn(async move {axum::serve(listener,server).await.unwrap();});
+    let g=gateway(&root,Router::new());
+    let mut u=manage::normalize(&json!({"name":"Plan","kind":"cloud","protocol":"pi","provider":"qwen-token-plan-cn","base_url":format!("http://{address}/compatible-mode/v1"),"api_key":"fixture","visibility":"private"})).unwrap();
+    u.id="plan".into();u.model_prefix="plan".into();u.owner="alice".into();u.healthy=true;u.source="api".into();
+    let rows=manage::models(&g,&u).await.unwrap();
+    assert_eq!(rows.iter().filter(|m|m.capabilities.contains(&"image_edit".to_string())).count(),5);
+    g.registry.lock().unwrap().put(u,rows);
+    let id="plan/qwen-image-3.0-pro";
+    let file="--x\r\nContent-Disposition: form-data; name=\"image[]\"; filename=\"i.png\"\r\nContent-Type: image/png\r\n\r\nabc\r\n";
+    for (path,mime,body) in [
+        ("generations","application/json",json!({"model":id,"prompt":"mountain","size":"1024x1024"}).to_string()),
+        ("edits","application/json",json!({"model":id,"prompt":"mountain","image":"https://example.org/input.png"}).to_string()),
+        ("edits","multipart/form-data; boundary=x",format!("--x\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{id}\r\n--x\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nmountain\r\n--x\r\nContent-Disposition: form-data; name=\"watermark\"\r\n\r\nfalse\r\n{file}{file}--x--\r\n"))
+    ]{
+        let req=||axum::http::Request::builder().method("POST").uri(format!("/v1/images/{path}")).header("content-type",mime).header("authorization","Bearer caller").body(Body::from(body.clone())).unwrap();
+        let res=proxy::handle(g.clone(),principal("alice"),req()).await.unwrap();
+        let value:Value=serde_json::from_slice(&axum::body::to_bytes(res.into_body(),4096).await.unwrap()).unwrap();
+        assert_eq!(value["data"][1]["url"],"https://example.org/b.png");
+        assert_eq!(value["usage"]["image_count"],2);
+        assert!(proxy::handle(g.clone(),principal("bob"),req()).await.is_err());
+    }
+    task.abort();
+    std::fs::remove_dir_all(root).unwrap();
+}
