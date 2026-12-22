@@ -26,7 +26,9 @@ const DOCS: &[(&str, &str, bool)] = &[
     ("weight-transfer", "跨节点模型权重传输", true),
 ];
 const NODE_TABS: &[(&str, &str)] = &[
-    ("nodes", "节点与权限"),
+    ("nodes", "节点概览"),
+    ("permissions", "节点与权限"),
+    ("integrations", "应用统一接入"),
     ("backends", "应用后端"),
     ("ollama", "分节点后端"),
 ];

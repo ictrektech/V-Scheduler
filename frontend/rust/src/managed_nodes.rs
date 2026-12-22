@@ -181,6 +181,31 @@ fn update_inventory(event: &Value, state: &mut Value, effects: &mut Vec<Value>) 
     let result = &event["value"];
     if event["ok"] == true && result["items"].is_array() {
         let primary = &result["primary_node_id"];
+        state["primary"] = items(&result["items"])
+            .iter()
+            .find(|row| {
+                row["access_mode"] == "local" || (!primary.is_null() && row["id"] == *primary)
+            })
+            .cloned()
+            .unwrap_or_default();
+        if let Some(pending) = state["power"].as_object_mut() {
+            pending.retain(|id, op| {
+                items(&result["items"]).iter().any(|row| {
+                    row["id"] == id.as_str()
+                        && row["status"] == "online"
+                        && row["last_checked_at"] == op["checked"]
+                })
+            });
+        }
+        if result["can_manage"] == true {
+            request(
+                effects,
+                "inference/runtime/health",
+                "GET",
+                None,
+                json!({"type":"power_health","revision":event["revision"]}),
+            );
+        }
         state["nodes"] = json!(
             items(&result["items"])
                 .iter()
@@ -256,6 +281,68 @@ fn handle(
         }
         "inventory" if event["revision"] == state["inventory_revision"] => {
             update_inventory(event, state, effects)
+        }
+        "power_health" if event["revision"] == state["inventory_revision"] => {
+            state["power_ready"] = json!(event["ok"] == true && event["value"]["ready"] == true);
+        }
+        "shutdown" | "reboot" | "power_confirmed"
+            if manage && !busy && state["power_ready"] == true =>
+        {
+            let confirmed = action == "power_confirmed";
+            let key = if confirmed {
+                &event["node_id"]
+            } else {
+                &event["value"]
+            };
+            let id = field(key);
+            let op = if confirmed {
+                field(&event["operation"])
+            } else {
+                action
+            };
+            let target = if state["primary"]["id"] == id {
+                &state["primary"]
+            } else {
+                node(state, key)
+            };
+            if id.is_empty()
+                || !matches!(op, "shutdown" | "reboot")
+                || target["status"] != "online"
+                || !state["power"][id].is_null()
+            {
+                return;
+            }
+            if !confirmed {
+                let zh = state["locale_zh"] == true;
+                let verb = if op == "shutdown" {
+                    localized(zh, "关机", "Shut down")
+                } else {
+                    localized(zh, "重启", "Restart")
+                };
+                let name = field(&target["name"]);
+                let host = field(&target["host"]);
+                let warning = if target["access_mode"] == "local" {
+                    localized(
+                        zh,
+                        "主节点操作会中断调度服务。",
+                        "This will interrupt the scheduler on the primary node.",
+                    )
+                } else {
+                    ""
+                };
+                effects.push(json!({"kind":"confirm","text":format!("{verb} {name} ({host})? {warning}"),"event":{"type":"power_confirmed","operation":op,"node_id":id}}));
+            } else if event["ok"] == true {
+                let pending = json!({"op":op,"checked":target["last_checked_at"]});
+                state["power"][id] = pending;
+                start_mutation(state);
+                request(
+                    effects,
+                    &format!("inference/runtime/nodes/{}/power", encode_path_segment(id)),
+                    "POST",
+                    Some(json!({"action":op,"force":false})),
+                    json!({"type":"mutation","operation":"power","node_id":id}),
+                );
+            }
         }
         "add" | "edit" if manage && !busy => {
             state["edit"] = if action == "add" {
@@ -345,6 +432,7 @@ fn handle(
                 return;
             }
             let path = endpoint(target);
+
             if action == "remove" {
                 let name = field(&target["name"]);
                 let question = if state["locale_zh"] == true {
@@ -356,6 +444,9 @@ fn handle(
                     "event":{"type":"remove_confirmed","node_id":target["id"]}}));
             } else if action != "remove_confirmed" || event["ok"] == true {
                 start_mutation(state);
+                if action == "rescan" {
+                    state["checking"] = id.clone();
+                }
                 if action == "remove_confirmed" {
                     request(
                         effects,
@@ -376,6 +467,10 @@ fn handle(
             }
         }
         "mutation" => {
+            state["checking"] = Value::Null;
+            if event["operation"] == "power" && event["ok"] != true {
+                state["power"][field(&event["node_id"])] = Value::Null;
+            }
             if event["ok"] == true {
                 match field(&event["operation"]) {
                     "save" => {
@@ -408,6 +503,10 @@ fn handle(
 
 fn describe(code: &str, zh: bool) -> &'static str {
     let (cn, en) = match code {
+        "NODE_HAS_SCHEDULER_WORK" => (
+            "节点有调度任务，请先停止任务再操作。",
+            "Stop active scheduler work before using power controls.",
+        ),
         "NODE_MODEL_HUB_PROFILE_MISMATCH" => (
             "所选 Profile 与实际节点或 Model Hub 不匹配。请核对 Profile。",
             "The selected Profile does not match the node or its Model Hub. Check the Profile.",
@@ -694,54 +793,85 @@ fn render_node(html: &mut String, entry: &Value, state: &Value, zh: bool, cluste
         .unwrap();
         return;
     }
-    let status = if entry["status"] == "online" {
-        l("在线", "Online")
-    } else {
-        l("离线", "Offline")
-    };
-    write!(html, "<small>{status}").unwrap();
+    let id = field(&entry["id"]);
+    let primary = entry["id"] == state["primary"]["id"];
+    let pending = state["power"][id]["op"].as_str();
+    let badge = crate::inference_nodes::power_badge(
+        entry,
+        pending,
+        state["checking"] == id,
+        if zh {
+            |cn, _| escape_markup(cn)
+        } else {
+            |_, en| escape_markup(en)
+        },
+    );
+    if primary {
+        html.push_str(l("主节点（本机）", "Primary node (local)"));
+    }
+    write!(html, " {badge}<small>").unwrap();
     if let Some(code) = entry["connection_error"]
         .as_str()
         .filter(|code| !code.is_empty())
     {
         write!(html, " · {}", describe(code, zh)).unwrap();
     }
-    let weights = if entry["app_model_hub_local"] == true {
-        l(
-            "模型权重：目标节点 Model Hub",
-            "Model weights: target Model Hub",
-        )
-    } else if entry["app_model_hub_nfs"] == false {
-        l("模型权重：直接复制", "Model weights: copy")
-    } else {
-        l("模型权重：优先 NFS", "Model weights: prefer NFS")
-    };
-    write!(html, "</small><small>{weights}</small>").unwrap();
-    if items(&state["cluster"])
-        .iter()
-        .any(|member| member["ssh_node_id"] == entry["id"])
-    {
+    html.push_str("</small></div><div class=\"node-actions\">");
+    if state["manage"] == true {
+        let busy = state["busy"] == true;
+        let blocked = busy
+            || pending.is_some()
+            || entry["status"] != "online"
+            || state["power_ready"] != true;
+        if !primary {
+            button(html, l("重新扫描", "Rescan"), "rescan", id, busy);
+        }
+        button(html, l("关机", "Shut down"), "shutdown", id, blocked);
+        button(html, l("重启", "Restart"), "reboot", id, blocked);
+    }
+    if !primary {
         write!(
             html,
-            "<small>{}</small>",
-            l("VOS 集群成员", "VOS cluster member")
+            r#"<details data-disclosure="node-{}"><summary>{}</summary>"#,
+            escape_markup(id),
+            l("更多", "More")
         )
         .unwrap();
+        let weights = if entry["app_model_hub_local"] == true {
+            l(
+                "模型权重：目标节点 Model Hub",
+                "Model weights: target Model Hub",
+            )
+        } else if entry["app_model_hub_nfs"] == false {
+            l("模型权重：直接复制", "Model weights: copy")
+        } else {
+            l("模型权重：优先 NFS", "Model weights: prefer NFS")
+        };
+        write!(html, "<small>{weights}</small>").unwrap();
+        if items(&state["cluster"])
+            .iter()
+            .any(|member| member["ssh_node_id"] == entry["id"])
+        {
+            write!(
+                html,
+                "<small>{}</small>",
+                l("VOS 集群成员", "VOS cluster member")
+            )
+            .unwrap();
+        }
+
+        if state["manage"] == true {
+            for (action, cn, en) in [
+                ("edit", "编辑", "Edit"),
+                ("runtime", "验证容器运行", "Check container runtime"),
+                ("remove", "移除", "Remove"),
+            ] {
+                button(html, l(cn, en), action, id, state["busy"] == true);
+            }
+        }
+        html.push_str("</details>");
     }
     html.push_str("</div>");
-    if state["manage"] == true {
-        html.push_str(r#"<div class="node-actions">"#);
-        let id = field(&entry["id"]);
-        for (action, cn, en) in [
-            ("edit", "编辑", "Edit"),
-            ("rescan", "重新扫描", "Rescan"),
-            ("runtime", "验证容器运行", "Check container runtime"),
-            ("remove", "移除", "Remove"),
-        ] {
-            button(html, l(cn, en), action, id, state["busy"] == true);
-        }
-        html.push_str("</div>");
-    }
     html.push_str("</div>");
 }
 
@@ -750,7 +880,7 @@ fn render(state: &Value, zh: bool) -> String {
     let list_failed = state["failures"].as_u64().unwrap_or_default() >= 2;
     let mut html = format!(
         r#"<section class="section panel compute-nodes"><div class="section-head"><h2>{}</h2>"#,
-        l("SSH 算力节点", "SSH compute nodes")
+        l("节点概览", "Node overview")
     );
     if state["manage"] == true {
         button(
@@ -851,7 +981,22 @@ fn render(state: &Value, zh: bool) -> String {
             ],
         );
     }
-    if loaded && !list_failed && ssh.is_empty() && cluster.is_empty() {
+    if state["manage"] == true && state["power_ready"] == false {
+        write!(
+            html,
+            "<p>{}</p>",
+            l(
+                "推理运行时未启用或未就绪，暂不可关机或重启。",
+                "Shutdown and restart require an enabled, ready inference runtime."
+            )
+        )
+        .unwrap();
+    }
+    if state["primary"].is_object() {
+        render_node(&mut html, &state["primary"], state, zh, false);
+    }
+    if state["primary"].is_null() && loaded && !list_failed && ssh.is_empty() && cluster.is_empty()
+    {
         write!(
             html,
             "<p>{}</p>",
@@ -862,8 +1007,18 @@ fn render(state: &Value, zh: bool) -> String {
     for node in ssh {
         render_node(&mut html, node, state, zh, false);
     }
-    for node in cluster {
-        render_node(&mut html, node, state, zh, true);
+    if !cluster.is_empty() {
+        write!(
+            html,
+            r#"<details data-disclosure="unbound"><summary>{} ({})</summary>"#,
+            l("未绑定 SSH 的集群成员", "Members without SSH binding"),
+            cluster.len()
+        )
+        .unwrap();
+        for node in cluster {
+            render_node(&mut html, node, state, zh, true);
+        }
+        html.push_str("</details>");
     }
     html.push_str("</section>");
     html
@@ -876,6 +1031,36 @@ mod tests {
     fn view(state: Value, event: Value) -> Value {
         update(json!({"state":state,"event":event,"context":{"locale":"en","visible":true,"now":1000}})
             .to_string().as_bytes())
+    }
+
+    #[test]
+    fn power_controls_require_live_managed_target() {
+        let mut state = json!({"manage":true,"loaded":true,"visible":true,"power_ready":true,
+          "nodes":[{"id":"worker","status":"offline"}],"primary":{"id":"p","name":"Head","access_mode":"local","status":"online"}});
+        let offline = view(state.clone(), json!({"type":"shutdown","value":"worker"}));
+        assert!(items(&offline["effects"]).is_empty());
+        assert!(field(&offline["html"]).contains("shutdown:worker\" disabled"));
+        let confirm = view(state.clone(), json!({"type":"reboot","value":"p"}));
+        let mut event = confirm["effects"][0]["event"].clone();
+        assert!(field(&confirm["effects"][0]["text"]).contains("interrupt"));
+        event["ok"] = json!(true);
+        let sent = view(state.clone(), event.clone());
+        assert_eq!(
+            sent["effects"][0]["path"],
+            "inference/runtime/nodes/p/power"
+        );
+        assert_eq!(
+            sent["effects"][0]["body"],
+            json!({"action":"reboot","force":false})
+        );
+        assert!(field(&sent["html"]).contains("Restarting"));
+        state["power_ready"] = json!(false);
+        assert!(items(&view(state.clone(), event.clone())["effects"]).is_empty());
+        state["manage"] = json!(false);
+        state["power_ready"] = json!(true);
+        let viewer = view(state, event);
+        assert!(items(&viewer["effects"]).is_empty());
+        assert!(!field(&viewer["html"]).contains("shutdown:worker"));
     }
 
     #[test]

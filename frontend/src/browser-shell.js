@@ -271,7 +271,7 @@ export function mountScheduler(root,browserRust){
   slot('ollama',page==='nodes'&&canManage&&state.nodeTab==='ollama'?'ollama':null,host=>mountRemoteOllama(host,env))
   slot('backends',page==='nodes'&&canManage&&state.nodeTab==='backends'?'backends':null,host=>mountBackends(host,env))
   slot('managed',page==='nodes'&&status.connected?'managed':null,host=>mountManagedNodes(host,env),env.managedVisible())
-  slot('nodes',page==='nodes'&&canManage&&state.nodeTab==='nodes'?'nodes':null,host=>mountNodeManagement(host,env))
+  slot('nodes',page==='nodes'&&canManage&&['permissions','integrations'].includes(state.nodeTab)?state.nodeTab:null,host=>mountNodeManagement(host,env,state.nodeTab))
   const mode=canManage&&(page==='inference'||page==='images')?'inference':canManage&&page==='image-hub'?'image-hub':null
   slot('runtime',mode,host=>mountRuntime(host,env,mode))
   slot('images',status.connected&&page==='images'?'images':null,

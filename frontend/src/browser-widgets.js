@@ -243,21 +243,23 @@ export function mountRemoteOllama(parent,env){
   },
  },'remote-ollama-view')
 }
-export function mountNodeManagement(parent,env){
- const integrations=mountView(parent,'application_integrations',{
-  async request(path,body,method){
-   try{return await env.request(path,body,method)}
-   catch(error){throw path==='integrations'&&isTemporaryReadFailure(error)?new Error(''):displayError(error)}
-  },
-  notify(name,value){if(name==='start-tokens')integrations.dispatch({type:'tokens',value:{target:value,key:randomKey(32),execution_token:randomKey(32)}})},
-  detailErrors:true,translate:env.translate,pollMs:5000,
- })
- const view=mountView(parent,'node_management',{
+export function mountNodeManagement(parent,env,tab){
+ if(tab==='integrations'){
+  const integrations=mountView(parent,'application_integrations',{
+   async request(path,body,method){
+    try{return await env.request(path,body,method)}
+    catch(error){throw path==='integrations'&&isTemporaryReadFailure(error)?new Error(''):displayError(error)}
+   },
+   notify(name,value){if(name==='start-tokens')integrations.dispatch({type:'tokens',value:{target:value,key:randomKey(32),execution_token:randomKey(32)}})},
+   detailErrors:true,translate:env.translate,pollMs:5000,
+  })
+  return integrations
+ }
+ return mountView(parent,'node_management',{
   request:env.request,translate:env.translate,pollMs:5000,dateLocale:env.locale,errorMessage:userErrorMessage,errorFlags:authFlags,
   context:()=>({nodes:env.nodes(),now:Date.now(),...timestamps(env.nodes())}),
   notify(name){if(name==='refresh')env.refresh();else if(name==='inference')env.openPage('inference')},
  },'controller-node-view')
- return {...view,localize(){integrations.localize();view.localize()},dispose(){integrations.dispose();view.dispose()}}
 }
 
 function mountActivity(parent,env){

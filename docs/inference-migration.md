@@ -54,6 +54,10 @@ Administrators can open **Resources and tasks → Execution resources** for the 
 
 ## ModelInfer 本机节点、部署文件和电源 / Local nodes, deployment files and power
 
+打开「节点管理 → 节点概览」查看主节点和 SSH 节点。绿色表示在线，橙色表示准备或电源操作进行中，红色表示离线或关机。管理员可在推理运行时就绪时对在线节点执行关机或重启，确认前请核对节点名称和地址。主节点关机会中断调度。有任务时先停止任务，不会自动强制关机。展开「更多」查看权重来源、编辑连接、验证容器运行或移除 SSH 节点。未绑定 SSH 的成员默认折叠。审批和事件在「节点与权限」，应用授权在「应用统一接入」。沿用现有节点查询和电源 API。
+
+Open Node Management → Node overview to see the primary and SSH nodes. Green indicates online, amber indicates preparation or a power operation, and red indicates offline or powered off. Administrators can shut down or restart online nodes when the inference runtime is ready. Check the name and address before confirming. Shutting down the primary interrupts scheduling. Stop active work first. The overview never forces shutdown. Expand More for the weight source, connection settings, container checks or removal. Unbound members are collapsed by default. Use Nodes and permissions for approvals and events, and Application integration for application access. Node and power APIs are unchanged.
+
 在「推理部署 → 节点监控」查看列表或节点详情。绿色表示已开机且在线，橙色表示正在检测连接、关机或重启，红色表示离线或已关机。离线也可能是网络中断。只有在线节点可点「关机」或「重启」。指令下发后等待下一次连接检测，恢复网络或开机后可点「测试连接」更新状态。颜色和按钮限制仅用于界面，节点查询和电源 API 不变。
 
 Open Inference Deployments → Node Monitoring and check the list or node details. Green means online. Amber indicates a connection check, shutdown or restart in progress. Red means offline or powered off. Network loss can also cause an offline status. Shut down and Restart are available only for online nodes. After sending a command, wait for the next connectivity check. After restoring connectivity or power, click Test connection to refresh the status. These indicators and button restrictions apply only to the UI. The node and power APIs are unchanged.

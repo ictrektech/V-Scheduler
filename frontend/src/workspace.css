@@ -194,3 +194,6 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 .shell .infer-power-pending { color:#874300; background:#fff0ce }
 .shell .infer-power-off { color:#ac2331; background:#ffe7ea }
 .shell button:is([data-action="shutdown"],[data-action="reboot"]):disabled { opacity:.45; cursor:not-allowed; box-shadow:none }
+.shell .compute-node details summary, .shell .compute-nodes > details summary { cursor:pointer; padding:8px; font-weight:600 }
+.shell .compute-node details[open] { padding:0 10px 10px; border-radius:10px; background:#f4f7fc; color:#243651 }
+.shell .compute-node details[open] button { margin:8px 4px 0 0 }

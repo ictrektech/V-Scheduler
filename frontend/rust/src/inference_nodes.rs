@@ -60,6 +60,27 @@ fn request(path: &str, method: &str, body: Option<Value>, event: Value) -> Value
     }
     effect
 }
+pub(crate) fn power_badge(row: &Value, pending: Option<&str>, checking: bool, l: Labels) -> String {
+    let (tone, label) = match field(&row["status"]) {
+        _ if checking => (
+            "pending",
+            l("准备中 · 检测连接", "Preparing · checking connection"),
+        ),
+        "online" => match pending {
+            Some("shutdown") => ("pending", l("关机中", "Shutting down")),
+            Some(_) => ("pending", l("重启中", "Restarting")),
+            None => ("on", l("已开机 · 在线", "Online")),
+        },
+        "offline" => ("off", l("离线 / 可能已关机", "Offline / possibly off")),
+        "shutdown" | "powered_off" | "off" => ("off", l("已关机", "Powered off")),
+        "starting" | "pending" | "preparing" => ("pending", l("准备中", "Preparing")),
+        "stopping" | "shutting_down" => ("pending", l("关机中", "Shutting down")),
+        "rebooting" => ("pending", l("重启中", "Restarting")),
+        "" | "unknown" => ("pending", l("待检测", "Awaiting check")),
+        other => ("pending", esc(other)),
+    };
+    format!(r#"<span class="infer-power infer-power-{tone}">{label}</span>"#)
+}
 impl State {
     fn reconcile_power(&mut self) {
         self.power.retain(|id, (_, checked)| {
@@ -74,25 +95,12 @@ impl State {
         row["status"] == "online" && !self.power.contains_key(field(&row["id"]))
     }
     fn badge(&self, row: &Value, l: Labels) -> String {
-        let (tone, label) = match field(&row["status"]) {
-            _ if !self.checking.is_empty() && row["id"] == self.checking => (
-                "pending",
-                l("准备中 · 检测连接", "Preparing · checking connection"),
-            ),
-            "online" => match self.power.get(field(&row["id"])) {
-                Some((op, _)) if op == "shutdown" => ("pending", l("关机中", "Shutting down")),
-                Some(_) => ("pending", l("重启中", "Restarting")),
-                None => ("on", l("已开机 · 在线", "Online")),
-            },
-            "offline" => ("off", l("离线 / 可能已关机", "Offline / possibly off")),
-            "shutdown" | "powered_off" | "off" => ("off", l("已关机", "Powered off")),
-            "starting" | "pending" | "preparing" => ("pending", l("准备中", "Preparing")),
-            "stopping" | "shutting_down" => ("pending", l("关机中", "Shutting down")),
-            "rebooting" => ("pending", l("重启中", "Restarting")),
-            "" | "unknown" => ("pending", l("待检测", "Awaiting check")),
-            other => ("pending", esc(other)),
-        };
-        format!(r#"<span class="infer-power infer-power-{tone}">{label}</span>"#)
+        power_badge(
+            row,
+            self.power.get(field(&row["id"])).map(|(op, _)| op.as_str()),
+            !self.checking.is_empty() && row["id"] == self.checking,
+            l,
+        )
     }
     fn page(&self) -> u64 {
         self.page.max(1)
