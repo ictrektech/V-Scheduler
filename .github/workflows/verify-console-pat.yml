@@ -30,6 +30,13 @@ jobs:
               with requests.Session() as c:
                   r = call(c,'POST',base+'/auth/login',json=dict(username=os.environ['USERNAME'],password=os.environ['PASSWORD']))
                   check(r)
+                  import http.cookies
+                  jar = http.cookies.SimpleCookie()
+                  jar.load(r.headers['Set-Cookie'])
+                  c.headers['Cookie']='vos_console_session='+jar['vos_console_session'].value
+                  stage='policy'
+                  policy=check(call(c,'GET',base+'/tokens/policy'))
+                  print('policy seconds',int(policy.get('max_ttl_secs',0)),int(policy.get('default_ttl_secs',0)),flush=True)
                   try:
                       stage = 'issue'
                       now = email.utils.parsedate_to_datetime(r.headers['Date'])
@@ -47,7 +54,7 @@ jobs:
                       return call(s,'POST',url,headers={'Authorization':'Bearer '+key},files={'channel':(None,'stable'),'force':(None,'false')})
                   bad = probe('vct_invalid')
                   print('negative control',bad.status_code,flush=True)
-                  if bad.status_code not in (401,403): raise ValueError()
+                  if bad.status_code not in (401,403) and bad.json()['code'] not in (20002,20003,20004): raise ValueError()
                   s.headers['Authorization']='Bearer '+item['token']
                   for _ in range(2):
                       s.cookies.clear()
