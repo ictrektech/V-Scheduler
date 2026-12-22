@@ -212,7 +212,7 @@ async fn backup(db: &PgPool, o: &Options, out: &File, work: &FsPath, j: &Job) ->
     for (id, m) in store().entries("models")?.as_object().context("models")? {
         j.begin(id);
         let source = m["source"].as_str().context("source")?;
-        let mut meta = json!({"model":id,"source":source,"revision":m["revision"]});
+        let mut meta = json!({"model":id,"source":source,"revision":m["revision"],"files":m["files"],"name":m["name"]});
         if o.weights == "bundle" && m["status"] == "ready" {
             let p = plan(id, source)?;
             meta["manifest"] = json!(p.manifest);
@@ -337,7 +337,7 @@ async fn restore(db: &PgPool, o: &Options, work: &FsPath, j: &Job) -> Result<()>
             j.begin(id);
             if files.is_empty() {
                 let t = crate::modelhub::recover_download(
-                    json!({"source":meta["source"],"model_id":id}),
+                    json!({"source":meta["source"],"model_id":id,"force":true,"files":meta["files"],"name":meta["name"]}),
                 )
                 .await?;
                 loop {
