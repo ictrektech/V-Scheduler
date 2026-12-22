@@ -9,6 +9,8 @@ mod host_resources;
 mod inference_images;
 #[path = "scheduler-node-manager/ollama_nodes.rs"]
 mod ollama_nodes;
+#[path = "scheduler-node-manager/compute_agent.rs"]
+mod compute_agent;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
@@ -104,6 +106,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/nodes/{id}/runtime", post(runtime))
         .route("/nodes/{id}/inference-images", post(inference_images::handle))
         .route("/nodes/{id}/application-backend", post(application_backend))
+        .route("/nodes/{id}/compute-agent", post(compute_agent::handle))
         .route("/nodes/{id}/application-backend/channel", post(application_backend_channel))
         .route("/nodes/{id}/application-model-hub/{operation}", post(application_model_hub))
         .route("/ollama-bundle-progress", get(ollama_nodes::progress))

@@ -895,3 +895,9 @@ Administrators can open Backup and restore in the drawer. Save the encrypted .vs
 For offline use include both weights and images. Catalog-only entries stay in configuration. Install a compatible app and database, stop workloads, back up the target and reserve staging space. Upload a trusted archive or select a public file. Choose archive first with online fallback, download again, skip or import images from the primary host. Images go to the primary registry for distribution at deployment. Matching records and files are replaced. Previously imported assets may remain after failures. Review item progress, restart the app, restore omitted credentials and check nodes and paths before starting deployments. Remove staged files after verification.
 
 [API reference / 接口说明](docs/api-reference.md#备份与恢复--backup-and-restore) · VOS Bearer admin · `/api/com.ictrek.v-scheduler/scheduler/api/v1/backups`
+
+## Image Studio SSH Agent
+
+Image Studio 的 SSH 后端由调度器自动邀请、启动和批准计算 Agent。同一目标共用一个 Agent。通过 GET /backend-deployments/{id} 查看 compute_agent，待后端 running 且 Agent ready 再登记模型。遇到 409 BACKEND_EXECUTOR_TARGET_NOT_READY 时保留已验证的 transfer_id，等就绪后重试。手动邀请仍需管理员批准，撤销后不会自动重新批准。
+
+The scheduler invites, starts and approves one shared compute Agent per Image Studio SSH target. Check compute_agent with GET /backend-deployments/{id}. Register models when the backend is running and the Agent is ready. On 409 BACKEND_EXECUTOR_TARGET_NOT_READY retain the verified transfer_id and retry when ready. Manual invitations require administrator approval. Revocation blocks automatic reapproval.

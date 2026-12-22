@@ -841,3 +841,9 @@ Under the password fields, click either label to toggle it independently. Includ
 | PUT | `/backups/{id}` | id 为上传 UUID，offset 从 0 开始按返回的偏移量顺序追加，每块最多 4 MiB，最后一块传 finish=true 得到 file。无整包大小和总时长限制。 Use upload UUID and exact offset from zero. Send up to 4 MiB per PUT, finish=true on the last chunk. No overall limit. Use returned file for restore. |
 | GET | `/backups/{id}` | id 使用含扩展名的文件名，公共目录另传 folder，支持 Range 分段下载和 206 响应。 Use the file name including extension and optional folder. Supports Range and 206 partial content. |
 | DELETE | `/backups/{id}` | 仅删除应用暂存区内 UUID 命名的 .vsb、.tar 或 .part，公共目录文件请在文件管理中删除。 Use the staged UUID file name including .vsb, .tar or .part. Public files are excluded. |
+
+## Image Studio SSH Agent
+
+Image Studio 的 SSH 后端由调度器自动邀请、启动和批准计算 Agent。同一目标共用一个 Agent。通过 GET /backend-deployments/{id} 查看 compute_agent，待后端 running 且 Agent ready 再登记模型。遇到 409 BACKEND_EXECUTOR_TARGET_NOT_READY 时保留已验证的 transfer_id，等就绪后重试。手动邀请仍需管理员批准，撤销后不会自动重新批准。
+
+部署列表与详情的 compute_agent 未接入时为 null，否则包含 node_id、source（auto 或 manual）、state 和可空的 last_error。deploying 为部署中，waiting 等待注册，pending 待人工批准，approved 待有效心跳，ready 可调度，failed 请检查错误。管理员通过 GET /management 的 compute_agents 查看最近 100 条自动接入记录及 target_id、retry_at、updated_at。

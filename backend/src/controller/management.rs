@@ -232,6 +232,72 @@ pub(super) struct EnrollmentRequest {
 fn enrollment_ttl() -> i64 {
     900
 }
+pub(super) struct IssuedEnrollment {
+    pub id: String,
+    pub node_id: String,
+    pub enrollment_token: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+pub(super) async fn issue_enrollment(
+    a: &App,
+    p: &Principal,
+    node_id: &str,
+    ttl_seconds: i64,
+    discovery_source: &str,
+    discovery_id: &str,
+    require_fresh_inventory: bool,
+) -> Api<IssuedEnrollment> {
+    if !identifier(node_id) || !(60..=86400).contains(&ttl_seconds) {
+        return Err(invalid());
+    }
+    if !discovery_source.is_empty() || !discovery_id.is_empty() {
+        if discovery_source != "modelinfer" || !identifier(discovery_id) {
+            return Err(invalid());
+        }
+        if require_fresh_inventory {
+            let found:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vrs_observations o,jsonb_array_elements(CASE WHEN jsonb_typeof(o.data)='array' THEN o.data ELSE '[]'::jsonb END) entry WHERE o.id='modelinfer:inventory' AND o.last_error IS NULL AND o.observed_at>now()-interval '90 seconds' AND entry->>'id'=$1)").bind(discovery_id).fetch_one(&a.db).await.map_err(unavailable)?;
+            if !found {
+                return Err(conflict("DISCOVERY_SOURCE_NOT_FRESH"));
+            }
+        }
+        let bound:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vrs_worker_registrations r JOIN vrs_enrollments e ON e.id=r.enrollment_id WHERE e.discovery_source=$1 AND e.discovery_id=$2 AND r.node_id<>$3 AND r.state<>'revoked')").bind(discovery_source).bind(discovery_id).bind(node_id).fetch_one(&a.db).await.map_err(unavailable)?;
+        if bound {
+            return Err(conflict("DISCOVERY_NODE_ALREADY_BOUND"));
+        }
+    }
+    let _guard = a.voice_config.management_lock.lock().await;
+    if a.voice_config.is_static_node(node_id) {
+        return Err(conflict("NODE_ID_ALREADY_EXISTS"));
+    }
+    let mut tx = a.db.begin().await.map_err(unavailable)?;
+    let state: Option<String> = sqlx::query_scalar(
+        "SELECT state FROM vrs_worker_registrations WHERE node_id=$1 FOR UPDATE",
+    )
+    .bind(node_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    if state.is_some_and(|s| s != "revoked") {
+        return Err(conflict("NODE_ID_ALREADY_EXISTS"));
+    }
+    idle_node(&mut tx, node_id).await?;
+    // Only the newest outstanding invitation for an ID may be consumed.
+    sqlx::query("UPDATE vrs_enrollments SET revoked_at=now() WHERE node_id=$1 AND used_at IS NULL AND revoked_at IS NULL").bind(node_id).execute(&mut *tx).await.map_err(unavailable)?;
+    let token = secret();
+    let id = Uuid::new_v4().to_string();
+    let expires:DateTime<Utc>=sqlx::query_scalar("INSERT INTO vrs_enrollments(id,node_id,token_hash,expires_at,discovery_source,discovery_id) VALUES($1,$2,$3,now()+$4*interval '1 second',$5,$6) RETURNING expires_at")
+        .bind(&id).bind(node_id).bind(hash(&token)).bind(ttl_seconds).bind(discovery_source).bind(discovery_id).fetch_one(&mut *tx).await.map_err(unavailable)?;
+    audit(&mut tx, p, "enrollment.created", node_id).await?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(IssuedEnrollment {
+        id,
+        node_id: node_id.to_owned(),
+        enrollment_token: token,
+        expires_at: expires,
+    })
+}
+
 pub(super) async fn enrollment(
     State(a): State<App>,
     h: HeaderMap,
@@ -239,49 +305,22 @@ pub(super) async fn enrollment(
 ) -> Api<Response> {
     let p = auth(&a, &h).await?;
     require(&p, "admin")?;
-    if !identifier(&b.node_id) || !(60..=86400).contains(&b.ttl_seconds) {
-        return Err(invalid());
-    }
-    if !b.discovery_source.is_empty() || !b.discovery_id.is_empty() {
-        if b.discovery_source != "modelinfer" || !identifier(&b.discovery_id) {
-            return Err(invalid());
-        }
-        let found:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vrs_observations o,jsonb_array_elements(CASE WHEN jsonb_typeof(o.data)='array' THEN o.data ELSE '[]'::jsonb END) entry WHERE o.id='modelinfer:inventory' AND o.last_error IS NULL AND o.observed_at>now()-interval '90 seconds' AND entry->>'id'=$1)").bind(&b.discovery_id).fetch_one(&a.db).await.map_err(unavailable)?;
-        if !found {
-            return Err(conflict("DISCOVERY_SOURCE_NOT_FRESH"));
-        }
-        let bound:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vrs_worker_registrations r JOIN vrs_enrollments e ON e.id=r.enrollment_id WHERE e.discovery_source=$1 AND e.discovery_id=$2 AND r.node_id<>$3 AND r.state<>'revoked')").bind(&b.discovery_source).bind(&b.discovery_id).bind(&b.node_id).fetch_one(&a.db).await.map_err(unavailable)?;
-        if bound {
-            return Err(conflict("DISCOVERY_NODE_ALREADY_BOUND"));
-        }
-    }
-    let _guard = a.voice_config.management_lock.lock().await;
-    if a.voice_config.is_static_node(&b.node_id) {
-        return Err(conflict("NODE_ID_ALREADY_EXISTS"));
-    }
-    let mut tx = a.db.begin().await.map_err(unavailable)?;
-    let state: Option<String> = sqlx::query_scalar(
-        "SELECT state FROM vrs_worker_registrations WHERE node_id=$1 FOR UPDATE",
+    let issued = issue_enrollment(
+        &a,
+        &p,
+        &b.node_id,
+        b.ttl_seconds,
+        &b.discovery_source,
+        &b.discovery_id,
+        true,
     )
-    .bind(&b.node_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(unavailable)?;
-    if state.is_some_and(|s| s != "revoked") {
-        return Err(conflict("NODE_ID_ALREADY_EXISTS"));
-    }
-    idle_node(&mut tx, &b.node_id).await?;
-    // Only the newest outstanding invitation for an ID may be consumed.
-    sqlx::query("UPDATE vrs_enrollments SET revoked_at=now() WHERE node_id=$1 AND used_at IS NULL AND revoked_at IS NULL").bind(&b.node_id).execute(&mut *tx).await.map_err(unavailable)?;
-    let token = secret();
-    let id = Uuid::new_v4().to_string();
-    let expires:DateTime<Utc>=sqlx::query_scalar("INSERT INTO vrs_enrollments(id,node_id,token_hash,expires_at,discovery_source,discovery_id) VALUES($1,$2,$3,now()+$4*interval '1 second',$5,$6) RETURNING expires_at")
-        .bind(&id).bind(&b.node_id).bind(hash(&token)).bind(b.ttl_seconds).bind(&b.discovery_source).bind(&b.discovery_id).fetch_one(&mut *tx).await.map_err(unavailable)?;
-    audit(&mut tx, &p, "enrollment.created", &b.node_id).await?;
-    tx.commit().await.map_err(unavailable)?;
-    Ok(secret_ok(
-        json!({"id":id,"node_id":b.node_id,"enrollment_token":token,"expires_at":expires}),
-    ))
+    .await?;
+    Ok(secret_ok(json!({
+        "id": issued.id,
+        "node_id": issued.node_id,
+        "enrollment_token": issued.enrollment_token,
+        "expires_at": issued.expires_at,
+    })))
 }
 pub(super) async fn revoke_enrollment(
     State(a): State<App>,
@@ -470,6 +509,43 @@ async fn save_node(
 ) -> Api<Json<Value>> {
     let p = auth(&a, &h).await?;
     require(&p, "admin")?;
+    save_node_as(a, p, id, b, approve).await
+}
+
+pub(super) async fn auto_approve_node(
+    a: App,
+    id: String,
+    display_name: String,
+    version: i64,
+    capacities: Resources,
+) -> Api<Json<Value>> {
+    let p = Principal {
+        token: String::new(),
+        role: "admin".into(),
+        app_id: "v-scheduler.auto".into(),
+        node_id: String::new(),
+        delegated_executors: Vec::new(),
+        permit_executors: Vec::new(),
+    };
+    let b = NodeEdit {
+        execution_lanes: None,
+        version,
+        display_name,
+        capacities,
+        resident_baseline: Resources::default(),
+        safety_reserve: Resources::default(),
+        vos_member_id: String::new(),
+    };
+    save_node_as(a, p, id, b, true).await
+}
+
+async fn save_node_as(
+    a: App,
+    p: Principal,
+    id: String,
+    b: NodeEdit,
+    approve: bool,
+) -> Api<Json<Value>> {
     let _guard = a.voice_config.management_lock.lock().await;
     let current = a.voice_config.snapshot();
     let mut definition = node_definition(&current, &id, &b)?;
@@ -914,8 +990,9 @@ pub(super) async fn overview(State(a): State<App>, h: HeaderMap) -> Api<Json<Val
             .await
             .map_err(unavailable)?;
     let events=sqlx::query("SELECT cursor,action,resource,created_at FROM vrs_management_events ORDER BY cursor DESC LIMIT 100").fetch_all(&a.db).await.map_err(unavailable)?;
+    let agents=sqlx::query("SELECT target_id,node_id,state,last_error,retry_at,updated_at FROM vrs_compute_agents ORDER BY updated_at DESC LIMIT 100").fetch_all(&a.db).await.map_err(unavailable)?;
     Ok(ok(
-        json!({"modelinfer_discovery":modelinfer,"cluster_discovery":discovery,"nodes":nodes,"executors":executors,"enrollments":invites.iter().map(|r|json!({"id":r.get::<String,_>("id"),"node_id":r.get::<String,_>("node_id"),"expires_at":r.get::<DateTime<Utc>,_>("expires_at"),"used_at":r.get::<Option<DateTime<Utc>>,_>("used_at"),"revoked_at":r.get::<Option<DateTime<Utc>>,_>("revoked_at")})).collect::<Vec<_>>(),"service_identities":identities.iter().map(|r|json!({"id":r.get::<String,_>("id"),"app_id":r.get::<String,_>("app_id"),"permit_executors":r.get::<Value,_>("permit_executors"),"delegated_executors":r.get::<Value,_>("delegated_executors"),"revoked_at":r.get::<Option<DateTime<Utc>>,_>("revoked_at"),"created_at":r.get::<DateTime<Utc>,_>("created_at")})).collect::<Vec<_>>(),"events":events.iter().map(|r|json!({"cursor":r.get::<i64,_>("cursor"),"action":r.get::<String,_>("action"),"resource":r.get::<String,_>("resource"),"created_at":r.get::<DateTime<Utc>,_>("created_at")})).collect::<Vec<_>>()}),
+        json!({"modelinfer_discovery":modelinfer,"cluster_discovery":discovery,"nodes":nodes,"executors":executors,"enrollments":invites.iter().map(|r|json!({"id":r.get::<String,_>("id"),"node_id":r.get::<String,_>("node_id"),"expires_at":r.get::<DateTime<Utc>,_>("expires_at"),"used_at":r.get::<Option<DateTime<Utc>>,_>("used_at"),"revoked_at":r.get::<Option<DateTime<Utc>>,_>("revoked_at")})).collect::<Vec<_>>(),"service_identities":identities.iter().map(|r|json!({"id":r.get::<String,_>("id"),"app_id":r.get::<String,_>("app_id"),"permit_executors":r.get::<Value,_>("permit_executors"),"delegated_executors":r.get::<Value,_>("delegated_executors"),"revoked_at":r.get::<Option<DateTime<Utc>>,_>("revoked_at"),"created_at":r.get::<DateTime<Utc>,_>("created_at")})).collect::<Vec<_>>(),"compute_agents":agents.iter().map(|r|json!({"target_id":r.get::<String,_>("target_id"),"node_id":r.get::<String,_>("node_id"),"state":r.get::<String,_>("state"),"last_error":r.get::<Option<String>,_>("last_error"),"retry_at":r.get::<Option<DateTime<Utc>>,_>("retry_at"),"updated_at":r.get::<DateTime<Utc>,_>("updated_at")})).collect::<Vec<_>>(),"events":events.iter().map(|r|json!({"cursor":r.get::<i64,_>("cursor"),"action":r.get::<String,_>("action"),"resource":r.get::<String,_>("resource"),"created_at":r.get::<DateTime<Utc>,_>("created_at")})).collect::<Vec<_>>()}),
     ))
 }
 

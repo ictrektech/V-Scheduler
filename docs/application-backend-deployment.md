@@ -148,7 +148,11 @@ Use `/api/com.ictrek.v-scheduler/scheduler/api/v1` under VOS or `http://v-schedu
 
 容器运行中仍可能收到 `409 BACKEND_EXECUTOR_TARGET_NOT_READY`。登记需要当前目标关联唯一的已批准计算 Agent，使用 `GET /nodes` 核对心跳和 `report.application_backend_dispatch=true`。SSH 目标通过 `POST /enrollments` 的 `discovery_source=modelinfer` 与 `discovery_id=<target.id>` 关联；集群目标使用关联同一 `vos_member_id` 的 Agent。完成[节点注册和审批](application-integration.md)后，可用相同 `transfer_id` 重试登记。
 
+对于 Image Studio 的 SSH 后端部署，控制器会自动完成上述计算 Agent 接入：部署处于 `pending` 或 `running` 时，控制器为目标创建一次邀请，在目标节点启动固定标签的计算 Agent 容器，按实测容量自动批准节点，并在心跳和 `application_backend_dispatch` 就绪后把状态置为 `ready`。多个部署复用同一目标节点的一个 Agent。管理员仍可在「节点管理」编辑预算或撤销节点；撤销后的节点不会自动重新批准。自动接入状态和错误通过 `GET /backend-deployments/{id}` 的 `compute_agent` 字段返回；手动接入路径保持可用。应用收到 `BACKEND_EXECUTOR_TARGET_NOT_READY` 时应保留已验证的权重传输，等待 Agent 就绪后用同一 `transfer_id` 重试登记。
+
 A running container can still return `409 BACKEND_EXECUTOR_TARGET_NOT_READY`. Registration needs one approved compute agent linked to the target, with a fresh heartbeat and `report.application_backend_dispatch=true` in `GET /nodes`. For SSH, link the invitation using `discovery_source=modelinfer` and `discovery_id=<target.id>` in `POST /enrollments`. For a cluster target, match its `vos_member_id`. Complete [node enrollment and approval](application-integration.md), then retry with the same transfer ID.
+
+For Image Studio SSH backend deployments, the controller now provisions the compute Agent automatically: while a deployment is `pending` or `running`, it creates a one-time invitation for the target, starts a labeled compute Agent container on the target node, approves the node from measured capacity, and marks the Agent `ready` after a fresh heartbeat with `application_backend_dispatch`. Multiple deployments reuse one Agent per target. Administrators can still edit the budget or revoke the node in Node Management; revoked nodes are not automatically re-approved. Automatic status and errors are returned in `compute_agent` on `GET /backend-deployments/{id}`. Manual enrollment remains available. When an application receives `BACKEND_EXECUTOR_TARGET_NOT_READY`, it should keep the verified weight transfer and retry registration with the same `transfer_id` after the Agent becomes ready.
 
 滚动升级时，先检查分节点 Agent 版本。使用与控制器同版的 Agent 验证应用接入。旧版 Agent 可能通过心跳检查，却无法识别通用执行器。更新时保留节点身份和 Agent 日志状态，停用旧实例的自动重启。
 

@@ -556,3 +556,9 @@ PUT request example
 ```
 
 HTTP 200 with code=0 indicates success. Creation, update and detail return only overrides in data.lifecycle_order. Lists use data.data[].lifecycle_order. Check code and msg even on HTTP 200. Correct an invalid stage or order for 20725. Wait for an editable state for 20720. Wrong JSON field types can return HTTP 422. Saving does not start scripts.
+
+## Image Studio SSH Agent
+
+The scheduler invites, starts and approves one shared compute Agent per Image Studio SSH target. Check compute_agent with GET /backend-deployments/{id}. Register models when the backend is running and the Agent is ready. On 409 BACKEND_EXECUTOR_TARGET_NOT_READY retain the verified transfer_id and retry when ready. Manual invitations require administrator approval. Revocation blocks automatic reapproval.
+
+Deployment list and detail responses include nullable compute_agent with node_id, source (auto or manual), state and nullable last_error. States are deploying (starting), waiting (enrolling), pending (manual approval), approved (waiting for a valid heartbeat), ready (dispatchable) and failed (inspect last_error). Administrators can inspect the latest 100 automatic records including target_id, retry_at and updated_at in GET /management under compute_agents.
