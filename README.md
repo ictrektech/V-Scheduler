@@ -879,3 +879,15 @@ See API documentation → Remote Node Backends. The administrator endpoints `POS
 在干净的 main 上运行 `ictrek.app/scripts/update_version.sh patch`。打包任务使用飞书凭证，从 PGV 最新公开 Release 解析依赖。GitHub Release 创建后，源工作流把应用 ID、标签、来源和包摘要写入同版 `vos-publish.json`，仅表示已申请上架。重试可从 main 运行 VOS Pull Package Release，填写不带 v 的版本，保持 `build_package=false`。已有请求必须与当前安装包一致。
 
 由 [vos-publisher](https://github.com/ictrektech/vos-publisher/actions/workflows/publish.yml) 维护商店凭证并完成上架。每小时第 9、39 分钟自动扫描近 48 小时的请求，急需上架时运行 `scan`。超过窗口可选择 `publish`、V-Scheduler 和不带 v 的版本。以集中工作流确认 stable 版本和回下载字节一致为成功。上传结果不确定时先使用 `verify`，禁止覆盖已有版本。源仓库不需要持有商店令牌。
+
+### 备份与恢复 / Backup and restore
+
+管理员在抽屉打开「备份与恢复」。使用至少 12 字符的独立口令，把加密的 .vsb 下载到本地或写入所选卷的公共子目录。节点登录密码、私钥和上游凭据默认包含，可分别关闭。个人和模型 Key 保留原验证记录、归属及过期状态，仍需对应的 VOS 用户。自定义环境变量和脚本按原文保存，请勿分享口令。权重管理 → 本地模型 → 导出权重可单独导出未加密 TAR，公共目录中的文件可被其他用户读取。
+
+离线迁移前选择同时打包权重和镜像，确认各项成功。仅记录来源的模式需要可用的下载源。备份包括推理部署及仓库中的镜像，未部署的目录条目只保存配置。恢复前安装兼容的 V-Scheduler 和数据库，停止任务及部署，备份目标环境，确认暂存空间充足。上传本地包或选择公共目录文件，分别选择包内优先（缺失时联网）、重新下载、跳过或从主机导入镜像。校验后按项导入，镜像进入主节点仓库，启动部署时按需分发。相同主键和文件会被覆盖，其他记录保留。失败时先检查逐项进度，先前已导入的大文件可能保留。重启应用、补录排除的凭据、核对节点和路径，再启动部署。暂存文件可自行删除。仅使用可信备份。
+
+Administrators can open Backup and restore in the drawer. Save the encrypted .vsb locally or under a public volume. Keep the 12-character minimum passphrase separately. Upstream credentials and node logins are included by default and can be excluded independently. Scripts and environment variables are preserved verbatim. Personal and model keys retain owner and expiry checks. The corresponding VOS accounts must exist. Weight management → Local models → Export weights writes an unencrypted TAR. Other users may read shared files.
+
+For offline use include both weights and images. Catalog-only entries stay in configuration. Install a compatible app and database, stop workloads, back up the target and reserve staging space. Upload a trusted archive or select a public file. Choose archive first with online fallback, download again, skip or import images from the primary host. Images go to the primary registry for distribution at deployment. Matching records and files are replaced. Previously imported assets may remain after failures. Review item progress, restart the app, restore omitted credentials and check nodes and paths before starting deployments. Remove staged files after verification.
+
+[API reference / 接口说明](docs/api-reference.md#备份与恢复--backup-and-restore) · VOS Bearer admin · `/api/com.ictrek.v-scheduler/scheduler/api/v1/backups`

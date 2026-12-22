@@ -12,6 +12,7 @@ const PAGES: &[(&str, &str)] = &[
     ("resources", "资源与任务"),
     ("nodes", "节点管理"),
     ("model-hub", "权重管理"),
+    ("backup", "备份与恢复"),
     ("logs", "诊断日志"),
     ("inference", "推理部署"),
     ("images", "推理镜像"),
@@ -81,7 +82,7 @@ pub(super) fn layout(_: &[u8]) -> Value {
         <header><div data-region="title"></div><div class="header-actions">
           <div data-region="language"></div><div data-region="keys"></div><div data-region="about"></div>
         </div></header>
-        <div data-region="notices"></div><div data-region="auto"></div><div data-region="logs"></div>
+        <div data-region="notices"></div><div data-region="auto"></div><div data-region="backup"></div><div data-region="logs"></div>
         <div data-region="model"></div><div data-region="model-docs"></div><div data-region="registry-docs"></div>
         <div data-region="node-tabs"></div><div data-region="ollama"></div><div data-region="backends"></div>
         <div data-region="managed"></div><div data-region="nodes"></div>
@@ -187,7 +188,7 @@ fn sidebar(ctx: &Value, labels: &Value) -> String {
         render(&mut html, "image-hub");
     }
     render(&mut html, "resources");
-    let open = if matches!(selected, "auto" | "nodes" | "logs") {
+    let open = if matches!(selected, "auto" | "nodes" | "backup" | "logs") {
         " open"
     } else {
         ""
@@ -198,7 +199,8 @@ fn sidebar(ctx: &Value, labels: &Value) -> String {
         l("高级管理")
     )
     .unwrap();
-    for id in ["auto", "nodes", "logs"] {
+    for id in ["auto", "nodes", "backup", "logs"] {
+        if id == "backup" && (!connected || limited || demo) { continue; }
         render(&mut html, id);
     }
     html.push_str("</details>");

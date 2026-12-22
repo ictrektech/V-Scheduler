@@ -5,7 +5,7 @@ mod runtime;
 mod scan;
 mod specification;
 pub(crate) mod storage;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
@@ -764,4 +764,9 @@ mod mutation_tests {
         drop(writer);
         assert!(lock.try_read_owned().is_ok());
     }
+}
+
+pub(crate) async fn recover_download(request: Value) -> anyhow::Result<Value> {
+    let hub = ACTIVE_HUB.get().and_then(std::sync::Weak::upgrade).context("model hub unavailable")?;
+    download::create(hub, request).await
 }

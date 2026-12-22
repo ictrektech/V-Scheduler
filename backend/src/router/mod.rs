@@ -656,3 +656,17 @@ pub(crate) use weights::{forget_builtin_model, prepare_model_change};
 
 #[cfg(test)]
 mod documentation_tests;
+
+// Validate both files together while the restore still has its rollback copies.
+pub(crate) fn restored_gateway() -> anyhow::Result<impl FnOnce()> {
+    let gateway = MANAGED_GATEWAY.get().and_then(std::sync::Weak::upgrade);
+    let path = gateway.as_ref().map(|g| g.state_path.clone()).unwrap_or_else(|| "/gateway-data/state.json".into());
+    let registry = Registry::open(&path)?;
+    let keys = api_keys::Store::open(&path)?;
+    Ok(move || {
+        if let Some(g) = gateway {
+            *g.registry.lock().unwrap() = registry;
+            *g.api_keys.lock().unwrap() = keys;
+        }
+    })
+}

@@ -1,3 +1,4 @@
+mod backups;
 mod allocations;
 mod scheduling;
 mod integrations;
@@ -489,6 +490,8 @@ pub async fn serve(
         .route("/integrations/executions", post(integrations::controls::start_execution))
         .route("/permits/{id}/stop", post(integrations::request_stop))
         .route("/permits/{id}/stopped", post(integrations::stopped))
+        .route("/backups", get(backups::index).post(backups::start))
+        .route("/backups/{id}", get(backups::download).put(backups::chunk).delete(backups::remove))
         .route("/management", get(management::overview))
         .route("/node-sources/modelinfer/{id}", post(management::source_settings))
         .route("/node-sources/modelinfer/{id}/control", post(management::source_control))

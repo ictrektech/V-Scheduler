@@ -53,6 +53,7 @@ const LABELS: &[&str] = &[
     "校准预算",
     "恢复默认",
     "查看文件",
+    "导出权重",
     "追加文件",
     "检查更新",
     "更新模型",
@@ -246,6 +247,7 @@ fn handle(state: &mut Value, effects: &mut Vec<Value>, event: &Value, labels: &V
         }
         "search" | "status" => state[kind] = id.clone(),
         "pull" | "import" | "lifecycle" => notify(effects, "tab", json!(kind)),
+        "export_weights" => notify(effects, "export_weights", id.clone()),
         "append" => {
             let model = card(state, "models", id);
             if !model.is_null() {
@@ -543,6 +545,7 @@ fn render_card(html: &mut String, model: &Value, state: &Value, labels: &Value) 
         .collect::<Vec<_>>();
     render_budget_rows(html, &budgets, labels, busy);
     html.push_str(r#"<div class="hub-actions">"#);
+    button(html, label(labels, "导出权重"), "export_weights", id, busy || !ready);
     if source != "ollama" {
         button(html, label(labels, "查看文件"), "inspect", id, busy || unavailable);
         if ready {

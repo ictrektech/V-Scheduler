@@ -1,3 +1,4 @@
+import {mountBackup} from './backup.js'
 import {browserOperation} from './gateway/playground-stream.js'
 import messages from './locales/scheduler.json' with {type:'json'}
 import modelHubMessages from './locales/model-hub.json' with {type:'json'}
@@ -16,7 +17,7 @@ import {mountView,mountAbout,mountApiKeys,mountAuto,mountBackends,mountDocs,moun
  mountRemoteOllama,mountResourceBoard,mountRuntime,mountTaskDetail} from './browser-widgets.js'
 const logo=new URL('../../assets/icon.svg',import.meta.url).href
 
-const pages=['overview','models','upstreams','playground','auto','api','resources','nodes','model-hub','logs','inference','images','image-hub']
+const pages=['overview','models','upstreams','playground','auto','api','resources','nodes','model-hub','backup','logs','inference','images','image-hub']
 const gatewayPages=['overview','models','upstreams','playground']
 const namedStatus=new Set(['assigned','running','cancelling','recovering'])
 const queuedStatus=new Set(['queued','retry_wait'])
@@ -257,6 +258,7 @@ export function mountScheduler(root,browserRust){
   slot('about','about',host=>mountAbout(host,env))
   slot('keys','keys',host=>mountApiKeys(host,env))
   slot('auto',page==='auto'?'auto':null,host=>mountAuto(host,env))
+  slot('backup',page==='backup'&&canManage?state.locale:null,host=>mountBackup(host,env))
   slot('logs',page==='logs'?state.locale:null,host=>{
    const child=document.createElement('div')
    host.append(child)
@@ -276,7 +278,7 @@ export function mountScheduler(root,browserRust){
   slot('runtime',mode,host=>mountRuntime(host,env,mode))
   slot('images',status.connected&&page==='images'?'images':null,
    host=>mountView(host,'image_catalog',{request,translate,pollMs:2500}))
-  const login=['nodes','inference','images','image-hub'].includes(page)&&!status.connected&&!status.setup_error&&!status.runtime_stale&&!status.session_stale
+  const login=['backup','nodes','inference','images','image-hub'].includes(page)&&!status.connected&&!status.setup_error&&!status.runtime_stale&&!status.session_stale
   slot('login',login?'login':null,host=>chrome(host,'login'))
   slot('guide',page==='api'&&state.docMode==='guide'?'guide':null,
    host=>mountView(host,'integration_guide',{request:modelHubRequest,translate,context:()=>({host:location.hostname})}))

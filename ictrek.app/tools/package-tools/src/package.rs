@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, env, ffi::OsString, fs, path::Path, process::Co
 const ENTRY: &str = "./app/com.ictrek.v-scheduler/";
 const FRONTEND: &str = "/app/com.ictrek.v-scheduler";
 const HASH_ROUTE: &str = "#/app/app-drawer/com.ictrek.v-scheduler/v-scheduler";
-const PAGES: [&str; 11] = [
+const PAGES: [&str; 12] = [
     "overview",
     "models",
     "inference",
@@ -16,6 +16,7 @@ const PAGES: [&str; 11] = [
     "resources",
     "auto",
     "nodes",
+    "backup",
     "logs",
     "api",
 ];

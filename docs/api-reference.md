@@ -827,3 +827,13 @@ PUT 请求示例
 ```
 
 成功时 HTTP 200、code=0。创建、编辑和详情的 data.lifecycle_order 仅返回覆盖值，列表见 data.data[].lifecycle_order。业务失败仍为 HTTP 200，检查 code 和 msg。20725 表示未知部署阶段或非法顺序，20720 表示当前状态不可编辑。字段类型错误可返回 HTTP 422。保存不启动脚本。
+
+## 备份与恢复 / Backup and restore
+
+| Method | Path | 用途 / Purpose |
+|---|---|---|
+| GET | `/backups` | 每秒查询一次。folder 留空使用应用暂存区，公共目录填返回的卷 ID 加 /V-Scheduler。保留最近 16 个任务，重启清空进度。done 和 total 为字节，total 为 0 时显示活动进度。 Poll every second. Empty folder selects private staging. For a public subfolder use a returned volume ID followed by /V-Scheduler. Latest 16 jobs in memory. done and total count bytes. Zero total indicates an indeterminate operation. |
+| POST | `/backups` | backup 指定至少 12 字符的 password，weights 和 images 各选 reference 记录来源或 bundle 打包，节点和上游凭据默认包含。export 指定 model 完整 ID 导出未加密 TAR。upload 创建上传会话。restore 传可信包 file、口令、confirm=true 和两类资源的恢复模式，archive 包内优先、缺失联网，online 强制联网，skip 跳过，host 仅镜像可用。先停止任务，按返回的 id 查询，恢复后重启应用。 backup requires password (12+ characters) and reference or bundle for both assets. Both credential switches default to true. export needs model ID and writes an unencrypted TAR. upload creates a session. restore requires a trusted .vsb file, password, confirm=true and archive (download missing), online (ignore embedded files), skip or host (images only). Stop workloads first. Poll the returned id. Restart after restoring. |
+| PUT | `/backups/{id}` | id 为上传 UUID，offset 从 0 开始按返回的偏移量顺序追加，每块最多 4 MiB，最后一块传 finish=true 得到 file。无整包大小和总时长限制。 Use upload UUID and exact offset from zero. Send up to 4 MiB per PUT, finish=true on the last chunk. No overall limit. Use returned file for restore. |
+| GET | `/backups/{id}` | id 使用含扩展名的文件名，公共目录另传 folder，支持 Range 分段下载和 206 响应。 Use the file name including extension and optional folder. Supports Range and 206 partial content. |
+| DELETE | `/backups/{id}` | 仅删除应用暂存区内 UUID 命名的 .vsb、.tar 或 .part，公共目录文件请在文件管理中删除。 Use the staged UUID file name including .vsb, .tar or .part. Public files are excluded. |

@@ -284,6 +284,7 @@ pub(super) fn verify(root: &Path) -> Result<()> {
                 );
             }
             for (code, response) in success.filter(|(code, _)| *code != "204") {
+                if path == "/backups/{id}" && method == "get" { ensure!(response["content"]["application/octet-stream"]["schema"]["format"] == "binary", "backup download must be binary"); continue; }
                 let schema = json_schema(response);
                 ensure!(
                     has_fields(schema)

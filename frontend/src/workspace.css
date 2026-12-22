@@ -197,3 +197,22 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 .shell .compute-node details summary, .shell .compute-nodes > details summary { cursor:pointer; padding:8px; font-weight:600 }
 .shell .compute-node details[open] { padding:0 10px 10px; border-radius:10px; background:#f4f7fc; color:#243651 }
 .shell .compute-node details[open] button { margin:8px 4px 0 0 }
+
+.vs-export { width:min(680px,92vw); border:none; border-radius:16px; color:inherit; padding:0 }
+.vs-export::backdrop { background:#10234866 }
+.vs-backup { max-width:1060px; margin:auto; padding:20px; overflow-wrap:anywhere }
+.vs-backup form,.vs-backup section:not(:empty) { background:var(--ws-card,#fff); padding:20px; margin-top:16px; border:1px solid #94a3b844; border-radius:14px }
+.vs-backup form>p { margin-top:0 }
+.vs-backup small { display:block; color:var(--ws-muted,#526482); margin:10px 0 }
+.vs-buttons { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:8px 0 }
+.vs-buttons>:first-child:not(button) { flex:1; min-width:160px }
+.vs-buttons button[aria-pressed=true],.vs-backup button.primary { background:#4056cd; color:white; border-color:transparent }
+.vs-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:16px; margin:20px 0 }
+.vs-grid label:not([hidden]) { display:flex; flex-direction:column; align-items:stretch; gap:7px; min-width:0 }
+.vs-grid label:has(input[type=checkbox]) { flex-direction:row-reverse; justify-content:start; align-items:center }
+.vs-grid input[type=checkbox] { width:18px; height:18px; accent-color:#4056cd }
+.vs-grid select,.vs-grid input { min-width:0; width:100% }
+.vs-line { display:grid; grid-template-columns:2fr 1fr 1fr; align-items:center; gap:12px; min-height:40px }
+.vs-line progress { width:100%; accent-color:#4056cd }
+.vs-failed { color:#bb293e }
+.vs-backup summary { cursor:pointer }

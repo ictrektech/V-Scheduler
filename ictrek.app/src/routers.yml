@@ -73,6 +73,14 @@ routers:
     order: 223
     keep-alive: true
     embed: true
+  - id: backup
+    kind: page
+    title: {zh-CN: 备份与恢复, en: Backup and restore, zh-TW: 備份與還原, ja: バックアップと復元, ko: 백업 및 복원, ru: Резервное копирование и восстановление, fr: Sauvegarde et restauration}
+    icon: lucide:archive
+    iframe-src: ./app/com.ictrek.v-scheduler/?v=__APP_VERSION__&page=backup
+    order: 224
+    keep-alive: true
+    embed: true
   - id: logs
     kind: page
     title: {zh-CN: 诊断日志, en: Diagnostics, zh-TW: 診斷記錄, ja: 診断ログ, ko: 진단 로그, ru: Журнал диагностики, fr: Journaux de diagnostic}

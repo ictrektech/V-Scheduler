@@ -383,6 +383,7 @@ export function mountModelHub(parent,env,docsOnly=false){
   request:namespace(schedulerRequest,'scheduler:',modelHubRequest),translate:t,context:active,errorMessage:userErrorMessage,errorFlags:authFlags,
   notify(name,value){
    if(name==='tab')select(value)
+   if(name==='export_weights'){import('./backup.js').then(m=>m.exportWeights(env,value))}
    if(name==='append'){
     draft={source:value.source,model_id:value.model_id.replace(/^(hf|ms):\/\//,''),display_name:value.name,generation:(draft?.generation??0)+1}
     select('pull')

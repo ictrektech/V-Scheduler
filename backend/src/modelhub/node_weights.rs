@@ -15,9 +15,9 @@ pub const CHUNK: usize = 1024 * 1024;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct File {
-    path: String,
-    size: u64,
-    sha256: String,
+    pub(crate) path: String,
+    pub(crate) size: u64,
+    pub(crate) sha256: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -25,13 +25,13 @@ pub struct File {
 pub struct Manifest {
     source: String,
     model_id: String,
-    files: Vec<File>,
+    pub(crate) files: Vec<File>,
 }
 impl Manifest {
     fn id(&self) -> Result<String> {
         Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(self)?)))
     }
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             canonical(&self.source, &self.model_id)? == self.model_id,
             "invalid weight model"
@@ -688,4 +688,19 @@ mod tests {
         assert!(ollama_manifest("ollama://name:../subdir").is_err());
         assert!(canonical("ollama", "name/../other").is_err());
     }
+}
+
+pub(crate) async fn restore_snapshot(manifest: Manifest, files: Vec<PathBuf>) -> Result<()> {
+    let hub = super::ACTIVE_HUB.get().and_then(std::sync::Weak::upgrade).context("model hub unavailable")?;
+    manifest.validate()?;
+    ensure_ready(&hub, &manifest.model_id).await?;
+    let _guard = hub.lock_model_change(&manifest.model_id).await?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        ensure!(files.len() == manifest.files.len(), "missing files");
+        for (file, record) in files.iter().zip(&manifest.files) {
+            ensure!(file.metadata()?.len() == record.size && hash(file)? == record.sha256, "weight digest mismatch");
+        }
+        install(&hub, &manifest, &files, false)?;
+        Ok(())
+    }).await?
 }

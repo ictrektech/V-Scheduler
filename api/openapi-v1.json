@@ -9045,6 +9045,554 @@
         "x-contract-source": "backend/src/controller.rs and backend/src/controller/"
       }
     },
+    "/backups": {
+      "get": {
+        "operationId": "get_backups",
+        "summary": "List archives and jobs",
+        "x-title": {
+          "zh-CN": "查看备份与恢复进度",
+          "en": "List archives and jobs"
+        },
+        "description": "Poll every second. Empty folder selects private staging. For a public subfolder use a returned volume ID followed by /V-Scheduler. Latest 16 jobs in memory. done and total count bytes. Zero total indicates an indeterminate operation.",
+        "x-description": {
+          "zh-CN": "每秒查询一次。folder 留空使用应用暂存区，公共目录填返回的卷 ID 加 /V-Scheduler。保留最近 16 个任务，重启清空进度。done 和 total 为字节，total 为 0 时显示活动进度。",
+          "en": "Poll every second. Empty folder selects private staging. For a public subfolder use a returned volume ID followed by /V-Scheduler. Latest 16 jobs in memory. done and total count bytes. Zero total indicates an indeterminate operation."
+        },
+        "x-role": "admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Poll every second. Empty folder selects private staging. For a public subfolder use a returned volume ID followed by /V-Scheduler. Latest 16 jobs in memory. done and total count bytes. Zero total indicates an indeterminate operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "volumes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "files": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "bytes": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                }
+                              }
+                            },
+                            "jobs": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "action": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "running",
+                                      "done",
+                                      "failed"
+                                    ]
+                                  },
+                                  "folder": {
+                                    "type": "string"
+                                  },
+                                  "file": {
+                                    "type": "string"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "state": {
+                                          "type": "string",
+                                          "enum": [
+                                            "running",
+                                            "done",
+                                            "failed"
+                                          ]
+                                        },
+                                        "done": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "total": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS Bearer token required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "409": {
+            "description": "BACKUP_BUSY or OFFSET_MISMATCH. Poll or restart the upload."
+          },
+          "422": {
+            "description": "Invalid input or inaccessible path"
+          },
+          "507": {
+            "description": "WRITE_FAILED. Check disk space."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_backups",
+        "summary": "Back up, export weights or restore",
+        "x-title": {
+          "zh-CN": "创建备份、导出权重或恢复",
+          "en": "Back up, export weights or restore"
+        },
+        "description": "backup requires password (12+ characters) and reference or bundle for both assets. Both credential switches default to true. export needs model ID and writes an unencrypted TAR. upload creates a session. restore requires a trusted .vsb file, password, confirm=true and archive (download missing), online (ignore embedded files), skip or host (images only). Stop workloads first. Poll the returned id. Restart after restoring.",
+        "x-description": {
+          "zh-CN": "backup 指定至少 12 字符的 password，weights 和 images 各选 reference 记录来源或 bundle 打包，节点和上游凭据默认包含。export 指定 model 完整 ID 导出未加密 TAR。upload 创建上传会话。restore 传可信包 file、口令、confirm=true 和两类资源的恢复模式，archive 包内优先、缺失联网，online 强制联网，skip 跳过，host 仅镜像可用。先停止任务，按返回的 id 查询，恢复后重启应用。",
+          "en": "backup requires password (12+ characters) and reference or bundle for both assets. Both credential switches default to true. export needs model ID and writes an unencrypted TAR. upload creates a session. restore requires a trusted .vsb file, password, confirm=true and archive (download missing), online (ignore embedded files), skip or host (images only). Stop workloads first. Poll the returned id. Restart after restoring."
+        },
+        "x-role": "admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "backup requires password (12+ characters) and reference or bundle for both assets. Both credential switches default to true. export needs model ID and writes an unencrypted TAR. upload creates a session. restore requires a trusted .vsb file, password, confirm=true and archive (download missing), online (ignore embedded files), skip or host (images only). Stop workloads first. Poll the returned id. Restart after restoring.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS Bearer token required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "409": {
+            "description": "BACKUP_BUSY or OFFSET_MISMATCH. Poll or restart the upload."
+          },
+          "422": {
+            "description": "Invalid input or inaccessible path"
+          },
+          "507": {
+            "description": "WRITE_FAILED. Check disk space."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "backup",
+                      "export",
+                      "upload",
+                      "restore"
+                    ]
+                  },
+                  "folder": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "writeOnly": true
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "weights": {
+                    "type": "string",
+                    "enum": [
+                      "reference",
+                      "bundle",
+                      "archive",
+                      "online",
+                      "skip"
+                    ]
+                  },
+                  "images": {
+                    "type": "string",
+                    "enum": [
+                      "reference",
+                      "bundle",
+                      "archive",
+                      "online",
+                      "host",
+                      "skip"
+                    ]
+                  },
+                  "node_credentials": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "upstream_credentials": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "example": {
+                  "action": "backup",
+                  "password": "<your archive passphrase>",
+                  "weights": "reference",
+                  "images": "reference"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/backups/{id}": {
+      "put": {
+        "operationId": "put_backups_id",
+        "summary": "Append archive chunk",
+        "x-title": {
+          "zh-CN": "上传备份分块",
+          "en": "Append archive chunk"
+        },
+        "description": "Use upload UUID and exact offset from zero. Send up to 4 MiB per PUT, finish=true on the last chunk. No overall limit. Use returned file for restore.",
+        "x-description": {
+          "zh-CN": "id 为上传 UUID，offset 从 0 开始按返回的偏移量顺序追加，每块最多 4 MiB，最后一块传 finish=true 得到 file。无整包大小和总时长限制。",
+          "en": "Use upload UUID and exact offset from zero. Send up to 4 MiB per PUT, finish=true on the last chunk. No overall limit. Use returned file for restore."
+        },
+        "x-role": "admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "finish",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Use upload UUID and exact offset from zero. Send up to 4 MiB per PUT, finish=true on the last chunk. No overall limit. Use returned file for restore.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "offset": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "file": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS Bearer token required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "409": {
+            "description": "BACKUP_BUSY or OFFSET_MISMATCH. Poll or restart the upload."
+          },
+          "422": {
+            "description": "Invalid input or inaccessible path"
+          },
+          "507": {
+            "description": "WRITE_FAILED. Check disk space."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_backups_id",
+        "summary": "Download archive",
+        "x-title": {
+          "zh-CN": "下载归档",
+          "en": "Download archive"
+        },
+        "description": "Use the file name including extension and optional folder. Supports Range and 206 partial content.",
+        "x-description": {
+          "zh-CN": "id 使用含扩展名的文件名，公共目录另传 folder，支持 Range 分段下载和 206 响应。",
+          "en": "Use the file name including extension and optional folder. Supports Range and 206 partial content."
+        },
+        "x-role": "admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Use the file name including extension and optional folder. Supports Range and 206 partial content.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS Bearer token required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "409": {
+            "description": "BACKUP_BUSY or OFFSET_MISMATCH. Poll or restart the upload."
+          },
+          "422": {
+            "description": "Invalid input or inaccessible path"
+          },
+          "507": {
+            "description": "WRITE_FAILED. Check disk space."
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_backups_id",
+        "summary": "Remove a staged file",
+        "x-title": {
+          "zh-CN": "删除暂存文件",
+          "en": "Remove a staged file"
+        },
+        "description": "Use the staged UUID file name including .vsb, .tar or .part. Public files are excluded.",
+        "x-description": {
+          "zh-CN": "仅删除应用暂存区内 UUID 命名的 .vsb、.tar 或 .part，公共目录文件请在文件管理中删除。",
+          "en": "Use the staged UUID file name including .vsb, .tar or .part. Public files are excluded."
+        },
+        "x-role": "admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Use the staged UUID file name including .vsb, .tar or .part. Public files are excluded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "deleted": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "VOS Bearer token required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "409": {
+            "description": "BACKUP_BUSY or OFFSET_MISMATCH. Poll or restart the upload."
+          },
+          "422": {
+            "description": "Invalid input or inaccessible path"
+          },
+          "507": {
+            "description": "WRITE_FAILED. Check disk space."
+          }
+        }
+      }
+    },
     "/management": {
       "get": {
         "operationId": "get_management",
