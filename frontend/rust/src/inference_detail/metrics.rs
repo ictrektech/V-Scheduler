@@ -105,14 +105,43 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
         .unwrap();
     }
     html.push_str(r#"<div class="metric-grid">"#);
+    let mut empty = Vec::new();
     for (index, group) in groups.iter().enumerate() {
-        let name = esc(field(&group["name"]));
+        let raw = field(&group["name"]);
+        let name = esc(&l(
+            raw,
+            match raw {
+                "CPU 使用率" => "CPU usage",
+                "内存使用率" => "Memory usage",
+                "系统负载（1m）" => "Load average (1 min)",
+                "系统负载（5m）" => "Load average (5 min)",
+                "系统负载（15m）" => "Load average (15 min)",
+                "磁盘使用率" => "Disk usage",
+                "网络接收速率" => "Network receive",
+                "网络发送速率" => "Network transmit",
+                "磁盘读取速率" => "Disk reads",
+                "磁盘写入速率" => "Disk writes",
+                "文件系统可用空间" => "Available space",
+                "运行时长" => "Uptime",
+                "GPU 使用率" => "GPU usage",
+                "显存已用" => "GPU memory used",
+                "显存总量" => "Total GPU memory",
+                "显存使用率" => "GPU memory usage",
+                "GPU 显存（进程占用）" => "GPU memory by process",
+                "GPU 温度" => "GPU temperature",
+                "显存温度" => "Memory temperature",
+                "功耗" => "Power draw",
+                "功耗上限" => "Power limit",
+                "图形时钟" => "Graphics clock",
+                "SM 时钟" => "SM clock",
+                "显存时钟" => "Memory clock",
+                "计算进程数" => "Compute processes",
+                "采集成功" => "Collection successful",
+                "nvidia-smi 退出码" => "nvidia-smi exit code",
+                _ => raw,
+            },
+        ));
         let unit = field(&group["unit"]);
-        write!(
-            html,
-            r#"<figure class="inference-metric"><figcaption>{name}</figcaption>"#
-        )
-        .unwrap();
         let series = values(&group["series"]);
         let samples: Vec<Vec<(f64, f64)>> = series
             .iter()
@@ -124,6 +153,11 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
             })
             .collect();
         if !samples.iter().all(Vec::is_empty) {
+            write!(
+                html,
+                r#"<figure class="inference-metric"><figcaption>{name}</figcaption>"#
+            )
+            .unwrap();
             let x_min = samples
                 .iter()
                 .flatten()
@@ -161,12 +195,17 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
             let reading = |v: f64| {
                 let mut scaled = v;
                 let mut suffix = unit;
-                if unit == "B/s" {
-                    for next in ["KiB/s", "MiB/s", "GiB/s", "TiB/s"] {
-                        if scaled.abs() < 1024.0 {
+                if matches!(unit, "B/s" | "B" | "Hz") {
+                    let (base, units) = match unit {
+                        "B" => (1024., ["KiB", "MiB", "GiB", "TiB"]),
+                        "Hz" => (1000., ["kHz", "MHz", "GHz", "THz"]),
+                        _ => (1024., ["KiB/s", "MiB/s", "GiB/s", "TiB/s"]),
+                    };
+                    for next in units {
+                        if scaled.abs() < base {
                             break;
                         }
-                        scaled /= 1024.0;
+                        scaled /= base;
                         suffix = next;
                     }
                 }
@@ -211,7 +250,9 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                 write!(html,r#"<g><title>{}</title><polyline fill="none" stroke="{ink}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" points="{path}"/><circle cx="{:.2}" cy="{:.2}" r="3" fill="{ink}"/></g>"#,label(i),end.0,end.1).unwrap();
             }
             let elapsed = (x_max - x_min).round() as u64;
-            let span = if elapsed >= 3600 {
+            let span = if elapsed >= 3600 && elapsed % 3600 < 60 {
+                format!("{} h", elapsed / 3600)
+            } else if elapsed >= 3600 {
                 format!("{} h {} min", elapsed / 3600, elapsed % 3600 / 60)
             } else if elapsed >= 60 {
                 format!("{} min", elapsed / 60)
@@ -229,15 +270,40 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                     write!(html,r#"<div class="metric-legend"><i style="background:{}"></i><span>{}</span>{}</div>"#,color(i),label(i),if samples.len()>1{reading(*value)}else{String::new()}).unwrap();
                 }
             }
+            html.push_str("</figure>");
         } else {
-            write!(
-                html,
-                "<p>{}</p>",
-                l("此时间范围内暂无数据", "No samples in this time range")
-            )
-            .unwrap();
+            empty.push(name);
         }
-        html.push_str("</figure>");
     }
     html.push_str("</div>");
+    if !empty.is_empty() {
+        write!(
+            html,
+            r#"<details class="metric-empty"><summary>{} ({})</summary><p>{}</p></details>"#,
+            l("暂无采样的指标", "Metrics without samples"),
+            empty.len(),
+            empty.join(" · ")
+        )
+        .unwrap();
+    }
+}
+#[test]
+fn metrics_render_units_and_group_missing_samples() {
+    let mut html = String::new();
+    groups(
+        &mut html,
+        &json!({"groups":[{"name":"磁盘使用率","unit":"B","series":[{"labels":{"mount":"<root>"},"points":[[1,1073741824]]}]},{"name":"GPU 使用率","series":[]}]}),
+        |_, en| en.into(),
+    );
+    for needle in [
+        "Disk usage",
+        "GiB",
+        "&lt;root&gt;",
+        "GPU usage",
+        "Metrics without samples",
+        "<circle",
+    ] {
+        assert!(html.contains(needle));
+    }
+    assert_eq!(html.matches("<figure").count(), 1);
 }
