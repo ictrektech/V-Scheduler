@@ -12,6 +12,7 @@ pub(crate) use compute_catalog::prepare_image_catalog_config;
 mod backend_deployments;
 mod backend_transfers;
 mod backend_models;
+mod compute_agents;
 mod deployment_policy;
 mod modelinfer_discovery;
 mod modelinfer_migration;
@@ -463,6 +464,7 @@ pub async fn serve(
     modelinfer_discovery::start();
     integrations::controls::start_loop(shared.clone());
     backend_deployments::run(a.db.clone());
+    compute_agents::run(a.clone());
     ollama_nodes::run(a.db.clone());
     let ticker_state = shared.clone();
     tokio::spawn(async move {

@@ -678,14 +678,66 @@ fn owner(principal: &Principal) -> Api<Option<&str>> {
     }
 }
 
+async fn agent_statuses(app: &App, rows: &[Deployment]) -> Api<HashMap<String, Value>> {
+    let targets: Vec<String> = rows
+        .iter()
+        .filter(|row| row.target_kind == "ssh")
+        .map(|row| row.target_id.clone())
+        .collect();
+    let mut agents: HashMap<String, Value> = HashMap::new();
+    if targets.is_empty() {
+        return Ok(agents);
+    }
+    let auto = sqlx::query_as::<_, (String, String, String, Option<String>)>(
+        "SELECT target_id,node_id,state,last_error FROM vrs_compute_agents WHERE target_id=ANY($1)",
+    )
+    .bind(&targets)
+    .fetch_all(&app.db)
+    .await
+    .map_err(unavailable)?;
+    for (target_id, node_id, state, last_error) in auto {
+        agents.insert(
+            target_id,
+            json!({"node_id":node_id,"state":state,"last_error":last_error,"source":"auto"}),
+        );
+    }
+    let manual = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT DISTINCT ON (e.discovery_id) e.discovery_id,r.node_id,r.state
+         FROM vrs_worker_registrations r
+         JOIN vrs_enrollments e ON e.id=r.enrollment_id
+         WHERE e.discovery_source='modelinfer' AND e.discovery_id=ANY($1) AND r.state<>'revoked'
+         ORDER BY e.discovery_id,r.updated_at DESC",
+    )
+    .bind(&targets)
+    .fetch_all(&app.db)
+    .await
+    .map_err(unavailable)?;
+    for (target_id, node_id, state) in manual {
+        agents.entry(target_id).or_insert_with(|| {
+            json!({"node_id":node_id,"state":state,"last_error":Value::Null,"source":"manual"})
+        });
+    }
+    Ok(agents)
+}
+
 pub(super) async fn list(State(app): State<App>, h: HeaderMap) -> Api<Json<Value>> {
     let principal = auth(&app, &h).await?;
     let rows = sqlx::query_as::<_, Deployment>(
         "SELECT * FROM vrs_backend_deployments WHERE ($1::text IS NULL OR app_id=$1) ORDER BY created_at DESC,id LIMIT 200",
     ).bind(owner(&principal)?).fetch_all(&app.db).await.map_err(unavailable)?;
-    Ok(ok(
-        json!({"items": rows.iter().map(Deployment::view).collect::<Vec<_>>() }),
-    ))
+    let agents = agent_statuses(&app, &rows).await?;
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut value = row.view();
+            value["compute_agent"] = agents
+                .get(&row.target_id)
+                .cloned()
+                .unwrap_or(Value::Null);
+            value
+        })
+        .collect();
+    Ok(ok(json!({"items": items })))
 }
 
 pub(super) async fn detail(
@@ -703,7 +755,13 @@ pub(super) async fn detail(
     .await
     .map_err(unavailable)?
     .ok_or_else(missing)?;
-    Ok(ok(row.view()))
+    let agents = agent_statuses(&app, std::slice::from_ref(&row)).await?;
+    let mut value = row.view();
+    value["compute_agent"] = agents
+        .get(&row.target_id)
+        .cloned()
+        .unwrap_or(Value::Null);
+    Ok(ok(value))
 }
 
 pub(super) struct ChannelTarget {
