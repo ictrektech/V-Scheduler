@@ -872,6 +872,6 @@ See API documentation → Remote Node Backends. The administrator endpoints `POS
 
 ### GitHub Actions 发布到 VOS 应用商店
 
-在干净的 main 上运行 `ictrek.app/scripts/update_version.sh patch`。工作流从 PGV 的最新公开 GitHub Release 解析依赖，验证安装包并发布 GitHub Release。商店任务下载同一份包，使用 Console OIDC 直连资产管理，发布到 `apps-prod` 的 `stable` 渠道，回查应用 ID、版本、渠道和下载内容，再退出会话。
+在干净的 main 上运行 `ictrek.app/scripts/update_version.sh patch`。打包任务使用飞书凭证，从 PGV 最新公开 Release 解析依赖。GitHub Release 创建后，源工作流把应用 ID、标签、来源和包摘要写入同版 `vos-publish.json`，仅表示已申请上架。重试可从 main 运行 VOS Pull Package Release，填写不带 v 的版本，保持 `build_package=false`。已有请求必须与当前安装包一致。
 
-在 GitHub Environment `vos-appstore` 配置 `VOS_APPSTORE_URL`（仅协议、主机和端口）、`VOS_CONSOLE_USERNAME` 和 `VOS_CONSOLE_PASSWORD`。只允许分支 `main` 和标签 `vos-v-scheduler-v*`。打包使用独立的飞书凭证。若 GitHub 已发布且商店尚无此版本，在 main 手动运行 VOS Pull Package Release，填写不带 v 的版本号，保持 `build_package=false`。已有版本不会自动覆盖。
+由 [vos-publisher](https://github.com/ictrektech/vos-publisher/actions/workflows/publish.yml) 维护商店凭证并完成上架。试点期间选择 `publish`、V-Scheduler 和不带 v 的版本。以集中工作流确认 stable 版本和回下载字节一致为成功。上传结果不确定时先使用 `verify`，禁止覆盖已有版本。源仓库不需要持有商店令牌。
