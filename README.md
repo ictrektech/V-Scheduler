@@ -874,4 +874,4 @@ See API documentation → Remote Node Backends. The administrator endpoints `POS
 
 在干净的 main 上运行 `ictrek.app/scripts/update_version.sh patch`。打包任务使用飞书凭证，从 PGV 最新公开 Release 解析依赖。GitHub Release 创建后，源工作流把应用 ID、标签、来源和包摘要写入同版 `vos-publish.json`，仅表示已申请上架。重试可从 main 运行 VOS Pull Package Release，填写不带 v 的版本，保持 `build_package=false`。已有请求必须与当前安装包一致。
 
-由 [vos-publisher](https://github.com/ictrektech/vos-publisher/actions/workflows/publish.yml) 维护商店凭证并完成上架。试点期间选择 `publish`、V-Scheduler 和不带 v 的版本。以集中工作流确认 stable 版本和回下载字节一致为成功。上传结果不确定时先使用 `verify`，禁止覆盖已有版本。源仓库不需要持有商店令牌。
+由 [vos-publisher](https://github.com/ictrektech/vos-publisher/actions/workflows/publish.yml) 维护商店凭证并完成上架。每小时第 9、39 分钟自动扫描近 48 小时的请求，急需上架时运行 `scan`。超过窗口可选择 `publish`、V-Scheduler 和不带 v 的版本。以集中工作流确认 stable 版本和回下载字节一致为成功。上传结果不确定时先使用 `verify`，禁止覆盖已有版本。源仓库不需要持有商店令牌。

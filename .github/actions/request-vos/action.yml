@@ -1,0 +1,43 @@
+name: Request VOS publication
+description: Attach the source and package digest for the central publisher
+inputs:
+  app-id:
+    required: true
+    description: Manifest application ID
+  version:
+    required: true
+    description: GitHub release version without v
+  retire-legacy:
+    required: false
+    default: 'false'
+    description: Remind the release operator to confirm v-agent retirement centrally
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        version: ${{ inputs.version }}
+        app: ${{ inputs.app-id }}
+        retire: ${{ inputs.retire-legacy }}
+      run: |
+        set -euo pipefail
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+        [[ "$app" =~ ^com\.ictrek\.[a-z0-9.-]+$ ]]
+        cd "$(mktemp -d "$RUNNER_TEMP/request.XXXXXXXX")"
+        gh release view "v$version" -R "$GITHUB_REPOSITORY" --json assets,tagName,isDraft,isPrerelease > release.json
+        jq -e --arg tag "v$version" --arg repo "$GITHUB_REPOSITORY" --arg app "$app" '
+          select(.tagName==$tag and .isDraft==false and .isPrerelease==false) |
+          [.assets[] | select(.name|endswith(".tar"))] |
+          select(length==1) | .[0] | select(.digest|test("^sha256:[0-9a-f]{64}$")) |
+          {repository:$repo,tag:$tag,digest:.digest,app_id:$app}
+        ' release.json > vos-publish.json
+        if jq -e '.assets[] | select(.name=="vos-publish.json")' release.json >/dev/null; then
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -p vos-publish.json -O - | cmp - vos-publish.json
+        else
+          gh release upload "v$version" -R "$GITHUB_REPOSITORY" vos-publish.json
+        fi
+        echo "Requested publication. Check https://github.com/ictrektech/vos-publisher/actions for stable download verification." >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$retire" == true ]]; then
+          echo "::warning::Legacy retirement requires a separate verified retire operation in vos-publisher."
+        fi
