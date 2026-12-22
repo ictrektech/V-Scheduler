@@ -558,3 +558,10 @@ input[data-focus=cv-search]{width:min(100%,340px);padding:9px 12px;border:1px so
 .registry-task .transfer-meter progress{flex:1;min-width:0;height:.7rem}
 pre.live-output{max-height:22rem;overflow:auto;overflow-anchor:none;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 .metric-empty{margin-top:16px;color:#536581;font-size:14px;line-height:1.8}.metric-empty summary{cursor:pointer}
+
+.metric-grid .metric-series{max-height:102px;overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin;padding-right:5px}
+.metric-grid .metric-series:focus-visible{outline:2px solid #405cda;outline-offset:3px}
+.metric-series .metric-legend{padding-block:6px;align-items:baseline}
+.metric-series .metric-legend+.metric-legend{margin:0}
+.metric-series .metric-legend i{flex-shrink:0}
+.metric-series .metric-legend strong{position:sticky;top:0;align-self:flex-start}

@@ -577,7 +577,7 @@ Optional size accepts 1024x1024, 1024*1024 or auto. Put optional n, seed, waterm
 
 For 400 check prompt, references and parameters. For 401/403 check gateway permissions and plan access. Reduce file size for 413 and wait for quota for 429. Check the upstream result before retrying 502/504 to avoid duplicate charges.
 
-Open Inference deployment → Node monitoring → node details. Change the time range to see latest samples and trends. Match disks and interfaces by line and dot color. Each chart scales independently over the sampled interval. Monitoring APIs are unchanged.
+Open Inference deployment → Node monitoring → node details. Change the time range to see latest samples and trends. Match disks and interfaces by line and dot color. Scroll inside the legend to see additional mounts and readings. Each chart scales independently over the sampled interval. Monitoring APIs are unchanged.
 
 ```http
 POST /v1/images/generations

@@ -306,7 +306,7 @@ curl -fsS &quot;$SCHEDULER/workers/$NODE/resources&quot; -H &quot;Authorization:
 POST /v1/images/edits
 {"model":"UPSTREAM/wan2.7-image","prompt":"Change the sky to sunset","image":"https://example.org/input.png"}</code></pre>
   <p>{@label:400 检查提示词、参考图和模型参数，401/403 核对网关权限和套餐，413 缩小文件，429 等待额度恢复，502/504 先核实上游结果再重试，避免重复扣费。@}</p>
-  <p>{@label:推理部署 → 节点监控 → 节点详情中可切换时间范围，查看各指标的最新采样值与趋势。不同磁盘、网卡用同色圆点和曲线对应。各图独立缩放，时间跨度按实际采样计算，监控 API 不变。@}</p>
+  <p>{@label:推理部署 → 节点监控 → 节点详情中可切换时间范围，查看各指标的最新采样值与趋势。不同磁盘、网卡用同色圆点和曲线对应。在图内滚动查看其余挂载点和读数。各图独立缩放，时间跨度按实际采样计算，监控 API 不变。@}</p>
   <h3 id="integration-application-backends" tabindex="-1">{@label:为接入应用指定执行节点@}</h3>
   <p>{@label:应用负责自己的部署、模型管理和推理界面。浏览器使用 VOS 用户身份调用所属应用；应用后端使用自己的 Scheduler 服务 Bearer。管理员可用 POST /service-identities 为应用发放凭据。Scheduler 提供通用节点发现、部署、权重通道、登记和执行回执。@}</p>
   <p><code>/api/com.ictrek.v-scheduler/scheduler/api/v1</code> · <code>http://v-scheduler:8080/scheduler/api/v1</code></p>

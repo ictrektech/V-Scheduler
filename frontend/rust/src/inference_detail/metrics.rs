@@ -265,10 +265,20 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                 l("最近采样", "Latest sample")
             )
             .unwrap();
+            if samples.len() > 1 {
+                write!(
+                    html,
+                    r#"<div class="metric-series" role="region" tabindex="0" aria-label="{name}">"#
+                )
+                .unwrap();
+            }
             for (i, points) in samples.iter().enumerate() {
                 if let Some((_, value)) = points.last() {
                     write!(html,r#"<div class="metric-legend"><i style="background:{}"></i><span>{}</span>{}</div>"#,color(i),label(i),if samples.len()>1{reading(*value)}else{String::new()}).unwrap();
                 }
+            }
+            if samples.len() > 1 {
+                html.push_str("</div>");
             }
             html.push_str("</figure>");
         } else {
