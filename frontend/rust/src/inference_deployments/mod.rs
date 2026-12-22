@@ -171,7 +171,7 @@ impl State {
                     .or_else(|| row["node_ids"][0].as_str())
                     .unwrap_or_default()
             );
-            let manual = matches!(row["local_proxy_port"].as_u64(), Some(31000..=31100));
+            let manual = matches!(row["local_proxy_port"].as_u64(), Some(33330..=33339));
             row["proxy_mode"] = json!(if manual { "manual" } else { "auto" });
             if !manual { row["local_proxy_port"] = Value::Null; }
             row["serve_api_key"] = Value::Null;
@@ -182,6 +182,10 @@ impl State {
             json!({"node_ids":[],"configs":{},"local_proxy_enabled":false,"auto_restart_policy":"never",
                 "auto_restart_fail_count":10,"image_overrides_text":"[]","extra_environment_text":"{}"})
         };
+        if self.form["proxy_mode"] != "manual" {
+            effects.push(request("deployments?page_size=1&suggest_port=true", "GET", None,
+                json!({"type":"port_hint","version":self.form_version})));
+        }
         effects.push(json!({"kind":"requests","requests":[{"path":"plaza/models?page_size=100"},{"path":"nodes?page_size=100"},
             {"path":"model-hub/info","optional":true}],"event":{"type":"reference","version":self.form_version}}));
     }
@@ -242,7 +246,7 @@ impl State {
 
     fn payload(&self) -> Result<Value, &'static str> {
         let proxy_port = if self.form["proxy_mode"] == "manual" {
-            crate::deployment_port(&self.form["local_proxy_port"]).filter(|p| (31000..=31100).contains(p)).ok_or("proxy_range")?
+            crate::deployment_port(&self.form["local_proxy_port"]).filter(|p| (33330..=33339).contains(p)).ok_or("proxy_range")?
         } else { 0 };
         let name = field(&self.form["name"]).trim();
         let card = field(&self.form["card_id"]);
@@ -469,6 +473,12 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             }
         }
         "new" => state.begin(None, effects),
+        "port_hint" if event["version"] == state.form_version && state.dialog == "form" && state.form["proxy_mode"] != "manual" => {
+            state.form["suggested_port"] = if ok { value["suggested_port"].clone() } else { Value::Null };
+            if value["suggested_port"].as_u64().is_some_and(|p| p > 0) {
+                state.form["local_proxy_port"] = value["suggested_port"].clone();
+            }
+        }
         "edit" => {
             if let Some(row) = state.row(text).filter(|row| editable(row)).cloned() {
                 state.begin(Some(row), effects);
@@ -785,4 +795,19 @@ fn deployment_stage_order_overrides_round_trip() {
             assert_eq!(body["lifecycle_order"], json!({"pre-start":"parallel"}));
         }
     }
+}
+
+#[test]
+fn automatic_proxy_preview_respects_manual_input() {
+    let mut state = State::default();
+    let mut effects = Vec::new();
+    state.begin(None, &mut effects);
+    assert!(effects.iter().any(|e| e["path"].as_str().unwrap_or("").contains("suggest_port=true")));
+    let hint = json!({"type":"port_hint","ok":true,"version":state.form_version,"value":{"suggested_port":33332}});
+    change(&mut state, &hint, &Value::Null, &mut effects);
+    assert_eq!(state.form["local_proxy_port"], 33332);
+    state.form["proxy_mode"] = json!("manual");
+    state.form["local_proxy_port"] = json!("33339");
+    change(&mut state, &hint, &Value::Null, &mut effects);
+    assert_eq!(state.form["local_proxy_port"], "33339");
 }

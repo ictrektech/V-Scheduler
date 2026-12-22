@@ -83,7 +83,7 @@ pub struct Model {
     /// 本地反代开关（运行期将本机 TCP 端口转发到 head vLLM；默认关闭）
     #[sea_orm(default_value = false)]
     pub local_proxy_enabled: bool,
-    /// 本地反代期望端口（0 = 每次启动自动从 31000~31100 取空闲端口）
+    /// 本地反代期望端口（0 = 每次启动自动从 33330~33339 取空闲端口）
     #[sea_orm(default_value = 0)]
     pub local_proxy_port: i32,
     /// 本地反代实际监听端口（0 = 未运行）

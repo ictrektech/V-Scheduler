@@ -17,10 +17,32 @@ pub(super) struct Stage<'a> {
     pub timeout: Duration,
 }
 
+fn common_links(reports: Vec<String>) -> String {
+    let mut sets = reports.iter().map(|raw| {
+        raw.trim().strip_prefix('=').unwrap_or_default().split(',')
+            .filter(|name| !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)))
+            .collect::<std::collections::BTreeSet<_>>()
+    });
+    let mut common = sets.next().unwrap_or_default();
+    for set in sets {
+        common.retain(|name| set.contains(name));
+    }
+    if common.is_empty() { String::new() } else { format!("={}", common.into_iter().collect::<Vec<_>>().join(",")) }
+}
+
+#[test]
+fn links_require_every_rank() {
+    let a = "=rocep1s0f1,roceP2p1s0f1";
+    assert_eq!(common_links(vec![a.into(), "=roceP2p1s0f1".into(), a.into()]), "=roceP2p1s0f1");
+    assert_eq!(common_links(vec![a.into(), String::new()]), "");
+    assert_eq!(common_links(vec!["=mlx5_1".into(), "=mlx5_10".into()]), "");
+}
+
 impl Stage<'_> {
     async fn execute(
         &self,
         node: &DeployNode,
+        links: Option<&str>,
     ) -> (Vec<serde_json::Value>, Option<ModelinferError>) {
         let mut contributions = Vec::new();
         let node_ref = NodeRef::new(&node.id, &node.name, &node.host);
@@ -43,7 +65,7 @@ impl Stage<'_> {
                 &started,
                 "",
             ));
-            let result = run_on_node(self.deps, node, self.script, self.timeout, live.sink()).await;
+            let result = run_on_node(self.deps, node, self.script, links, self.timeout, live.sink()).await;
             let finished = time::now_iso();
             let (output, error) = match result {
                 Ok(out) => {
@@ -83,7 +105,22 @@ impl Stage<'_> {
         nodes: Vec<&DeployNode>,
         order: &str,
     ) -> (StageGlobal, Vec<ModelinferError>) {
-        let jobs = nodes.iter().map(|node| self.execute(node));
+        // Snapshot all ranks before starting even the first serial script.
+        // For a single node the local env.sh probe already gives the intersection.
+        let links = if nodes.len() > 1 {
+            let probe = format!("{}\nprintf '%s' \"$MODELINFER_NODE_IB_HCA_LINK_UP\"", super::script::IB_HCA_LINK_UP_EXPORT);
+            let reports = futures::future::join_all(nodes.iter().map(|node| async {
+                match self.deps.ssh.run(&super::activities::target_of(node), &probe).await {
+                    Ok(out) if out.exit_code == 0 => out.stdout,
+                    _ => {
+                        tracing::warn!(node = %node.id, "RDMA probe failed, clearing common HCA list");
+                        String::new()
+                    }
+                }
+            })).await;
+            Some(common_links(reports))
+        } else { None };
+        let jobs = nodes.iter().map(|node| self.execute(node, links.as_deref()));
         let outcomes = if order == "parallel" {
             // join_all drains every sibling on failure and preserves rank order for merging.
             futures::future::join_all(jobs).await

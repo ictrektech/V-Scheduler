@@ -28,6 +28,8 @@ pub struct DeploymentListVo {
     pub page: PageMeta,
     /// 未筛选统计（页头统计条）
     pub stats: DeploymentStats,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested_port: Option<u16>,
     /// 活跃运行配置对节点的承载明细（节点 → 运行配置；同一节点可有多项）
     ///
     /// 仅用于展示 / 统计，不参与启动准入。
@@ -53,6 +55,7 @@ pub struct DeploymentsQuery {
     /// 排序：`name` / `recent` / `state`
     #[serde(default)]
     pub sort: Option<String>,
+    pub suggest_port: Option<bool>,
 }
 
 /// `POST /api/deployments/{id}/stop` 查询参数
@@ -96,7 +99,10 @@ pub async fn list(
     let params = PageQuery { page_num: q.page_num, page_size: q.page_size }.resolve(DEFAULT_PAGE_SIZE);
     let (data, page) = paginate(filtered, params);
     let occupied_nodes = deployments::occupied_nodes(&state.db, "").await?;
-    Ok(Json(ResultBody::ok(DeploymentListVo { data, page, stats, occupied_nodes }, state.version)))
+    let suggested_port = if q.suggest_port == Some(true) {
+        Some(crate::localproxy::probe_port(None, 0).await.unwrap_or(0))
+    } else { None };
+    Ok(Json(ResultBody::ok(DeploymentListVo { data, page, stats, occupied_nodes, suggested_port }, state.version)))
 }
 
 /// `POST /api/deployments`

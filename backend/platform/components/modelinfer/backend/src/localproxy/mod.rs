@@ -2,7 +2,7 @@
 //!
 //! 设计见 `openspec/changes/modelinfer-local-proxy/design.md`：
 //! - 纯 tokio（`TcpListener` + `copy_bidirectional`），不引入外部组件；
-//! - 未指定端口时从 `31000..=31100` 取第一个空闲端口（每次启动重新分配）；
+//! - 未指定端口时从 `33330..=33339` 取第一个空闲端口（每次启动重新分配）；
 //! - 进程级注册表 + `ensure` / `stop` / `reconcile_all`，随部署状态收敛；
 //! - 配置（`enabled` / `port`）持久化在运行配置，运行态（`active_port` / `last_error`）回写。
 
@@ -18,9 +18,9 @@ use crate::error::{ModelinferError, codes};
 use crate::time;
 
 /// 自动分配端口区间起点
-pub const PORT_RANGE_START: u16 = 31000;
+pub const PORT_RANGE_START: u16 = 33330;
 /// 自动分配端口区间终点
-pub const PORT_RANGE_END: u16 = 31100;
+pub const PORT_RANGE_END: u16 = 33339;
 
 fn db_err(e: sea_orm::DbErr) -> ModelinferError {
     ModelinferError::new(codes::DB_FAILED, format!("数据库操作失败: {e}"))
@@ -222,7 +222,7 @@ pub async fn ensure(
 
     if published_proxy_port(PORT_RANGE_START).is_none() {
         registry.stop(deployment_id);
-        return set_proxy_db(db, d, 0, "本地反代宿主机端口范围必须包含 101 个连续端口".to_string()).await;
+        return set_proxy_db(db, d, 0, "本地反代宿主机端口范围必须包含 10 个连续端口".to_string()).await;
     }
 
     // 已监听且端口符合期望 → 保持；必要时同步 DB
@@ -305,10 +305,10 @@ mod tests {
 
     #[test]
     fn maps_only_ports_in_the_published_range() {
-        assert_eq!(map_published_port(31000, "31200-31300"), Some(31200));
-        assert_eq!(map_published_port(31100, "31200-31300"), Some(31300));
-        assert_eq!(map_published_port(30999, "31200-31300"), None);
-        assert_eq!(map_published_port(31000, "31200-31201"), None);
+        assert_eq!(map_published_port(33330, "33530-33539"), Some(33530));
+        assert_eq!(map_published_port(33339, "33530-33539"), Some(33539));
+        assert_eq!(map_published_port(30999, "33530-33539"), None);
+        assert_eq!(map_published_port(33330, "33530-33531"), None);
     }
 
     #[test]
@@ -326,7 +326,7 @@ mod tests {
         let (second, second_port) = bind_preferred(0).await.unwrap();
         assert!(first_port < second_port);
         assert_eq!(second.local_addr().unwrap().port(), second_port);
-        assert!(map_published_port(second_port, "31200-31300").is_some());
+        assert!(map_published_port(second_port, "33530-33539").is_some());
         // Keep all range-binding assertions together so concurrent tests do not
         // race to claim the same suggested port.
         let hint = probe_port(None, 0).await.unwrap();
@@ -335,7 +335,7 @@ mod tests {
         assert!(probe_port(None, i32::from(port)).await.is_err());
         let (_next, allocated) = bind_preferred(0).await.unwrap();
         assert_ne!(allocated, port);
-        assert_eq!(map_published_port(allocated, "31200-31300"), Some(allocated + 200));
+        assert_eq!(map_published_port(allocated, "33530-33539"), Some(allocated + 200));
     }
 
     #[test]

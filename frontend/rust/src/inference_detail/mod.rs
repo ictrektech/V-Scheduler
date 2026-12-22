@@ -53,8 +53,8 @@ impl State {
         }
         let error = if self.error == "proxy_range" {
             l(
-                "请输入 31000–31100 的整数端口",
-                "Enter an integer port from 31000 to 31100",
+                "请输入 33330–33339 的整数端口",
+                "Enter an integer port from 33330 to 33339",
             )
         } else if self.error == "weights_required" {
             l(

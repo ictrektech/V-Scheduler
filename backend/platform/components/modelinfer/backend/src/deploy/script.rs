@@ -11,7 +11,7 @@ use crate::error::{ModelinferError, codes};
 /// 在目标节点 source env.sh 时采集物理链路为 LINK_UP（sysfs 状态码 5）的 IB 设备。
 /// 每设备只输出一次；NCCL 的 `=` 前缀精确匹配设备名，避免 mlx5_1 匹配到 mlx5_10。
 /// 子 shell 隔离辅助变量 / locale；无 IB 或状态不可读时输出空串，不影响生命周期。
-const IB_HCA_LINK_UP_EXPORT: &str = r#"export MODELINFER_NODE_IB_HCA_LINK_UP="$(
+pub(super) const IB_HCA_LINK_UP_EXPORT: &str = r#"export MODELINFER_NODE_IB_HCA_LINK_UP="$(
     export LC_ALL=C
     separator='='
     for device in /sys/class/infiniband/*; do
@@ -108,8 +108,14 @@ pub fn env_exports(rt: &DeployRuntime, node: &DeployNode) -> Vec<(String, String
 pub fn build_env_script(rt: &DeployRuntime, node: &DeployNode) -> String {
     let mut out = String::from("#!/bin/bash\n# modelinfer 注入的环境变量\n");
     out.push_str(&format!("cd {}\n", sh_quote(&rt.workdir)));
+    out.push_str("if [ -n \"${MI_STAGE_LINKS+x}\" ]; then\nexport MODELINFER_NODE_IB_HCA_LINK_UP=\"${MI_STAGE_LINKS}\"\nelse\n");
     out.push_str(IB_HCA_LINK_UP_EXPORT);
+    out.push_str("fi\n");
+
     for (k, v) in env_exports(rt, node) {
+        if matches!(k.as_str(), "MODELINFER_NODE_IB_HCA_LINK_UP" | "MI_STAGE_LINKS") {
+            continue;
+        }
         out.push_str(&format!("export {k}={}\n", sh_quote(&v)));
     }
     out

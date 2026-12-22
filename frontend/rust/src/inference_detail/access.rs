@@ -60,7 +60,7 @@ pub(super) fn handle(
         "proxy_open" => {
             state.modal = "proxy".into();
             state.error.clear();
-            let fixed = port(&state.access["local_proxy"]["port"]).filter(|p| (31000..=31100).contains(p));
+            let fixed = port(&state.access["local_proxy"]["port"]).filter(|p| (33330..=33339).contains(p));
             state.draft = json!({"manual":fixed.is_some(),"port":fixed,"loading":true});
             effects.push(request(&format!("{base}/access?suggest_port=true"), "GET", None,
                 json!({"type":"proxy_hint"})));
@@ -91,14 +91,14 @@ pub(super) fn handle(
             };
             let port = if save {
                 if state.draft["manual"] == true {
-                    let Some(value) = crate::deployment_port(&state.draft["port"]).filter(|p| (31000..=31100).contains(p)) else {
+                    let Some(value) = crate::deployment_port(&state.draft["port"]).filter(|p| (33330..=33339).contains(p)) else {
                         state.error = "proxy_range".into();
                         return true;
                     };
                     value
                 } else { 0 }
             } else {
-                port(&state.access["local_proxy"]["port"]).filter(|p| (31000..=31100).contains(p)).unwrap_or(0)
+                port(&state.access["local_proxy"]["port"]).filter(|p| (33330..=33339).contains(p)).unwrap_or(0)
             };
             state.pending = "proxy".into();
             state.error.clear();
@@ -291,7 +291,7 @@ pub(super) fn render(html: &mut String, state: &State, context: &Value, l: Label
     item(
         html,
         &l("期望端口", "Requested port"),
-        &port(&proxy["port"]).filter(|p| (31000..=31100).contains(p))
+        &port(&proxy["port"]).filter(|p| (33330..=33339).contains(p))
             .map(|port| port.to_string())
             .unwrap_or_else(|| {
                 if field(&context["locale"]).starts_with("zh") {
@@ -352,8 +352,8 @@ pub(super) fn modal(html: &mut String, state: &State, l: Labels) {
     if manual {
         let draft = &state.draft["port"];
         let value = port(draft).map(|p| p.to_string()).unwrap_or_else(|| esc(field(draft)));
-        write!(html,r#"<label>{}<input type="text" inputmode="numeric" required value="{value}" pattern="31(0[0-9]{{2}}|100)" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
-            l("监听端口（31000–31100）","Listening port (31000–31100)")).unwrap();
+        write!(html,r#"<label>{}<input type="text" inputmode="numeric" required value="{value}" pattern="3333[0-9]" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
+            l("监听端口（33330–33339）","Listening port (33330–33339)")).unwrap();
     } else {
         let hint = if state.draft["loading"] == true {
             l("正在检测…", "Checking…")
@@ -364,7 +364,7 @@ pub(super) fn modal(html: &mut String, state: &State, l: Labels) {
         } else { l("启用时检测", "Check on enable") };
         write!(html, r#"<label>{}<output aria-live="polite">{hint}</output></label><p>{}</p>"#,
             l("预计监听端口","Suggested listener"),
-            l("启用时从 31000–31100 自动选择空闲端口。局域网调用请使用下方的反代访问地址。","An available port in 31000–31100 is selected on enable. Use the reverse proxy URL for LAN access.")).unwrap();
+            l("启用时从 33330–33339 自动选择空闲端口。局域网调用请使用下方的反代访问地址。","An available port in 33330–33339 is selected on enable. Use the reverse proxy URL for LAN access.")).unwrap();
     }
     write!(html,r#"<button type="submit"{disabled}>{}</button></form></dialog>"#, l("保存","Save")).unwrap();
 }
@@ -383,17 +383,17 @@ mod tests {
             effects.first().cloned().unwrap_or_default()
         };
         assert_eq!(send(&mut s,json!({"type":"proxy_open"}))["path"],"deployments/test/access?suggest_port=true");
-        send(&mut s,json!({"type":"proxy_hint","ok":true,"value":{"local_proxy":{"suggested_port":31003}}}));
+        send(&mut s,json!({"type":"proxy_hint","ok":true,"value":{"local_proxy":{"suggested_port":33333}}}));
         let mut html = String::new();
         modal(&mut html,&s,super::super::en);
-        assert!(html.contains("31003") && !html.contains("8080"));
+        assert!(html.contains("33333") && !html.contains("8080"));
         send(&mut s,json!({"type":"proxy_mode","value":"manual"}));
-        assert_eq!(s.draft["port"],31003);
-        send(&mut s,json!({"type":"proxy_port","value":"31007"}));
+        assert_eq!(s.draft["port"],33333);
+        send(&mut s,json!({"type":"proxy_port","value":"33337"}));
         html.clear();
         modal(&mut html,&s,super::super::en);
-        assert!(html.contains(r#"type="text" inputmode="numeric" required value="31007""#));
-        assert_eq!(send(&mut s,json!({"type":"proxy_save"}))["body"]["port"],31007);
+        assert!(html.contains(r#"type="text" inputmode="numeric" required value="33337""#));
+        assert_eq!(send(&mut s,json!({"type":"proxy_save"}))["body"]["port"],33337);
         s.pending.clear();
         for v in [0, 8080, 31101, 113808] {
             send(&mut s,json!({"type":"proxy_port","value":v}));
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn reverse_proxy_uses_browser_host_published_port_and_protocol_prefix() {
         let access =
-            json!({"url_prefix":"/v1","local_proxy":{"active_port":31007,"published_port":32198}});
+            json!({"url_prefix":"/v1","local_proxy":{"active_port":33337,"published_port":32198}});
         assert_eq!(
             proxy_url(&access, "[2001:db8::5]", false),
             "http://[2001:db8::5]:32198/v1"
@@ -415,10 +415,10 @@ mod tests {
             proxy_url(&access, "scheduler.test", true),
             "http://scheduler.test:32198"
         );
-        let access = json!({"url_prefix":"/v1","local_proxy":{"active_port":31100}});
+        let access = json!({"url_prefix":"/v1","local_proxy":{"active_port":33339}});
         assert_eq!(
             proxy_url(&access, "127.0.0.1", false),
-            "http://127.0.0.1:31100/v1"
+            "http://127.0.0.1:33339/v1"
         );
     }
 }

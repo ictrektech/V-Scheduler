@@ -98,8 +98,32 @@ async fn sync_schema(db: &DatabaseConnection) -> Result<(), ModelinferError> {
         .await
         .map_err(|e| ModelinferError::new(codes::DB_FAILED, format!("schema 增量同步失败: {e}")))?;
     drop_legacy_node_monitor_unique(db).await?;
+    if std::env::var_os("MODELINFER_LOCAL_PROXY_PUBLISHED_RANGE").is_some() {
+        migrate_proxy_ports(db).await?;
+    }
     tracing::info!(entity_count = register_count(), "数据库 schema 同步完成");
     Ok(())
+}
+
+// Old fixed ports cannot be published by the smaller Compose pool. Reconcile
+// enabled deployments with a real bind, keeping the enable flag and credentials.
+async fn migrate_proxy_ports(db: &DatabaseConnection) -> Result<(), ModelinferError> {
+    db.execute_unprepared(&format!(
+        "UPDATE modelinfer_deployments SET local_proxy_port=0, local_proxy_active_port=0, local_proxy_last_error='' WHERE local_proxy_port NOT BETWEEN {} AND {} AND local_proxy_port<>0 OR (local_proxy_port=0 AND local_proxy_active_port<>0 AND local_proxy_active_port NOT BETWEEN {} AND {})",
+        crate::localproxy::PORT_RANGE_START, crate::localproxy::PORT_RANGE_END,
+        crate::localproxy::PORT_RANGE_START, crate::localproxy::PORT_RANGE_END
+    )).await.map_err(|e| ModelinferError::new(codes::DB_FAILED, format!("反代端口迁移失败: {e}")))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn migrate_old_listeners_once() {
+    let db = Database::connect("sqlite::memory:").await.unwrap();
+    db.execute_unprepared("CREATE TABLE modelinfer_deployments(local_proxy_port INTEGER, local_proxy_active_port INTEGER, local_proxy_last_error TEXT)").await.unwrap();
+    db.execute_unprepared("INSERT INTO modelinfer_deployments VALUES (31007,31007,'old'),(0,31100,''),(33337,33337,'')").await.unwrap();
+    migrate_proxy_ports(&db).await.unwrap();
+    migrate_proxy_ports(&db).await.unwrap();
+    assert_eq!(db.execute_unprepared("DELETE FROM modelinfer_deployments WHERE local_proxy_active_port=0 AND local_proxy_port=0").await.unwrap().rows_affected(),2);
 }
 
 /// 一次性迁移：删除 `modelinfer_node_monitors.node_id` 的历史唯一约束。

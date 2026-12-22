@@ -754,11 +754,16 @@ pub(crate) async fn run_on_node(
     deps: &DeployDeps,
     node: &DeployNode,
     script: &str,
+    links: Option<&str>,
     timeout: Duration,
     sink: crate::ssh::OutputSink,
 ) -> Result<SshOutput, ModelinferError> {
+    let command = match links {
+        Some(value) => format!("MI_STAGE_LINKS={} bash {script}", super::script::sh_quote(value)),
+        None => format!("bash {script}"),
+    };
     deps.ssh
-        .run_observed(&target_of(node), &format!("bash {script}"), timeout, Some(sink))
+        .run_observed(&target_of(node), &command, timeout, Some(sink))
         .await
 }
 
@@ -1763,8 +1768,13 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl SshExec for Rendezvous {
-            async fn run(&self, target: &SshTarget, _: &str) -> Result<SshOutput, ModelinferError> {
+            async fn run(&self, target: &SshTarget, cmd: &str) -> Result<SshOutput, ModelinferError> {
                 let head = target.host == "10.0.0.1";
+                if cmd.contains("/sys/class/infiniband") {
+                    let devices = if head { "=rocep1s0f1,roceP2p1s0f1" } else { "=roceP2p1s0f1" };
+                    return Ok(SshOutput { exit_code: 0, stdout: devices.into(), stderr: String::new() });
+                }
+                assert!(cmd.starts_with("MI_STAGE_LINKS='=roceP2p1s0f1' bash "));
                 if head {
                     if self.head.fetch_add(1, SeqCst) == 0 {
                         self.barrier.wait().await;
@@ -1814,6 +1824,7 @@ mod tests {
             &deps,
             &node(),
             "/w/.modelinfer/stage_start.sh",
+            None,
             Duration::from_secs(900),
             Arc::new(|_, _| {}),
         )

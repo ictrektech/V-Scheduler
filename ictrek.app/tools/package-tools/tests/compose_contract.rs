@@ -200,11 +200,11 @@ fn every_profile_keeps_node_storage_router_aliases_proxy_ports_and_three_ollama_
         ] {
             assert!(aliases.contains(alias));
         }
-        let mapping = "${SCHEDULER_LOCAL_PROXY_PORT_RANGE:-31000-31100}";
+        let mapping = "${SCHEDULER_LOCAL_PROXY_PORT_RANGE:-33330-33339}";
         for port in [
             "${V_ROUTER_HOST_PORT:-22888}:8080",
             "${SCHEDULER_HOST_PORT:-38120}:38120",
-            &format!("{mapping}:31000-31100/tcp"),
+            &format!("{mapping}:33330-33339/tcp"),
         ] {
             assert!(contains(&controller["ports"], port));
         }
