@@ -29,11 +29,7 @@ jobs:
           try:
               with requests.Session() as c:
                   r = call(c,'POST',base+'/auth/login',json=dict(username=os.environ['USERNAME'],password=os.environ['PASSWORD']))
-                  check(r)
-                  import http.cookies
-                  jar = http.cookies.SimpleCookie()
-                  jar.load(r.headers['Set-Cookie'])
-                  c.headers['Cookie']='vos_console_session='+jar['vos_console_session'].value
+                  c.headers['Authorization']='Bearer '+check(r)['token']
                   stage='policy'
                   policy=check(call(c,'GET',base+'/tokens/policy'))
                   print('policy seconds',int(policy.get('max_ttl_secs',0)),int(policy.get('default_ttl_secs',0)),flush=True)
