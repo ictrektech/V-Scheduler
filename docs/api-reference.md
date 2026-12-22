@@ -830,6 +830,10 @@ PUT 请求示例
 
 ## 备份与恢复 / Backup and restore
 
+创建备份时，口令下方的两项可分别点击文字切换。「包含上游凭据」控制模型上游的 API Key 等认证信息，「包含节点登录密码和私钥」控制节点登录凭据。两项默认勾选。计算代理注册记录随节点配置备份。升级自动保留已识别的 compute agents 迁移和注册记录，无需删除数据库历史。备份接口参数保持不变。
+
+Under the password fields, click either label to toggle it independently. Include upstream credentials covers provider API keys. Include node passwords and private keys covers node logins. Both default to on. Node backups include compute agent registrations. Upgrades preserve recognized compute agents migration history and registrations automatically. The backup API parameters are unchanged.
+
 | Method | Path | 用途 / Purpose |
 |---|---|---|
 | GET | `/backups` | 每秒查询一次。folder 留空使用应用暂存区，公共目录填返回的卷 ID 加 /V-Scheduler。保留最近 16 个任务，重启清空进度。done 和 total 为字节，total 为 0 时显示活动进度。 Poll every second. Empty folder selects private staging. For a public subfolder use a returned volume ID followed by /V-Scheduler. Latest 16 jobs in memory. done and total count bytes. Zero total indicates an indeterminate operation. |

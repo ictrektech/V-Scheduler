@@ -209,8 +209,9 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 .vs-buttons button[aria-pressed=true],.vs-backup button.primary { background:#4056cd; color:white; border-color:transparent }
 .vs-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); gap:16px; margin:20px 0 }
 .vs-grid label:not([hidden]) { display:flex; flex-direction:column; align-items:stretch; gap:7px; min-width:0 }
-.vs-grid label:has(input[type=checkbox]) { flex-direction:row-reverse; justify-content:start; align-items:center }
-.vs-grid input[type=checkbox] { width:18px; height:18px; accent-color:#4056cd }
+.vs-credentials { display:flex; flex-wrap:wrap; gap:8px 28px; margin:16px 0 }
+.vs-credentials label { display:inline-flex; flex-direction:row-reverse; align-items:center; justify-content:flex-end; width:fit-content; gap:8px; min-height:32px; cursor:pointer }
+.vs-credentials input[type=checkbox] { flex:0 0 18px; width:18px; height:18px; margin:0; accent-color:#4056cd; cursor:pointer }
 .vs-grid select,.vs-grid input { min-width:0; width:100% }
 .vs-line { display:grid; grid-template-columns:2fr 1fr 1fr; align-items:center; gap:12px; min-height:40px }
 .vs-line progress { width:100%; accent-color:#4056cd }

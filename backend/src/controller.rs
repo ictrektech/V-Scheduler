@@ -1,4 +1,5 @@
 mod backups;
+mod migrations;
 mod allocations;
 mod scheduling;
 mod integrations;
@@ -439,7 +440,7 @@ pub async fn serve(
             );
         }
     }
-    sqlx::migrate!().run(&db).await?;
+    migrations::run(&db).await?;
     for n in &config.nodes {
         sqlx::query("INSERT INTO vrs_nodes(id,capacities,resident_baseline,safety_reserve,execution_lanes) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET capacities=excluded.capacities,resident_baseline=excluded.resident_baseline,safety_reserve=excluded.safety_reserve,execution_lanes=excluded.execution_lanes").bind(&n.id).bind(json!(n.capacities)).bind(json!(n.resident_baseline)).bind(json!(n.safety_reserve)).bind(n.execution_lanes.max(1)).execute(&db).await?;
     }

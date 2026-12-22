@@ -4,6 +4,7 @@ const TABLES: &[&str] = &[
     "vrs_compute_profiles",
     "vrs_nodes",
     "vrs_enrollments",
+    "vrs_compute_agents",
     "vrs_worker_registrations",
     "vrs_node_settings",
     "vrs_source_node_settings",

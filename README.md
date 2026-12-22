@@ -882,6 +882,10 @@ See API documentation → Remote Node Backends. The administrator endpoints `POS
 
 ### 备份与恢复 / Backup and restore
 
+创建备份时，口令下方的两项可分别点击文字切换。「包含上游凭据」控制模型上游的 API Key 等认证信息，「包含节点登录密码和私钥」控制节点登录凭据。两项默认勾选。计算代理注册记录随节点配置备份。升级自动保留已识别的 compute agents 迁移和注册记录，无需删除数据库历史。备份接口参数保持不变。
+
+Under the password fields, click either label to toggle it independently. Include upstream credentials covers provider API keys. Include node passwords and private keys covers node logins. Both default to on. Node backups include compute agent registrations. Upgrades preserve recognized compute agents migration history and registrations automatically. The backup API parameters are unchanged.
+
 管理员在抽屉打开「备份与恢复」。使用至少 12 字符的独立口令，把加密的 .vsb 下载到本地或写入所选卷的公共子目录。节点登录密码、私钥和上游凭据默认包含，可分别关闭。个人和模型 Key 保留原验证记录、归属及过期状态，仍需对应的 VOS 用户。自定义环境变量和脚本按原文保存，请勿分享口令。权重管理 → 本地模型 → 导出权重可单独导出未加密 TAR，公共目录中的文件可被其他用户读取。
 
 离线迁移前选择同时打包权重和镜像，确认各项成功。仅记录来源的模式需要可用的下载源。备份包括推理部署及仓库中的镜像，未部署的目录条目只保存配置。恢复前安装兼容的 V-Scheduler 和数据库，停止任务及部署，备份目标环境，确认暂存空间充足。上传本地包或选择公共目录文件，分别选择包内优先（缺失时联网）、重新下载、跳过或从主机导入镜像。校验后按项导入，镜像进入主节点仓库，启动部署时按需分发。相同主键和文件会被覆盖，其他记录保留。失败时先检查逐项进度，先前已导入的大文件可能保留。重启应用、补录排除的凭据、核对节点和路径，再启动部署。暂存文件可自行删除。仅使用可信备份。

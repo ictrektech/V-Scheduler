@@ -144,8 +144,9 @@ export function mountBackup(host,env,model=''){
  password=field(grid,t('备份口令（至少 12 个字符）','Archive password (12+ characters)'),'input',{type:'password',required:true,minLength:12,autocomplete:'new-password'})
  if(!restore){
  repeat=field(grid,t('再次输入口令','Confirm password'),'input',{type:'password',required:true,autocomplete:'new-password'})
- up=field(grid,t('包含上游凭据','Include upstream credentials'),'input',{type:'checkbox',checked:true})
- node=field(grid,t('包含节点登录密码和私钥','Include node passwords and private keys'),'input',{type:'checkbox',checked:true})
+ const credentials=el(form,'div',null,{className:'vs-credentials'})
+ up=field(credentials,t('包含上游凭据','Include upstream credentials'),'input',{type:'checkbox',checked:true})
+ node=field(credentials,t('包含节点登录密码和私钥','Include node passwords and private keys'),'input',{type:'checkbox',checked:true})
  }
  el(form,'small',t('请单独保管口令，遗失无法恢复。自定义脚本和环境变量可能含敏感值。离线恢复请打包两类文件，并预留暂存空间。','Keep the password separately. It cannot be recovered. Scripts and environment variables may contain secrets. Include both asset types for offline use and allow staging space.'))
  }
