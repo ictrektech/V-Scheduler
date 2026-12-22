@@ -103,24 +103,16 @@ jobs:
     if: ${{ always() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && !inputs.build_package)) }}
     runs-on: ubuntu-latest
     steps:
-      - name: Request central VOS publication
+      - id: request
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          set -euo pipefail
           version="${REQUESTED_VERSION:-${GITHUB_REF_NAME#vos-v-scheduler-v}}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "v$version" -R "$GITHUB_REPOSITORY" --json assets,tagName > release.json
-          jq -e --arg tag "v$version" --arg repo "$GITHUB_REPOSITORY" '
-            select(.tagName==$tag) | [.assets[] | select(.name|endswith(".tar"))] |
-            select(length==1) | .[0] | select(.digest|test("^sha256:[0-9a-f]{64}$")) |
-            {repository:$repo,tag:$tag,digest:.digest,app_id:"com.ictrek.v-scheduler"}
-          ' release.json > vos-publish.json
-          if jq -e '.assets[] | select(.name=="vos-publish.json")' release.json >/dev/null; then
-            gh release download "v$version" -R "$GITHUB_REPOSITORY" -p vos-publish.json -O - | cmp - vos-publish.json
-          else
-            gh release upload "v$version" -R "$GITHUB_REPOSITORY" vos-publish.json
-          fi
-          echo "Publication requested. Verify the stable download in ictrektech/vos-publisher." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Request central VOS publication
+        uses: ictrektech/V-Scheduler/.github/actions/request-vos@5cb416b2d000f2af687a999d03a5f7c2411360d5
+        with:
+          version: ${{ steps.request.outputs.version }}
+          app-id: com.ictrek.v-scheduler
