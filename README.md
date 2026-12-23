@@ -946,3 +946,9 @@ Models & providers → Speed trends measures gateway streams. Registered and dis
 Inference Deployments → Deployments. Before restarting offline, ensure VOS, the database, Temporal, nodes, images and weights are available locally. After node initialization the scheduler contacts VOS directly to check legacy ModelInfer ownership. It retries failed checks and never takes over a running legacy service.
 
 If session recovery persists, compare the VOS host and computer clocks. On isolated networks use local NTP and check the hardware clock. After correcting time, sign back in to VOS and retry the connection. Check deployment status before restarting a model after an authentication failure.
+
+### VAI build notifications
+
+GitHub Actions reports completed builds to the VAI Feishu group using repository secrets `FEISHU_APP_ID`, `FEISHU_APP_SECRET` and `VAI_FEISHU_CHAT_ID`. Failures include job and step details when available, plus a link to the run. VOS store publication is reported separately by vos-publisher.
+
+For image builds, sync `.github/vai_notify.py` with the source and install Python 3. The build host uses `~/.feishu.json` and resolves the unique VAI group unless `VAI_FEISHU_CHAT_ID` is set. Notification failures preserve the build exit code. Covered scripts: `build_image.sh`, `docker/build_image.sh`.
