@@ -926,3 +926,13 @@ POST /v1/images/edits
 ```
 
 [Token Plan](https://docs.bailian.console.aliyun.com/zh/model-studio/token-plan-image-generation)
+
+## TensorFold / SGLang
+
+推理部署 → 部署列表 → 部署详情 → 推理指标。TensorFold 和 SGLang 需在主执行节点的服务端口开放 /metrics，SGLang 启动时加 --enable-metrics。运行中未识别的部署会自动重试。选择时间范围查看队列、输入输出吞吐和累计 Token。累计量包含直连流量，引擎重启后重新计数。TensorFold 另显示上下文、会话表和近 5 分钟首 Token、排队、预填充、解码平均耗时。无请求时均值留空。SGLang 按后端提供的直方图显示分位数。
+
+模型与上游 → 速度趋势按网关流式请求统计。部署注册或自动发现的聊天及文本补全流默认请求 stream_options.include_usage=true，显式 false 保留。用量取响应 usage，首 Token 后的速度为（输出 Token 数减一）除以首末输出间隔秒数。未报告用量或输出不足时不推算速度。直连流量不计入个人用量。
+
+Inference Deployments → Deployments → Deployment details → Inference metrics. Expose /metrics on the head server port. Start SGLang with --enable-metrics. Running deployments with unknown engines are probed again automatically. Select a time range for queues, throughput and cumulative tokens. Counters include direct traffic and reset on engine restart. TensorFold also shows context, session table and five-minute mean time to first token, queue, prefill and decode times. Idle windows have no mean. SGLang percentiles require histogram buckets.
+
+Models & providers → Speed trends measures gateway streams. Registered and discovered deployments default to stream_options.include_usage=true for streaming chat and text completions. Explicit false is respected. Usage comes from response usage. Speed equals output tokens minus one divided by seconds between first and last output. Missing usage or insufficient output leaves speed blank. Direct requests do not count toward personal usage.

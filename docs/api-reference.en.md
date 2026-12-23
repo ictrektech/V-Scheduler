@@ -587,3 +587,11 @@ POST /v1/images/edits
 ```
 
 [Token Plan](https://docs.bailian.console.aliyun.com/zh/model-studio/token-plan-image-generation)
+
+## TensorFold / SGLang
+
+Inference Deployments → Deployments → Deployment details → Inference metrics. Expose /metrics on the head server port. Start SGLang with --enable-metrics. Running deployments with unknown engines are probed again automatically. Select a time range for queues, throughput and cumulative tokens. Counters include direct traffic and reset on engine restart. TensorFold also shows context, session table and five-minute mean time to first token, queue, prefill and decode times. Idle windows have no mean. SGLang percentiles require histogram buckets.
+
+Models & providers → Speed trends measures gateway streams. Registered and discovered deployments default to stream_options.include_usage=true for streaming chat and text completions. Explicit false is respected. Usage comes from response usage. Speed equals output tokens minus one divided by seconds between first and last output. Missing usage or insufficient output leaves speed blank. Direct requests do not count toward personal usage.
+
+Administrators use the VOS base /api/com.ictrek.v-scheduler/scheduler/api/v1 or direct /scheduler/api/v1 with Authorization: Bearer and a VOS token. GET /inference/runtime/deployments/{id}/metrics?range=15m takes a deployment ID and no body. Choose range 15m, 1h (default), 6h, 24h, 7d or custom with Unix seconds start and end in ascending order. Positive integer step defaults to the interval in seconds divided by 300, rounded down with a 15-second minimum. JSON data includes deployment_id, engine (tensorfold, sglang, vllm, comfyui, unknown or empty), engine_version, supported, active, instance, last_sample (Unix seconds), range, start, end, step and groups. Each group provides key, name, unit, source, category and series with labels and points of [Unix seconds, value]. Missing sample or target yields null last_sample or instance respectively. History remains visible with active=false. Unsupported engines return empty groups. For 20736 check Prometheus connectivity and scrape targets.

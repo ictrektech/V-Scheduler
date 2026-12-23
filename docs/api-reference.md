@@ -872,3 +872,11 @@ POST /v1/images/edits
 ```
 
 [Token Plan](https://docs.bailian.console.aliyun.com/zh/model-studio/token-plan-image-generation)
+
+## TensorFold / SGLang
+
+推理部署 → 部署列表 → 部署详情 → 推理指标。TensorFold 和 SGLang 需在主执行节点的服务端口开放 /metrics，SGLang 启动时加 --enable-metrics。运行中未识别的部署会自动重试。选择时间范围查看队列、输入输出吞吐和累计 Token。累计量包含直连流量，引擎重启后重新计数。TensorFold 另显示上下文、会话表和近 5 分钟首 Token、排队、预填充、解码平均耗时。无请求时均值留空。SGLang 按后端提供的直方图显示分位数。
+
+模型与上游 → 速度趋势按网关流式请求统计。部署注册或自动发现的聊天及文本补全流默认请求 stream_options.include_usage=true，显式 false 保留。用量取响应 usage，首 Token 后的速度为（输出 Token 数减一）除以首末输出间隔秒数。未报告用量或输出不足时不推算速度。直连流量不计入个人用量。
+
+管理员通过 VOS 同源 /api/com.ictrek.v-scheduler/scheduler/api/v1 或直连 /scheduler/api/v1，带 Authorization: Bearer 及 VOS 令牌，GET /inference/runtime/deployments/{id}/metrics?range=15m。将 {id} 替换为部署 ID。无请求体。range 可选 15m、1h（默认）、6h、24h、7d 或 custom（指定 Unix 秒 start 和 end，结束须晚于开始）。step 为正整数秒，默认区间秒数除以 300 取整，至少 15 秒。JSON 数据含 deployment_id、engine（tensorfold、sglang、vllm、comfyui、unknown 或空）、engine_version、supported、active、instance、last_sample（Unix 秒）、range、start、end、step 和 groups。每组含 key、name、unit、source、category 和 series，每条含 labels 及 points 数组，点为 [Unix 秒, 数值]。无采样时 last_sample 为空，无目标时 instance 为空。active=false 仍可查看历史。supported=false 时 groups 为空。20736 请检查 Prometheus 连接及采集目标。

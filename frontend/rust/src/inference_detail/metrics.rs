@@ -90,6 +90,12 @@ pub(super) fn render(html: &mut String, state: &State, l: Labels) {
         .unwrap();
     }
     html.push_str("</select></label></div>");
+    if matches!(field(&state.metrics["engine"]), "tensorfold" | "sglang") {
+        write!(html, "<p>{}</p>", l(
+            "累计值自引擎启动起计算，包含直连请求。吞吐为整个部署的速率，单次流式调用速度请在「模型与上游」查看。",
+            "Counters include direct requests since engine startup. Throughput covers the deployment. See Models & providers for individual gateway streams."
+        )).unwrap();
+    }
     groups(html, &state.metrics, l);
     html.push_str("</section>");
 }
@@ -138,6 +144,37 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                 "计算进程数" => "Compute processes",
                 "采集成功" => "Collection successful",
                 "nvidia-smi 退出码" => "nvidia-smi exit code",
+                "运行中请求" => "Running requests",
+                "排队请求" => "Queued requests",
+                "当前上下文 Token" => "Current context tokens",
+                "最大上下文 Token" => "Maximum context tokens",
+                "会话表会话数" => "Sessions in table",
+                "会话表 Token" => "Session table tokens",
+                "累计输入 Token" => "Cumulative prompt tokens",
+                "累计输出 Token" => "Cumulative generated tokens",
+                "累计缓存 Token" => "Cumulative cached tokens",
+                "输入吞吐" => "Prompt throughput",
+                "输出吞吐" => "Generation throughput",
+                "缓存吞吐" => "Cache throughput",
+                "平均首 Token 时延" => "Mean time to first token",
+                "平均预填充耗时" => "Mean prefill time",
+                "平均排队耗时" => "Mean queue time",
+                "平均解码耗时" => "Mean decode time",
+                "Token 使用率（KV-cache）" => "KV cache utilization",
+                "缓存命中率" => "Cache hit rate",
+                "撤回（retract）请求数" => "Retracted requests",
+                "中断请求速率" => "Aborted requests",
+                "请求速率（按状态码）" => "Requests by status code",
+                "排队耗时（P95）" => "Queue time (P95)",
+                "首 token 时延（P50）" => "Time to first token (P50)",
+                "首 token 时延（P95）" => "Time to first token (P95)",
+                "首 token 时延（P99）" => "Time to first token (P99)",
+                "输出 token 间隔（P50）" => "Inter-token latency (P50)",
+                "输出 token 间隔（P95）" => "Inter-token latency (P95)",
+                "输出 token 间隔（P99）" => "Inter-token latency (P99)",
+                "端到端时延（P50）" => "End-to-end latency (P50)",
+                "端到端时延（P95）" => "End-to-end latency (P95)",
+                "端到端时延（P99）" => "End-to-end latency (P99)",
                 _ => raw,
             },
         ));
@@ -208,6 +245,13 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
                         scaled /= base;
                         suffix = next;
                     }
+                }
+                if unit == "tok" || (unit.is_empty() && scaled.fract() == 0.0) {
+                    return format!(r#"<strong>{scaled:.0} <small>{}</small></strong>"#, esc(suffix));
+                }
+                if unit == "s" && scaled > 0.0 && scaled < 1.0 {
+                    scaled *= 1000.0;
+                    suffix = "ms";
                 }
                 format!(
                     r#"<strong>{scaled:.2} <small>{}</small></strong>"#,

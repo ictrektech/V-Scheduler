@@ -31,6 +31,7 @@ pub fn catalog_for(engine: &str, instance: &str, rate_window_secs: u64) -> Vec<M
     match InferenceEngine::parse(engine) {
         InferenceEngine::Vllm => vllm_metric_catalog(instance, rate_window_secs),
         InferenceEngine::Sglang => sglang_metric_catalog(instance, rate_window_secs),
+        InferenceEngine::TensorFold => tensorfold_catalog(instance, rate_window_secs),
         _ => Vec::new(),
     }
 }
@@ -182,7 +183,7 @@ pub fn sglang_metric_catalog(instance: &str, rate_window_secs: u64) -> Vec<Metri
             old = hq(q, "sglang:request_time_per_output_token_seconds")
         )
     };
-    vec![
+    let mut groups = vec![
         // ---- 概览：请求队列 / token 使用率 / 吞吐 ----
         mq(
             "sglang_running",
@@ -241,12 +242,82 @@ pub fn sglang_metric_catalog(instance: &str, rate_window_secs: u64) -> Vec<Metri
                 "sum by (status_code) (rate(sglang:http_responses_total{{instance=\"{i}\",endpoint=~\"/v1/.*\"}}[{rw}]))"
             ),
         ),
-    ]
+    ];
+    groups.extend(token_counters("sglang", instance));
+    groups
+}
+
+fn token_counters(engine: &str, instance: &str) -> Vec<MetricQuery> {
+    let i = esc(instance);
+    let mut groups = Vec::new();
+    for (key, name) in [
+        ("prompt_tokens_total", "累计输入 Token"),
+        ("generation_tokens_total", "累计输出 Token"),
+        ("prompt_tokens_cached_total", "累计缓存 Token"),
+    ] {
+        let mut query = format!(r#"sum({engine}:{key}{{instance="{i}"}})"#);
+        if engine == "sglang" && key == "prompt_tokens_cached_total" {
+            query.push_str(&format!(r#" or sum(sglang:cached_tokens_total{{instance="{i}"}})"#));
+        }
+        groups.push(MetricQuery {
+            key: format!("{engine}_{key}"), name: name.into(), unit: "tok".into(),
+            source: format!("modelinfer-{engine}"), category: CATEGORY.into(), query,
+        });
+    }
+    groups
+}
+
+fn tensorfold_catalog(instance: &str, window: u64) -> Vec<MetricQuery> {
+    let i = esc(instance);
+    let mut groups = Vec::new();
+    let mut add = |key: &str, name: &str, unit: &str, query: String| groups.push(MetricQuery {
+        key: format!("tensorfold_{key}"), name: name.into(), unit: unit.into(),
+        source: "modelinfer-tensorfold".into(), category: CATEGORY.into(), query,
+    });
+    for (key, name, unit) in [
+        ("requests_running", "运行中请求", ""),
+        ("requests_waiting", "排队请求", ""),
+        ("context_tokens", "当前上下文 Token", "tok"),
+        ("max_context_tokens", "最大上下文 Token", "tok"),
+        ("session_table_sessions", "会话表会话数", ""),
+        ("session_table_tokens", "会话表 Token", "tok"),
+    ] {
+        add(key, name, unit, format!(r#"max(tensorfold:{key}{{instance="{i}"}})"#));
+    }
+    for (key, name) in [
+        ("generation_tokens_total", "输出吞吐"),
+        ("prompt_tokens_total", "输入吞吐"),
+        ("prompt_tokens_cached_total", "缓存吞吐"),
+    ] {
+        add(&format!("{key}_rate"), name, "tok/s",
+            format!(r#"sum(rate(tensorfold:{key}{{instance="{i}"}}[{window}s]))"#));
+    }
+    for (key, name) in [
+        ("time_to_first_token_seconds", "平均首 Token 时延"),
+        ("request_prefill_seconds", "平均预填充耗时"),
+        ("request_queue_seconds", "平均排队耗时"),
+        ("request_decode_seconds", "平均解码耗时"),
+    ] {
+        let rate = |suffix: &str| format!(r#"sum(rate(tensorfold:{key}_{suffix}{{instance="{i}"}}[5m]))"#);
+        add(key, name, "s", format!("{} / ({} > 0)", rate("sum"), rate("count")));
+    }
+    groups.extend(token_counters("tensorfold", instance));
+    groups
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tensorfold_and_sglang_token_series() {
+        let groups = catalog_for("tensorfold", "node:8000", 60);
+        assert_eq!(groups.len(), 16);
+        assert!(groups.iter().all(|g| g.query.contains("node:8000") && !g.query.contains("_bucket")));
+        assert_eq!(groups.iter().filter(|g| g.query.contains("_count") && g.query.contains("> 0")).count(), 4);
+        assert!(groups.iter().any(|g| g.query.contains("generation_tokens_total") && g.query.contains("[60s]")));
+        assert!(catalog_for("sglang", "node:8000", 60).iter().any(|g| g.query.contains("cached_tokens_total")));
+    }
 
     #[test]
     fn catalog_keys_source_category_and_instance() {

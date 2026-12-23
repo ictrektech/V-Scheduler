@@ -64,7 +64,7 @@ impl Drop for Exchange {
             .as_i64()
             .or(self.usage["output_tokens"].as_i64())
             .unwrap_or(0);
-        self.g.usage.lock().unwrap().record(json!({"time":Utc::now(),"user":if self.id.admin{"gateway-admin"}else{&self.id.username},"model":self.model,"native_id":self.native,"upstream_id":self.u.id,"upstream_name":self.u.name,"endpoint":self.path.trim_start_matches('/'),"status":self.status,"latency_ms":self.start.elapsed().as_millis()as u64,"stream":self.stream,"usage_reported":self.usage.is_object(),"input_tokens":input,"output_tokens":output,"total_tokens":self.usage["total_tokens"].as_i64().unwrap_or(input+output),"cached_tokens":self.usage["prompt_tokens_details"]["cached_tokens"].as_i64().unwrap_or(0),"reasoning_tokens":self.usage["completion_tokens_details"]["reasoning_tokens"].as_i64().unwrap_or(0),"auto_routing":self.auto_decision,"ttft_ms":self.ttft_ms,"generation_ms":self.generation_ms,"speed_completed_at":self.speed_completed_at,"speed_last_output_at":self.speed_last_output_at}));
+        self.g.usage.lock().unwrap().record(json!({"time":Utc::now(),"user":if self.id.admin{"gateway-admin"}else{&self.id.username},"model":self.model,"native_id":self.native,"upstream_id":self.u.id,"upstream_name":self.u.name,"endpoint":self.path.trim_start_matches('/'),"status":self.status,"latency_ms":self.start.elapsed().as_millis()as u64,"stream":self.stream,"usage_reported":self.usage.is_object(),"input_tokens":input,"output_tokens":output,"total_tokens":self.usage["total_tokens"].as_i64().unwrap_or(input+output),"cached_tokens":self.usage["prompt_tokens_details"]["cached_tokens"].as_i64().or_else(|| self.usage["cached_tokens"].as_i64()).or_else(|| self.usage["prompt_tokens_cached"].as_i64()).unwrap_or(0),"reasoning_tokens":self.usage["completion_tokens_details"]["reasoning_tokens"].as_i64().unwrap_or(0),"auto_routing":self.auto_decision,"ttft_ms":self.ttft_ms,"generation_ms":self.generation_ms,"speed_completed_at":self.speed_completed_at,"speed_last_output_at":self.speed_last_output_at}));
     }
 }
 fn clean_headers(headers: &HeaderMap) -> HeaderMap {
@@ -1028,6 +1028,15 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
         }
         if adapt_decisions {
             value = super::openai_decisions::request(&value)?;
+        }
+        // Deployed OpenAI servers normally omit usage in SSE unless requested.
+        if (u.source == "modelinfer" || u.id.starts_with("registered-modelinfer-"))
+            && matches!(actual_suffix, "/chat/completions" | "/completions")
+            && value["stream"] == true
+            && (value["stream_options"].is_null() || value["stream_options"].is_object())
+            && value["stream_options"]["include_usage"].is_null()
+        {
+            value["stream_options"]["include_usage"] = json!(true);
         }
         rewritten = serde_json::to_vec(&value).unwrap();
     }

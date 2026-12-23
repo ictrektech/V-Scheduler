@@ -2702,6 +2702,7 @@ async fn model_speed_measures_first_and_last_payload_separately_and_filters_fail
         if request["stream"] != true {
             return Json(json!({"choices":[{"message":{"content":"once"}}],"usage":{"completion_tokens":5}})).into_response();
         }
+        assert_eq!(request["stream_options"]["include_usage"], true);
         let prompt = request["messages"][0]["content"].as_str().unwrap();
         let usage = if prompt == "no usage" { "" } else { "data: {\"choices\":[],\"usage\":{\"completion_tokens\":5}}\n\n" };
         let end = if prompt == "error" { "data: {\"error\":{\"message\":\"failed\"}}\n\n" } else { "data: [DONE]\n\n" };
@@ -2721,6 +2722,7 @@ async fn model_speed_measures_first_and_last_payload_separately_and_filters_fail
     let root = temp();
     let g = gateway(&root, Router::new());
     let mut u = upstream("fixture");
+    u.source = "modelinfer".into();
     u.base_url = format!("http://{address}/v1");
     g.registry.lock().unwrap().put(u, vec![model("echo")]);
     let mut other = upstream("other");

@@ -86,6 +86,7 @@ pub mod metrics_state {
 pub enum InferenceEngine {
     Vllm,
     Sglang,
+    TensorFold,
     Comfyui,
     Unknown,
 }
@@ -96,6 +97,7 @@ impl InferenceEngine {
         match self {
             Self::Vllm => "vllm",
             Self::Sglang => "sglang",
+            Self::TensorFold => "tensorfold",
             Self::Comfyui => "comfyui",
             Self::Unknown => "unknown",
         }
@@ -106,6 +108,7 @@ impl InferenceEngine {
         match s.trim().to_ascii_lowercase().as_str() {
             "vllm" => Self::Vllm,
             "sglang" => Self::Sglang,
+            "tensorfold" => Self::TensorFold,
             "comfyui" => Self::Comfyui,
             _ => Self::Unknown,
         }
@@ -119,6 +122,7 @@ pub fn service_name(engine: InferenceEngine) -> &'static str {
     match engine {
         InferenceEngine::Vllm => VLLM_SERVICE_NAME,
         InferenceEngine::Sglang => SGLANG_SERVICE_NAME,
+        InferenceEngine::TensorFold => "modelinfer-tensorfold",
         _ => "",
     }
 }
@@ -128,13 +132,14 @@ pub fn service_id_prefix(engine: InferenceEngine) -> &'static str {
     match engine {
         InferenceEngine::Vllm => VLLM_SERVICE_ID_PREFIX,
         InferenceEngine::Sglang => SGLANG_SERVICE_ID_PREFIX,
+        InferenceEngine::TensorFold => "modelinfer-tensorfold-",
         _ => "",
     }
 }
 
 /// 是否对该引擎支持指标采集（`vllm` / `sglang`；`comfyui` / `unknown` 不支持）
 pub fn metrics_supported(engine: InferenceEngine) -> bool {
-    matches!(engine, InferenceEngine::Vllm | InferenceEngine::Sglang)
+    matches!(engine, InferenceEngine::Vllm | InferenceEngine::Sglang | InferenceEngine::TensorFold)
 }
 
 /// 由字面值判断是否支持指标采集（便捷）
@@ -229,7 +234,7 @@ pub fn probe_command(port: u16) -> String {
          printf '\\n{si}\n'; \
          curl -fsS --max-time 5 http://127.0.0.1:{port}/get_server_info 2>/dev/null || true; \
          printf '\\n{m}\n'; \
-         curl -fsS --max-time 5 http://127.0.0.1:{port}/metrics 2>/dev/null | grep -m1 -E '^(vllm|sglang)[:_]' || true )",
+         curl -fsS --max-time 5 http://127.0.0.1:{port}/metrics 2>/dev/null | grep -m1 -E '^(vllm|sglang|tensorfold)[:_]' || true )",
         port = port,
         si = SERVER_INFO_MARKER,
         m = PROBE_MARKER
@@ -288,6 +293,9 @@ pub fn infer_engine_from_probe(probe: &ProbeOutput) -> EngineInfo {
             .trim()
             .to_string()
     };
+    if probe.metrics_sample.starts_with("tensorfold:") {
+        return EngineInfo::new(InferenceEngine::TensorFold, "", source::PROBE);
+    }
     if probe.metrics_sample.contains("sglang:") {
         return EngineInfo::new(
             InferenceEngine::Sglang,
@@ -332,12 +340,12 @@ pub fn metrics_service_id(engine: &str, deployment_id: &str) -> String {
 
 /// 是否为本应用注册的推理指标服务 ID（任一引擎前缀）
 pub fn is_inference_service_id(sid: &str) -> bool {
-    sid.starts_with(VLLM_SERVICE_ID_PREFIX) || sid.starts_with(SGLANG_SERVICE_ID_PREFIX)
+    all_service_id_prefixes().iter().any(|p| sid.starts_with(p))
 }
 
 /// 受支持引擎的服务 ID 前缀集合（用于注销兜底）
-pub fn all_service_id_prefixes() -> [&'static str; 2] {
-    [VLLM_SERVICE_ID_PREFIX, SGLANG_SERVICE_ID_PREFIX]
+pub fn all_service_id_prefixes() -> [&'static str; 3] {
+    [VLLM_SERVICE_ID_PREFIX, SGLANG_SERVICE_ID_PREFIX, service_id_prefix(InferenceEngine::TensorFold)]
 }
 
 /// reconcile 期望项（运行配置摘要，纯函数入参）
@@ -462,6 +470,30 @@ pub fn spawn_reconcile_scheduler(
     });
 }
 
+// Upgrade running deployments without replaying lifecycle scripts. Read only a
+// bounded metrics prefix from the configured target, never following redirects.
+async fn discover_metrics(host: &str, port: u16) -> Option<EngineInfo> {
+    let mut url = reqwest::Url::parse("http://localhost/metrics").ok()?;
+    url.set_host(Some(host)).ok()?;
+    url.set_port(Some(port)).ok()?;
+    let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(4)).build().ok()?;
+    let mut response = client.get(url).send().await.ok()?;
+    if !response.status().is_success() { return None; }
+    let mut buf = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        buf.extend_from_slice(&chunk[..chunk.len().min(262144 - buf.len())]);
+        let engine = String::from_utf8_lossy(&buf).lines().find_map(|line| {
+            let (prefix, _) = line.split_once(':')?;
+            let e = InferenceEngine::parse(prefix);
+            metrics_supported(e).then_some(e)
+        });
+        if let Some(e) = engine { return Some(EngineInfo::new(e, "", source::PROBE)); }
+        if buf.len() >= 262144 { break; }
+    }
+    None
+}
+
 /// 执行一次 reconcile：读取运行配置 + consul 服务，按差异计划补注册 / 清残留。
 ///
 /// 返回处理条数。consul 不可达 → `20735`（由调用方决定是否告警）。
@@ -488,13 +520,29 @@ pub async fn reconcile_once(
         } else {
             crate::nodes::get_node(db, &m.head_node_id).await.map(|n| n.host).unwrap_or_default()
         };
-        deps.push(deployment_of(m, &host));
+        let mut dep = deployment_of(m, &host);
+        if !host.is_empty() && InferenceEngine::parse(&dep.engine) == InferenceEngine::Unknown {
+            if let Some(info) = discover_metrics(&host, dep.serve_port).await {
+                let current = crate::deployments::get_deployment(db, &m.id).await?;
+                if current.head_node_id != m.head_node_id || current.serve_port != m.serve_port
+                    || current.inference_engine != m.inference_engine || current.state != m.state {
+                    return Ok(0);
+                }
+                store::save_engine(db, &m.id, &info).await?;
+                dep.engine = info.engine.as_str().into();
+                dep.engine_version.clear();
+            }
+        }
+        deps.push(dep);
     }
     let actual = consul.list_services().await?;
     let plan = reconcile_plan(&deps, &actual);
     let mut changed = 0usize;
     for svc in &plan.register {
         consul.register(svc).await?;
+        if let Some(id) = svc.meta.get("deployment_id") {
+            store::mark_registered(db, id, &svc.id).await?;
+        }
         changed += 1;
     }
     for id in &plan.deregister {
@@ -585,7 +633,7 @@ mod tests {
         assert!(cmd.contains("127.0.0.1:8000/metrics"));
         assert!(cmd.contains(PROBE_MARKER));
         assert!(cmd.contains(SERVER_INFO_MARKER));
-        assert!(cmd.contains("^(vllm|sglang)"));
+        assert!(cmd.contains("^(vllm|sglang|tensorfold)"));
 
         // 三段完整
         let out = format!(
@@ -713,6 +761,31 @@ mod tests {
         assert!(svc.id.is_empty() && svc.name.is_empty());
     }
 
+    #[tokio::test]
+    async fn discover_running_metrics_without_restarting() {
+        for name in ["sglang", "tensorfold"] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let app = axum::Router::new().route("/metrics", axum::routing::get(move || async move {
+                format!("# HELP test\n{name}:prompt_tokens_total 32\n")
+            }));
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let info = discover_metrics("127.0.0.1", port).await.unwrap();
+            server.abort();
+            assert_eq!(info.engine.as_str(), name);
+        }
+    }
+
+    #[test]
+    fn tensorfold_probe_and_registration() {
+        let probe = parse_probe_output(&format!("{PROBE_MARKER}\ntensorfold:requests_running 0"));
+        let e = infer_engine_from_probe(&probe);
+        assert!(e.supported());
+        assert_eq!(e.engine.as_str(), "tensorfold");
+        assert_eq!(metrics_service_id("TensorFold", "abc"), "modelinfer-tensorfold-abc");
+        assert!(is_inference_service_id("modelinfer-tensorfold-abc"));
+    }
+
     #[test]
     fn service_id_helpers() {
         assert_eq!(metrics_service_id("vllm", "d1"), "modelinfer-vllm-d1");
@@ -722,7 +795,7 @@ mod tests {
         assert!(is_inference_service_id("modelinfer-vllm-d1"));
         assert!(is_inference_service_id("modelinfer-sglang-d1"));
         assert!(!is_inference_service_id("modelinfer-node-exporter-n1"));
-        assert_eq!(all_service_id_prefixes().len(), 2);
+        assert_eq!(all_service_id_prefixes().len(), 3);
     }
 
     fn dep(id: &str, state_engine: &str, active: bool, host: &str, port: u16) -> InferenceDeployment {
