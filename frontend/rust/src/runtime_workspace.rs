@@ -28,6 +28,12 @@ const LABELS: &[&str] = &[
     RECOVERING,
     RETRYING,
     LEGACY,
+    "正在等待节点服务完成初始化。",
+    "无法确认旧版应用状态。请检查内网 VOS 服务、设备时间和应用授权。",
+    "旧版 ModelInfer 仍占用部署管理。请确认旧应用已停止。",
+    "推理进程启动失败，正在重试。请检查数据库和 Temporal 服务。",
+    "内置推理服务未启用。",
+
     INFERENCE_UNAVAILABLE,
     REGISTRY_UNAVAILABLE,
 ];
@@ -120,7 +126,7 @@ pub(crate) fn update(input: &[u8]) -> Value {
                 "ready"
             }] == true;
             if event["ok"] == true && ready {
-                if state.health == Health::Session {
+                if state.health == Health::Session || (state.started && state.health == Health::Unavailable) {
                     effects.push(notify("session-restored", Value::Null));
                 }
                 state.health = Health::Ready;
@@ -135,7 +141,14 @@ pub(crate) fn update(input: &[u8]) -> Value {
                 state.detail = if !state.detail_is_label {
                     field(&event["message"])
                 } else if result["enabled"] == false {
-                    LEGACY
+                    match field(&result["phase"]) {
+                        "waiting_nodes" => "正在等待节点服务完成初始化。",
+                        "waiting_vos" => "无法确认旧版应用状态。请检查内网 VOS 服务、设备时间和应用授权。",
+                        "legacy_owner" => "旧版 ModelInfer 仍占用部署管理。请确认旧应用已停止。",
+                        "retrying" => "推理进程启动失败，正在重试。请检查数据库和 Temporal 服务。",
+                        "disabled" => "内置推理服务未启用。",
+                        _ => LEGACY,
+                    }
                 } else if registry {
                     REGISTRY_UNAVAILABLE
                 } else {
@@ -178,7 +191,7 @@ pub(crate) fn update(input: &[u8]) -> Value {
         "localize" => effects.push(notify("locale", Value::Null)),
         _ => {}
     }
-    let retry = action == "poll" && matches!(state.health, Health::Session | Health::Unavailable);
+    let retry = action == "poll" && !images;
     if !state.checking && (matches!(action, "load" | "refresh") || retry) {
         state.checking = true;
         effects.push(json!({"kind":"request","path":format!("{kind}/runtime/health"),"event":{"type":"health"}}));
@@ -271,6 +284,8 @@ mod tests {
         };
         let mounted = dispatch(&Value::Null, json!({"type":"load"}));
         assert_eq!(mounted["effects"][0]["path"], "inference/runtime/health");
+        let blocked = dispatch(&mounted["state"], json!({"type":"health","ok":true,"value":{"enabled":false,"phase":"waiting_vos"}}));
+        assert!(field(&blocked["html"]).contains("内网 VOS"));
         let tab = dispatch(&mounted["state"], json!({"type":"select","value":"/plaza"}));
         assert_eq!(tab["state"]["initial_route"], "/plaza");
         let unauthorized = dispatch(

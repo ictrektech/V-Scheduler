@@ -50,8 +50,9 @@ pub(super) fn deploy_new_node_monitor(node_id: String) {
 
 pub(super) async fn health(State(app): State<App>, headers: HeaderMap) -> Api<Json<Value>> {
     require(&auth(&app, &headers).await?, "admin")?;
-    if !crate::inference_runtime::enabled() {
-        return Ok(ok(json!({ "enabled": false, "ready": false })));
+    let phase = crate::inference_runtime::phase();
+    if phase != "active" {
+        return Ok(ok(json!({ "enabled": false, "ready": false, "phase": phase })));
     }
 
     let health = client()
@@ -71,6 +72,7 @@ pub(super) async fn health(State(app): State<App>, headers: HeaderMap) -> Api<Js
     Ok(ok(json!({
         "enabled": true,
         "ready": true,
+        "phase": "ready",
         "version": runtime["data"]["version"].as_str(),
     })))
 }

@@ -52,6 +52,8 @@ const LABELS: &[&str] = &[
     "返回入口页面",
     "登录未完成，请重试。",
     "使用 VOS 登录",
+    "设备与浏览器时间相差超过 5 分钟。请核对 VOS 主机和电脑时间，校准后重新登录 VOS。",
+    "正在恢复 VOS 会话。若持续失败，请检查设备时间并重新登录 VOS。",
     "正在等待调度服务恢复，页面会自动重新连接。",
     "正在恢复 VOS 会话，已加载的数据仍可查看。",
     "重试连接",
@@ -283,6 +285,9 @@ fn alerts(html: &mut String, ctx: &Value, labels: &Value) {
     }
     let stale = ctx["session_stale"] == true;
     let runtime = ctx["runtime_stale"] == true;
+    if page != "api" && stale && ctx["clock_skew"] == true {
+        write!(html, r#"<div class="error" role="alert">{}</div>"#, l("设备与浏览器时间相差超过 5 分钟。请核对 VOS 主机和电脑时间，校准后重新登录 VOS。")).unwrap();
+    }
     if page != "api" && ctx["remote"] == true && stale {
         html.push_str(r#"<div class="panel session-notice" role="status">"#);
         if ctx["sign_in_failed"] == true {
@@ -299,8 +304,7 @@ fn alerts(html: &mut String, ctx: &Value, labels: &Value) {
         html.push_str("</div>");
     } else if page != "api"
         && (stale || runtime)
-        && !matches!(page, "inference" | "image-hub")
-        && ctx["connected"] == true
+        && (ctx["connected"] != true || !matches!(page, "inference" | "image-hub"))
         && ctx["viewer"] != true
     {
         write!(
@@ -308,6 +312,8 @@ fn alerts(html: &mut String, ctx: &Value, labels: &Value) {
             r#"<div class="panel session-notice" role="status"><span>{}</span>"#,
             l(if runtime {
                 "正在等待调度服务恢复，页面会自动重新连接。"
+            } else if ctx["connected"] != true {
+                "正在恢复 VOS 会话。若持续失败，请检查设备时间并重新登录 VOS。"
             } else {
                 "正在恢复 VOS 会话，已加载的数据仍可查看。"
             })
@@ -316,7 +322,7 @@ fn alerts(html: &mut String, ctx: &Value, labels: &Value) {
         button(html, "resume", "", &l("重试连接"), "quiet", false);
         html.push_str("</div>");
     }
-    if matches!(page, "resources" | "nodes") && !field(&ctx["error"]).is_empty() {
+    if matches!(page, "resources" | "nodes" | "inference" | "image-hub" | "images") && !field(&ctx["error"]).is_empty() {
         write!(
             html,
             r#"<div class="error" role="alert">{}"#,
@@ -455,4 +461,14 @@ fn login(ctx: &Value, labels: &Value) -> String {
     );
     html.push_str("</section>");
     html
+}
+
+#[test]
+fn cold_start_notices_are_visible_before_mount() {
+    for page in ["inference", "image-hub"] {
+        let ctx = json!({"page":page,"session_stale":true,"clock_skew":true,"connected":false});
+        let html = notices(&ctx, &Value::Null);
+        assert!(html.contains("5 分钟") && html.contains("resume"));
+        assert!(notices(&json!({"page":page,"runtime_stale":true}), &Value::Null).contains("resume"));
+    }
 }

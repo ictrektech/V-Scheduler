@@ -170,3 +170,13 @@ test('remote authorization preserves the mounted path and validates PKCE, state 
   else delete globalThis.location;
  }
 });
+
+test('not-yet-valid VOS tokens are diagnosed separately and never accepted',async()=>{
+ const {auth}=await fixture()
+ const diagnostics=await import('../src/diagnostics.js')
+ diagnostics.clearDiagnostics()
+ window.vos_platform.api.v1000.oauth2.authorize=async()=>{throw Error('RS256 JWT ImmatureSignature private-fixture-token')}
+ assert.equal(await auth.getVOSBearerToken(),null)
+ assert.ok(diagnostics.diagnosticSnapshot().some(row=>row.code==='VOS_JWT_NOT_YET_VALID'))
+ assert.ok(!JSON.stringify(diagnostics.diagnosticSnapshot()).includes('private-fixture-token'))
+})

@@ -936,3 +936,13 @@ POST /v1/images/edits
 Inference Deployments → Deployments → Deployment details → Inference metrics. Expose /metrics on the head server port. Start SGLang with --enable-metrics. Running deployments with unknown engines are probed again automatically. Select a time range for queues, throughput and cumulative tokens. Counters include direct traffic and reset on engine restart. TensorFold also shows context, session table and five-minute mean time to first token, queue, prefill and decode times. Idle windows have no mean. SGLang percentiles require histogram buckets.
 
 Models & providers → Speed trends measures gateway streams. Registered and discovered deployments default to stream_options.include_usage=true for streaming chat and text completions. Explicit false is respected. Usage comes from response usage. Speed equals output tokens minus one divided by seconds between first and last output. Missing usage or insufficient output leaves speed blank. Direct requests do not count toward personal usage.
+
+## 内网冷启动 / Offline startup
+
+推理部署 → 部署列表。断电重启前请确认内网 VOS、数据库、Temporal、节点、镜像和权重可用。节点服务初始化后，调度器通过内网直连 VOS 核对旧版 ModelInfer 状态。核对失败会自动重试，旧版仍在运行时不会接管。
+
+若会话恢复提示持续出现，核对 VOS 主机和电脑日期、时间。纯内网可配置内网 NTP 并检查硬件时钟。校时后重新登录 VOS，点“重试连接”。认证失败不代表模型已停止，请先检查部署状态。
+
+Inference Deployments → Deployments. Before restarting offline, ensure VOS, the database, Temporal, nodes, images and weights are available locally. After node initialization the scheduler contacts VOS directly to check legacy ModelInfer ownership. It retries failed checks and never takes over a running legacy service.
+
+If session recovery persists, compare the VOS host and computer clocks. On isolated networks use local NTP and check the hardware clock. After correcting time, sign back in to VOS and retry the connection. Check deployment status before restarting a model after an authentication failure.

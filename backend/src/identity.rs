@@ -59,6 +59,7 @@ pub async fn verified_account(h: &HeaderMap) -> Result<bool, StatusCode> {
     let token = bearer(h).ok_or(StatusCode::UNAUTHORIZED)?;
     let bearer = format!("Bearer {token}");
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .build()

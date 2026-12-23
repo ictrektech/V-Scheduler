@@ -35,8 +35,9 @@ pub fn parse_address(address: &str) -> Result<Url, ModelinferError> {
 pub async fn connect(address: &str, namespace: &str) -> Result<Arc<Client>, ModelinferError> {
     let target = parse_address(address)?;
     let conn_opts = ConnectionOptions::new(target).identity("modelinfer".to_string()).build();
-    let connection = Connection::connect(conn_opts)
+    let connection = tokio::time::timeout(std::time::Duration::from_secs(30), Connection::connect(conn_opts))
         .await
+        .map_err(|_| ModelinferError::new(codes::TEMPORAL_FAILED, "Temporal 连接超时"))?
         .map_err(|e| ModelinferError::new(codes::TEMPORAL_FAILED, format!("Temporal 连接失败: {e}")))?;
     let client = Client::new(connection, ClientOptions::new(namespace.to_string()).build())
         .map_err(|e| ModelinferError::new(codes::TEMPORAL_FAILED, format!("Temporal Client 构造失败: {e}")))?;

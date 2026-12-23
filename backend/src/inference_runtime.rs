@@ -1,11 +1,23 @@
 use std::{
     process::Stdio,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::Mutex,
     time::Duration,
 };
 
 const PORT: u16 = 38122;
-static ACTIVE: AtomicBool = AtomicBool::new(false);
+static PHASE: Mutex<&str> = Mutex::new("disabled");
+
+pub fn phase() -> &'static str {
+    *PHASE.lock().unwrap()
+}
+
+fn transition(next: &'static str) {
+    let mut phase = PHASE.lock().unwrap();
+    if *phase != next {
+        *phase = next;
+        eprintln!("Inference runtime phase: {next}");
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LegacyState {
@@ -31,7 +43,7 @@ fn may_start(legacy: Option<LegacyState>, take_over: bool) -> bool {
 }
 
 pub fn enabled() -> bool {
-    ACTIVE.load(Ordering::Acquire)
+    phase() == "active"
 }
 
 pub fn explicitly_enabled() -> bool {
@@ -57,7 +69,8 @@ pub fn start(database_url: &str) -> Option<tokio::task::JoinHandle<()>> {
                 .timeout(Duration::from_secs(3))
                 .build()
                 .expect("local node manager client");
-            let url = format!("{}/nodes", crate::managed_nodes::origin());
+            transition("waiting_nodes");
+            let url = format!("{}/ready", crate::managed_nodes::origin());
             loop {
                 if client.get(&url).send().await.is_ok_and(|response| response.status().is_success()) {
                     break;
@@ -68,8 +81,13 @@ pub fn start(database_url: &str) -> Option<tokio::task::JoinHandle<()>> {
         loop {
             let legacy = lookup_legacy_state().await;
             let take_over = legacy == Some(LegacyState::Stopped)
-                && (explicitly_enabled() || has_imported_deployments(&database_url).await);
+                && (explicitly_enabled() || tokio::time::timeout(Duration::from_secs(6), has_imported_deployments(&database_url)).await.unwrap_or(false));
             if !may_start(legacy, take_over) {
+                transition(match legacy {
+                    None => "waiting_vos",
+                    Some(LegacyState::Stopped) => "waiting_takeover",
+                    _ => "legacy_owner",
+                });
                 tokio::time::sleep(Duration::from_secs(10)).await;
                 continue;
             }
@@ -98,21 +116,21 @@ pub fn start(database_url: &str) -> Option<tokio::task::JoinHandle<()>> {
                 .spawn();
             match child {
                 Ok(mut child) => {
-                    ACTIVE.store(true, Ordering::Release);
+                    transition("active");
                     tokio::select! {
                         result = child.wait() => match result {
                             Ok(status) => eprintln!("Inference runtime exited ({status})"),
                             Err(error) => eprintln!("Failed to wait for inference runtime: {error}"),
                         },
                         _ = watch_legacy_owner() => {
-                            ACTIVE.store(false, Ordering::Release);
+                            transition("legacy_owner");
                             let _ = child.kill().await;
                         }
                     }
                 }
                 Err(error) => eprintln!("Failed to start inference runtime: {error}"),
             }
-            ACTIVE.store(false, Ordering::Release);
+            if phase() != "legacy_owner" { transition("retrying"); }
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
     }))
@@ -139,6 +157,7 @@ async fn lookup_legacy_state() -> Option<LegacyState> {
         token: crate::modelinfer::context_token()?,
     };
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::none())
         .build().ok()?;

@@ -1,6 +1,7 @@
 import { clearDiagnostics, diagnosticSnapshot, subscribeDiagnostics } from './diagnostics.js';
 import { browserOperation, loadBrowserRust } from './gateway/playground-stream.js';
 const names = {
+    VOS_JWT_NOT_YET_VALID: '登录凭据尚未生效，请核对设备时间后重新登录',
     VOS_JWT_EXPIRED: '平台登录凭据已过期，自动恢复',
     VOS_AUTH_REFRESHED: '应用登录凭据已自动刷新',
     VOS_AUTH_RECOVERY_FAILED: '认证恢复暂未完成，将自动重试',

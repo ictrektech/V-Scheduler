@@ -101,13 +101,37 @@ export function mountScheduler(root,browserRust){
   const page=entryPage(location.hash.slice(1))||'overview'
   if(pages.includes(page)&&(!state.connection.viewer||!['inference','image-hub'].includes(page)))setPage(page)
  }
- async function request(path,body,method,headers={}){
+ let clockSkew=false, lastClockProbe=-Infinity
+ async function checkClock(){
+  if(performance.now()-lastClockProbe<15000)return
+  lastClockProbe=performance.now()
+  try{
+   const response=await fetch(apiBase+'setup',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+   const server=Date.parse(response.headers.get('date'))
+   await response.body?.cancel()
+   clockSkew=Number.isFinite(server)&&Math.abs(Date.now()-server)>300000
+   invalidate()
+  }catch{}
+ }
+ // Bound startup reads including token acquisition and body consumption. Never replay writes.
+ async function startupRead(read){
+  const controller=new AbortController()
+  let timer
+  try{
+   return await Promise.race([read(controller.signal),new Promise((_,reject)=>{
+    timer=setTimeout(()=>{reject(new TypeError('Startup read timed out'));controller.abort()},20000)
+   })])
+  }finally{clearTimeout(timer)}
+ }
+ async function request(path,body,method,headers={},signal){
+  if(!signal&&body===undefined&&path.endsWith('/runtime/health'))return startupRead(s=>request(path,body,method,headers,s))
   try{
    const response=await authenticatedFetch(apiBase+path,{
-    method:method||(body===undefined?'GET':'POST'),headers:{'Content-Type':'application/json',...headers},
+    signal,method:method||(body===undefined?'GET':'POST'),headers:{'Content-Type':'application/json',...headers},
     body:body===undefined?undefined:JSON.stringify(body),
    },{token:getVOSBearerToken,clearToken:clearCachedVOSBearerToken})
    const payload=await jsonResponse(response)
+   if(signal?.aborted)throw new TypeError("Startup read timed out")
    if(state.connection.session_stale)connection?.dispatch({type:'session',value:false})
    return payload?.data
   }catch(failure){
@@ -116,13 +140,15 @@ export function mountScheduler(root,browserRust){
   }
  }
  function connectionRequest(path,body,method,headers){
-  if(path==='browser:identity')return getVOSBearerToken().then(Boolean)
+  if(path==='browser:identity')return startupRead(()=>getVOSBearerToken().then(Boolean))
   if(path==='browser:authorize')return authorizeRemoteVos()
-  if(path==='browser:setup')return retryReadFetch(apiBase+'setup',{cache:'no-store'}).then(jsonResponse).then(payload=>payload?.data)
+  if(path==='browser:setup')return startupRead(signal=>retryReadFetch(apiBase+'setup',{cache:'no-store',signal}).then(jsonResponse).then(payload=>payload?.data))
+  if(body===undefined)return startupRead(signal=>request(path,body,method,headers,signal))
   return request(path,body,method,headers)
  }
  function receiveConnection(next){
   state.connection=next
+  if(next.session_stale)void checkClock()
   const message=errors[next.error_code]?next.error_code:next.error
   const key=JSON.stringify([message,next.error_request_id])
   if(key!==signature){
@@ -207,7 +233,7 @@ export function mountScheduler(root,browserRust){
    error:state.error,error_label:translate(errors[state.error]||state.error),error_code:errors[state.error]?state.error:'',
    error_request_id:state.requestId,setup_error:connection.setup_error,setup_request_id:connection.setup_request_id,
    setup_label:state.locale==='zh-CN'?(setupMessages[connection.setup_error]||connection.setup_error):translate(connection.setup_error),
-   remote:hasRemoteVosEntry,session_stale:connection.session_stale,runtime_stale:connection.runtime_stale,
+   clock_skew:clockSkew,remote:hasRemoteVosEntry,session_stale:connection.session_stale,runtime_stale:connection.runtime_stale,
    signing_in:connection.signing_in,sign_in_failed:connection.sign_in_failed,
    nodes:state.nodes.length,ready_nodes:state.nodes.filter(node=>node.health_state==='ready').length,
    active:state.tasks.filter(task=>namedStatus.has(task.status)).length,queued:state.tasks.filter(task=>queuedStatus.has(task.status)).length,

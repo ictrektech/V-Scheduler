@@ -97,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(discover_primary(manager.clone()));
     }
     let app = Router::new()
+        .route("/ready", get(|| async { "ready" }))
         .route("/nodes", get(list).post(create))
         .route("/nodes/{id}", axum::routing::put(update).delete(delete))
         .route("/nodes/model-hub-check", post(check_new_model_hub))

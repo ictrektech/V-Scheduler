@@ -13,6 +13,6 @@ export function recordDiagnostic(code,stage,level='warning'){
 }
 export function subscribeDiagnostics(listener){listeners.add(listener);listener(diagnosticSnapshot());return()=>listeners.delete(listener);}
 export function clearDiagnostics(){entries=[];publish();}
-export function authDiagnosticCode(error){const value=String(error?.message||error?.msg||error?.error?.message||error||'');return /ExpiredSignature|JWT.*(?:expired|过期)/i.test(value)?'VOS_JWT_EXPIRED':/state mismatch/i.test(value)?'VOS_OIDC_STATE_MISMATCH':'VOS_AUTH_RECOVERY_FAILED';}
-export function isSessionError(error){return error?.sessionError!==false&&(error?.status===401&&!String(error?.code||'').startsWith('PROVIDER_')||/ExpiredSignature|authorize\/confirm.*(?:10001|JWT)/i.test(String(error?.message||error?.msg||error?.error?.message||error||'')));}
+export function authDiagnosticCode(error){const value=String(error?.message||error?.msg||error?.error?.message||error||'');return /ImmatureSignature|JWT.*not yet valid/i.test(value)?'VOS_JWT_NOT_YET_VALID':/ExpiredSignature|JWT.*(?:expired|过期)/i.test(value)?'VOS_JWT_EXPIRED':/state mismatch/i.test(value)?'VOS_OIDC_STATE_MISMATCH':'VOS_AUTH_RECOVERY_FAILED';}
+export function isSessionError(error){return error?.sessionError!==false&&(error?.status===401&&!String(error?.code||'').startsWith('PROVIDER_')||/ImmatureSignature|ExpiredSignature|authorize\/confirm.*(?:10001|JWT)/i.test(String(error?.message||error?.msg||error?.error?.message||error||'')));}
 export function userErrorMessage(error){if(isSessionError(error)){recordDiagnostic(authDiagnosticCode(error),'request_auth');return '';}return error instanceof Error?error.message:String(error);}
