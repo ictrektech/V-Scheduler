@@ -66,7 +66,7 @@ async fn relay_requests_do_not_leak_ssh_sessions() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(22);
-    let user = std::env::var("MODELINFER_SSH_USER").unwrap_or_else(|_| "xjx".into());
+    let user = std::env::var("MODELINFER_SSH_USER").expect("set MODELINFER_SSH_USER");
     let requests: usize = std::env::var("MODELINFER_SSH_REQUESTS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -75,6 +75,7 @@ async fn relay_requests_do_not_leak_ssh_sessions() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(4);
+    assert!(requests > 0 && concurrency > 0);
     let target = SshTarget::private_key(host, port, user, key);
 
     // 本地 HTTP 服务：回应每个 /api/tags 请求后立即关闭连接。
@@ -107,6 +108,7 @@ async fn relay_requests_do_not_leak_ssh_sessions() {
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(30))
         .pool_max_idle_per_host(0)
         .build()
         .unwrap();
@@ -140,35 +142,16 @@ async fn relay_requests_do_not_leak_ssh_sessions() {
     let heap_before = heap_in_use_bytes();
 
     let mut tasks = tokio::task::JoinSet::new();
-    let mut done = 0usize;
-    let mut failed = 0usize;
     for _ in 0..requests {
-        while tasks.len() >= concurrency {
-            if tasks.join_next().await.is_some() {
-                done += 1;
-            }
+        if tasks.len() >= concurrency {
+            tasks.join_next().await.unwrap().unwrap().expect("relay request failed");
         }
-        let exec = exec.clone();
-        let client = client.clone();
-        let target = target.clone();
-        tasks.spawn(async move { one_request(exec, client, target).await });
+        tasks.spawn(one_request(exec.clone(), client.clone(), target.clone()));
     }
     while let Some(result) = tasks.join_next().await {
-        done += 1;
-        match result {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                failed += 1;
-                eprintln!("request failed: {e}");
-            }
-            Err(e) => {
-                failed += 1;
-                eprintln!("task failed: {e}");
-            }
-        }
+        result.unwrap().expect("relay request failed");
     }
-    assert_eq!(done, requests);
-    assert_eq!(failed, 0, "有请求失败，无法评估内存");
+    let failed = 0;
 
     // 等待转发任务完成析构与后台收尾。
     tokio::time::sleep(Duration::from_millis(500)).await;

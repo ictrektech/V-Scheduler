@@ -764,13 +764,20 @@ impl std::ops::Deref for SshSession {
     }
 }
 
-/// 析构时关闭底层 socket 并恢复阻塞模式的守卫。
-struct RestoreBlocking<'a>(&'a SshSession);
+/// 在通道析构前中断不可复用的连接，防止 libssh2 非阻塞释放返回 EAGAIN 或等待失联对端。
+struct AbortSessionOnDrop<'a>(Option<&'a SshSession>);
 
-impl Drop for RestoreBlocking<'_> {
+impl AbortSessionOnDrop<'_> {
+    fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for AbortSessionOnDrop<'_> {
     fn drop(&mut self) {
-        let _ = self.0.tcp.shutdown(std::net::Shutdown::Both);
-        self.0.session.set_blocking(true);
+        let Some(session) = self.0 else { return };
+        let _ = session.tcp.shutdown(std::net::Shutdown::Both);
+        session.session.set_blocking(true);
     }
 }
 
@@ -786,7 +793,7 @@ fn stream_blocking(
     let mut channel = open_root_channel(&sess, target, cmd)?;
     // 非阻塞 + 轮询：既能及时响应接收端关闭，也避免阻塞在无数据的读上
     sess.set_blocking(false);
-    let _blocking_guard = RestoreBlocking(&sess);
+    let _blocking_guard = AbortSessionOnDrop(Some(&sess));
     let mut buf = [0u8; 8192];
     loop {
         if sink.is_closed() {
@@ -922,7 +929,7 @@ fn collect_observed(
     sink: Option<OutputSink>,
 ) -> Result<SshOutput, ModelinferError> {
     sess.set_blocking(false);
-    let _blocking_guard = RestoreBlocking(sess);
+    let abort = AbortSessionOnDrop(Some(sess));
     let started = std::time::Instant::now();
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -956,6 +963,8 @@ fn collect_observed(
         .map_err(|e| ModelinferError::new(codes::SSH_COMMAND_FAILED, format!("等待 SSH 命令结束失败: {e}")))?;
     let exit_code = channel.exit_status()
         .map_err(|e| ModelinferError::new(codes::SSH_COMMAND_FAILED, format!("读取 SSH 退出码失败: {e}")))?;
+    // wait_close 已完成且已恢复阻塞模式。上传还需复用此连接打开后续通道。
+    abort.disarm();
     Ok(SshOutput {
         exit_code,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
@@ -980,7 +989,7 @@ fn relay_connection(
     let mut channel = session.channel_direct_tcpip(&destination.ip().to_string(), destination.port(), None)
         .map_err(unavailable)?;
     session.set_blocking(false);
-    let _blocking_guard = RestoreBlocking(&session);
+    let _blocking_guard = AbortSessionOnDrop(Some(&session));
     socket.set_nonblocking(true)?;
     let mut input = [0; 32 * 1024];
     let mut output = [0; 32 * 1024];
@@ -1470,6 +1479,25 @@ mod tests {
         assert!(!dbg2.contains("SUPER_SECRET_PW"), "Debug 不应包含密码: {dbg2}");
     }
 
+    #[test]
+    #[ignore = "requires a loopback sshd with key authentication"]
+    fn ssh_upload_can_reuse_session_after_collect() {
+        let key = std::fs::read_to_string(std::env::var("MODELINFER_SSH_KEY").unwrap()).unwrap();
+        let target = SshTarget::private_key(
+            "127.0.0.1", std::env::var("MODELINFER_SSH_PORT").unwrap().parse().unwrap(),
+            std::env::var("MODELINFER_SSH_USER").unwrap(), key,
+        );
+        let timeout = Duration::from_secs(5);
+        let session = connect_session(&target, timeout, timeout).unwrap();
+        for word in ["preflight", "stage", "install", "cleanup"] {
+            let channel = open_channel(&session, &format!("printf {word}")).unwrap();
+            let result = collect_output(&session, channel, timeout).unwrap();
+            assert!(result.success());
+            assert_eq!(result.stdout, word);
+            assert!(session.is_blocking());
+        }
+    }
+
     /// 验证对端无响应时 relay 析构在超时前返回。
     #[test]
     #[ignore = "需要本机 sshd 和私钥，设置 MODELINFER_SSH_LEAK_TEST=1 后运行"]
@@ -1489,7 +1517,7 @@ mod tests {
         let ssh_host = std::env::var("MODELINFER_SSH_HOST").unwrap_or_else(|_| "127.0.0.1".into());
         let ssh_port: u16 = std::env::var("MODELINFER_SSH_PORT")
             .ok().and_then(|v| v.parse().ok()).unwrap_or(22);
-        let ssh_user = std::env::var("MODELINFER_SSH_USER").unwrap_or_else(|_| "xjx".into());
+        let ssh_user = std::env::var("MODELINFER_SSH_USER").expect("set MODELINFER_SSH_USER");
 
         let freeze = Arc::new(AtomicBool::new(false));
         // HTTP 目的端：收到请求后冻结代理的客户端→sshd 方向，再返回响应并关闭连接。
