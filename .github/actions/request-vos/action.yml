@@ -1,5 +1,5 @@
 name: Request VOS publication
-description: Attach the source and package digest for the central publisher
+description: Request publication and wait for central verification
 inputs:
   app-id:
     required: true
@@ -7,6 +7,9 @@ inputs:
   version:
     required: true
     description: GitHub release version without v
+  dispatch-token:
+    required: true
+    description: Actions-only token for ictrektech/vos-publisher
   retire-legacy:
     required: false
     default: 'false'
@@ -37,7 +40,35 @@ runs:
         else
           gh release upload "v$version" -R "$GITHUB_REPOSITORY" vos-publish.json
         fi
-        echo "Requested publication. Check https://github.com/ictrektech/vos-publisher/actions for stable download verification." >> "$GITHUB_STEP_SUMMARY"
         if [[ "$retire" == true ]]; then
           echo "::warning::Legacy retirement requires a separate verified retire operation in vos-publisher."
         fi
+    - name: Publish now and wait for the verified stable download
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.dispatch-token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$GH_TOKEN" ]]; then
+          echo "::error::Set VOS_DISPATCH_TOKEN in the vos-appstore environment. The request is saved but delivery is unconfirmed."
+          exit 1
+        fi
+        [[ "$GITHUB_REPOSITORY" == ictrektech/* ]]
+        publisher=ictrektech/vos-publisher
+        run_id=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+          "repos/$publisher/actions/workflows/publish.yml/dispatches" \
+          -f ref=main -f 'inputs[mode]=deliver' \
+          -f "inputs[source]=${GITHUB_REPOSITORY#*/}" -f "inputs[version]=$VERSION" \
+          --jq '.workflow_run_id')
+        [[ "$run_id" =~ ^[0-9]+$ ]]
+        link="https://github.com/$publisher/actions/runs/$run_id"
+        echo "VOS delivery $link" | tee -a "$GITHUB_STEP_SUMMARY"
+        while true; do
+          status=$(gh api "repos/$publisher/actions/runs/$run_id" --jq 'if .status == "completed" then .conclusion else "waiting" end')
+          case "$status" in
+            success) echo "Verified stable download for $GITHUB_REPOSITORY v$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"; break ;;
+            waiting) sleep 8 ;;
+            *) echo "::error::Central delivery $status. Check $link before retrying."; exit 1 ;;
+          esac
+        done
