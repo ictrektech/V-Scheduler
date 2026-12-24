@@ -750,6 +750,30 @@ async fn stream_local(
     Ok(())
 }
 
+/// 带底层 TCP 句柄副本的 SSH 会话。
+struct SshSession {
+    session: ssh2::Session,
+    tcp: TcpStream,
+}
+
+impl std::ops::Deref for SshSession {
+    type Target = ssh2::Session;
+
+    fn deref(&self) -> &Self::Target {
+        &self.session
+    }
+}
+
+/// 析构时关闭底层 socket 并恢复阻塞模式的守卫。
+struct RestoreBlocking<'a>(&'a SshSession);
+
+impl Drop for RestoreBlocking<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.tcp.shutdown(std::net::Shutdown::Both);
+        self.0.session.set_blocking(true);
+    }
+}
+
 /// 阻塞式流式读取（非阻塞通道 + 轮询；接收端关闭即退出）
 fn stream_blocking(
     target: &SshTarget,
@@ -762,6 +786,7 @@ fn stream_blocking(
     let mut channel = open_root_channel(&sess, target, cmd)?;
     // 非阻塞 + 轮询：既能及时响应接收端关闭，也避免阻塞在无数据的读上
     sess.set_blocking(false);
+    let _blocking_guard = RestoreBlocking(&sess);
     let mut buf = [0u8; 8192];
     loop {
         if sink.is_closed() {
@@ -886,17 +911,18 @@ fn open_root_channel_mode(
 }
 
 /// 同时排空 stdout/stderr，避免远端 stderr 填满窗口时 stdout 读取死锁。
-fn collect_output(sess: &ssh2::Session, channel: ssh2::Channel, timeout: Duration) -> Result<SshOutput, ModelinferError> {
+fn collect_output(sess: &SshSession, channel: ssh2::Channel, timeout: Duration) -> Result<SshOutput, ModelinferError> {
     collect_observed(sess, channel, timeout, None)
 }
 
 fn collect_observed(
-    sess: &ssh2::Session,
+    sess: &SshSession,
     mut channel: ssh2::Channel,
     timeout: Duration,
     sink: Option<OutputSink>,
 ) -> Result<SshOutput, ModelinferError> {
     sess.set_blocking(false);
+    let _blocking_guard = RestoreBlocking(sess);
     let started = std::time::Instant::now();
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
@@ -954,6 +980,7 @@ fn relay_connection(
     let mut channel = session.channel_direct_tcpip(&destination.ip().to_string(), destination.port(), None)
         .map_err(unavailable)?;
     session.set_blocking(false);
+    let _blocking_guard = RestoreBlocking(&session);
     socket.set_nonblocking(true)?;
     let mut input = [0; 32 * 1024];
     let mut output = [0; 32 * 1024];
@@ -1015,10 +1042,13 @@ fn connect_session(
     target: &SshTarget,
     connect_timeout: Duration,
     read_timeout: Duration,
-) -> Result<ssh2::Session, ModelinferError> {
+) -> Result<SshSession, ModelinferError> {
     let addr = resolve(target)?;
     let tcp = TcpStream::connect_timeout(&addr, connect_timeout).map_err(|e| {
         ModelinferError::new(codes::SSH_CONNECT_FAILED, format!("连接 {}:{} 失败: {e}", target.host, target.port))
+    })?;
+    let tcp_shutdown = tcp.try_clone().map_err(|e| {
+        ModelinferError::new(codes::SSH_CONNECT_FAILED, format!("复制 SSH socket 句柄失败: {e}"))
     })?;
 
     let mut sess = ssh2::Session::new()
@@ -1047,7 +1077,7 @@ fn connect_session(
     if !sess.authenticated() {
         return Err(ModelinferError::new(codes::SSH_CONNECT_FAILED, "SSH 认证未通过"));
     }
-    Ok(sess)
+    Ok(SshSession { session: sess, tcp: tcp_shutdown })
 }
 
 /// SCP 上传（阻塞）
@@ -1438,6 +1468,107 @@ mod tests {
         let t2 = SshTarget::new("10.0.0.1", 22, "root", "SUPER_SECRET_PW");
         let dbg2 = format!("{t2:?}");
         assert!(!dbg2.contains("SUPER_SECRET_PW"), "Debug 不应包含密码: {dbg2}");
+    }
+
+    /// 验证对端无响应时 relay 析构在超时前返回。
+    #[test]
+    #[ignore = "需要本机 sshd 和私钥，设置 MODELINFER_SSH_LEAK_TEST=1 后运行"]
+    fn relay_teardown_does_not_wait_for_unresponsive_peer() {
+        use std::io::{Read, Write};
+        use std::net::{Shutdown, TcpListener};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        if std::env::var("MODELINFER_SSH_LEAK_TEST").as_deref() != Ok("1") {
+            return;
+        }
+        let key_path = std::env::var("MODELINFER_SSH_KEY").unwrap_or_else(|_| {
+            format!("{}/.ssh/id_ed25519", std::env::var("HOME").unwrap_or_default())
+        });
+        let key = std::fs::read_to_string(&key_path).unwrap_or_else(|e| panic!("读取私钥 {key_path} 失败: {e}"));
+        let ssh_host = std::env::var("MODELINFER_SSH_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        let ssh_port: u16 = std::env::var("MODELINFER_SSH_PORT")
+            .ok().and_then(|v| v.parse().ok()).unwrap_or(22);
+        let ssh_user = std::env::var("MODELINFER_SSH_USER").unwrap_or_else(|_| "xjx".into());
+
+        let freeze = Arc::new(AtomicBool::new(false));
+        // HTTP 目的端：收到请求后冻结代理的客户端→sshd 方向，再返回响应并关闭连接。
+        let http_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let http_addr = http_listener.local_addr().unwrap();
+        let freeze_http = freeze.clone();
+        std::thread::spawn(move || {
+            let Ok((mut sock, _)) = http_listener.accept() else { return };
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf);
+            freeze_http.store(true, Ordering::SeqCst);
+            let body = r#"{"models":[]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            let _ = sock.write_all(response.as_bytes());
+            let _ = sock.shutdown(Shutdown::Both);
+        });
+
+        // SSH 代理：冻结后丢弃客户端发往 sshd 的字节。
+        let proxy_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let proxy_port = proxy_listener.local_addr().unwrap().port();
+        let freeze_proxy = freeze.clone();
+        std::thread::spawn(move || {
+            let Ok((client, _)) = proxy_listener.accept() else { return };
+            let Ok(sshd) = TcpStream::connect((ssh_host.as_str(), ssh_port)) else { return };
+            let mut c_read = client.try_clone().unwrap();
+            let mut c_write = client;
+            let mut s_read = sshd.try_clone().unwrap();
+            let mut s_write = sshd;
+            let outbound = std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                loop {
+                    match c_read.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if !freeze_proxy.load(Ordering::SeqCst)
+                                && s_write.write_all(&buf[..n]).is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let _ = s_write.shutdown(Shutdown::Both);
+            });
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = s_read.read(&mut buf) {
+                if n == 0 || c_write.write_all(&buf[..n]).is_err() { break; }
+            }
+            let _ = c_write.shutdown(Shutdown::Both);
+            let _ = outbound.join();
+        });
+
+        let target = SshTarget::private_key("127.0.0.1", proxy_port, ssh_user, key);
+        let destination = match http_addr {
+            std::net::SocketAddr::V4(v4) => v4,
+            std::net::SocketAddr::V6(_) => unreachable!(),
+        };
+        let local_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let local_addr = local_listener.local_addr().unwrap();
+        let relay = std::thread::spawn(move || {
+            let (socket, _) = local_listener.accept().unwrap();
+            relay_connection(&target, destination, socket, Duration::from_secs(5))
+        });
+
+        let mut client = TcpStream::connect(local_addr).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        client.write_all(b"GET /api/tags HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+        let mut buf = [0u8; 4096];
+        let n = client.read(&mut buf).unwrap();
+        assert!(buf[..n].starts_with(b"HTTP/1.1 200"), "unexpected response: {:?}", String::from_utf8_lossy(&buf[..n]));
+
+        let started = std::time::Instant::now();
+        let result = relay.join().unwrap();
+        let elapsed = started.elapsed();
+        assert!(result.is_ok(), "relay failed: {result:?}");
+        assert!(elapsed < Duration::from_secs(2), "relay teardown blocked too long: {elapsed:?}");
     }
 }
 
