@@ -394,6 +394,8 @@ controller 中每个 executor 的 `resources` 是单次执行的承诺成本；�
 
 需要验证实际 CUDA 消费者时，使用同一测试目标的 `image_app::image_consumer_queue_acceptance`。设置 `SCHEDULER_TEST_IMAGE_APP` 读取已安装测试容器的镜像和只读 Model Hub 权重挂载，或显式设置 `SCHEDULER_TEST_IMAGE_RUNTIME` 与 `SCHEDULER_TEST_IMAGE_MODEL_DIR`。使用 `SCHEDULER_TEST_GPU_DEVICE` 选择空闲设备，默认索引为 `0`。验收通过独立应用实例检查真实 PNG、网关委派、排空、取消和 Agent 重启恢复。
 
+在「推理部署 → 节点监控」测试 SSH 连接。上传脚本时，同一连接依次完成权限检查、暂存、安装和清理。日志流取消或转发结束后，节点管理服务会释放专用会话。节点断连后，请先重新测试连接，再重试失败的操作。API 路径、权限和参数不变。
+
 节点 SSH 权限矩阵在已同步源码的 Linux 构建机上运行 `cargo test --manifest-path backend/platform/components/modelinfer/backend/Cargo.toml --locked --test ssh_sudo -- root_and_sudo_ssh_matrix --exact --ignored`。测试启动只绑定本机随机端口的 SSH 容器，使用临时密钥和测试账户。可用 `MODELINFER_TEST_SSH_IMAGE` 指定已从测试 Dockerfile 构建的本地镜像。
 
 镜像构建、版本脚本和 VOS 包流程见 [打包与发布](ictrek.app/README.md)。

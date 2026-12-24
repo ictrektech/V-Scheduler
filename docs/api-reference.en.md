@@ -557,6 +557,10 @@ PUT request example
 
 HTTP 200 with code=0 indicates success. Creation, update and detail return only overrides in data.lifecycle_order. Lists use data.data[].lifecycle_order. Check code and msg even on HTTP 200. Correct an invalid stage or order for 20725. Wait for an editable state for 20720. Wrong JSON field types can return HTTP 422. Saving does not start scripts.
 
+## SSH session lifecycle
+
+Test the SSH connection under Inference Deployment → Node Monitoring. Script uploads reuse one connection for permission checks, staging, installation and cleanup. The node manager releases dedicated sessions when log streaming is cancelled or forwarding ends. After a disconnect, test connectivity before retrying the failed operation. API paths, permissions and parameters are unchanged.
+
 ## Image Studio SSH Agent
 
 The scheduler invites, starts and approves one shared compute Agent per Image Studio SSH target. Check compute_agent with GET /backend-deployments/{id}. Register models when the backend is running and the Agent is ready. On 409 BACKEND_EXECUTOR_TARGET_NOT_READY retain the verified transfer_id and retry when ready. Manual invitations require administrator approval. Revocation blocks automatic reapproval.
