@@ -1,9 +1,9 @@
 import { browserOperation, loadBrowserRust } from './gateway/playground-stream.js';
 // Number inputs expose no selectionStart. Keep the live editor and its
 // ancestor chain connected, including the modal, while updating dependent UI.
-function patchEditor(host, html, editor) {
+function patchEditor(host, html, editor, typing) {
     const key = editor.dataset.focus;
-    if (!key || editor !== document.activeElement ||
+    if (!key || (!typing && editor.type !== 'number') || editor !== document.activeElement ||
         !(editor instanceof HTMLInputElement || editor instanceof HTMLTextAreaElement)) return false;
     const template = document.createElement('template');
     template.innerHTML = html;
@@ -12,6 +12,12 @@ function patchEditor(host, html, editor) {
             && node.dataset.operation === editor.dataset.operation && node.type === editor.type);
     if (matches.length !== 1) return false;
     let fresh = matches[0];
+    // A reference/variant request can finish between two keystrokes.
+    // Preserve the editor for unrelated replies, but respect deliberate
+    // value changes such as clearing a search or selecting another card.
+    if (!typing && fresh.value !== editor.value &&
+        !(editor.type === 'number' && fresh.valueAsNumber === editor.valueAsNumber))
+        return false;
     const path = [];
     for (let live = editor; live !== host; live = live.parentNode) {
         if (!fresh || live.nodeName !== fresh.nodeName) return false;
@@ -108,11 +114,11 @@ export function mountRustView(host, name, options) {
                 .map(element => [element.dataset.scroll, [element.scrollTop, element.scrollLeft, element.hasAttribute("data-follow") && element.scrollHeight - element.scrollTop - element.clientHeight < 4]]));
             const disclosures = new Map(Array.from(host.querySelectorAll('details[data-disclosure]'))
                 .map(element => [element.dataset.disclosure, element.open]));
-            const kept = editor && editor === previous && patchEditor(host, reply.html, editor);
+            const kept = previous && patchEditor(host, reply.html, previous, editor === previous);
             if (!kept) host.innerHTML = reply.html;
             markup = reply.html;
             host.querySelectorAll('[data-private-field]').forEach(input => {
-                if (!kept || input !== editor) input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
+                if (!kept || input !== previous) input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
             });
             host.querySelectorAll('dialog[data-modal]').forEach(dialog => dialog.showModal());
             host.querySelectorAll('input[type=file][data-file]').forEach(input => {
