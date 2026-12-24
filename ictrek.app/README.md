@@ -70,3 +70,7 @@ configure its file and RGW gateway VIPs.
 ### Shared store publisher
 
 Other VOS repositories can pin `ictrektech/V-Scheduler/.github/actions/publish-vos` to a reviewed full commit SHA in a separate Ubuntu job with `contents: read` and environment `vos-appstore`. Supply the manifest ID, the GitHub version without the leading v, and the three store inputs defined in action.yml. The action checks a single .tar release asset against its GitHub digest and reads its manifest before login. Use `vos-package-tools verify-asset FILE APP_ID RELEASE_VERSION` on Linux to validate a downloaded archive without publishing. Set `VOS_APPSTORE_URL` to the direct store origin. Store the Console login in `VOS_CONSOLE_USERNAME` and `VOS_CONSOLE_PASSWORD`. Only the Console HTTPS endpoint receives the password. Use an HTTPS store origin when available to protect the temporary store cookie in transit.
+
+## Immediate VOS publication
+
+The release workflow submits the release digest to the central publisher and waits for the stable download to match the packaged bytes. Check the appstore job for the delivery link. If it fails, retry the failed job for the same release. Developers need no local dispatch credentials or central repository access.

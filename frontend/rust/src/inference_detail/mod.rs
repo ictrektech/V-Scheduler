@@ -30,6 +30,7 @@ struct State {
     temporal: Value,
     metrics: Value,
     metric_range: String,
+    history: metrics::History,
     selection: String,
     pinned_run: bool,
     filter: String,
@@ -156,7 +157,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                 }
                 state.runs = values(&value[2]["data"]);
                 state.containers = values(&value[3]["data"]);
-                if event["range"] == metrics::current(state) {
+                if !state.history.open && event["range"] == metrics::current(state) {
                     state.metrics = value[4].clone();
                     if state.metric_range.is_empty()
                         && state.metrics["active"] == false

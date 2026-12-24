@@ -888,3 +888,11 @@ POST /v1/images/edits
 若会话恢复提示持续出现，核对 VOS 主机和电脑日期、时间。纯内网可配置内网 NTP 并检查硬件时钟。校时后重新登录 VOS，点“重试连接”。认证失败不代表模型已停止，请先检查部署状态。
 
 管理员 GET /inference/runtime/health，VOS 前缀 /api/com.ictrek.v-scheduler/scheduler/api/v1，直连 /scheduler/api/v1，带 Authorization: Bearer <VOS令牌>，无参数或请求体。200 JSON data 含 enabled、ready（布尔值）。两者为 true 时 phase=ready，version 为字符串或 null。两者为 false 时 phase 为 disabled（未启用）、waiting_nodes（节点初始化）、waiting_vos（检查 VOS 失败）、legacy_owner（旧版占用）、waiting_takeover（旧版已停，需导入或启用接管）或 retrying（重启等待）。401 重新登录，403 检查管理员权限，503 INFERENCE_RUNTIME_UNAVAILABLE 表示进程尚未通过健康检查，请稍后重试。
+
+## 部署参数与指标 / Deployment parameters and metrics
+
+推理部署 → 部署列表 → 编辑 → 卡片参数。展开后可按字段名称修改数字和文本，开关集中在末尾。输入时可以在数字中间插入或删除字符。检查参数后保存，放弃修改请关闭对话框。
+
+在部署详情 → 推理指标选择时间范围，点击“历史采样”固定快照。勾选表头指标，按本地时间选起点和终点，图表随选择更新。重置选择显示全部，点“返回实时”恢复刷新。历史范围取决于监控端保留的数据。vLLM 和 SGLang 的延迟分位数按每个采样点前 5 分钟的请求汇总。时间范围控制图表跨度。空闲时仍可能有延迟值，运行请求数反映当前并发。最新采样缺失时显示短横线，历史曲线在缺失处断开。
+
+卡片参数布局和指标展示仅涉及界面，部署配置与指标 API 保持不变。读取时按 start、end、step 定位最后一个查询点。缺失值或 null 不表示零，active 为 false 时只参考历史数据。

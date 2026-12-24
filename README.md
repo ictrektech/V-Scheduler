@@ -952,3 +952,13 @@ If session recovery persists, compare the VOS host and computer clocks. On isola
 GitHub Actions reports new VAI product builds to the VAI Feishu group using repository secrets `FEISHU_APP_ID`, `FEISHU_APP_SECRET` and `VAI_FEISHU_CHAT_ID`. Failures include job and step details when available, plus a link to the run. VOS store publication is reported separately by vos-publisher.
 
 For image builds, sync `.github/vai_notify.py` with the source and install Python 3. The build host uses `~/.feishu.json` and resolves the unique VAI group unless `VAI_FEISHU_CHAT_ID` is set. Notification failures preserve the build exit code. Covered scripts: `build_image.sh`, `docker/build_image.sh`, `docker/build_gateway_image.sh`, `docker/build_rust_builder.sh`.
+
+## 部署参数与指标 / Deployment parameters and metrics
+
+推理部署 → 部署列表 → 编辑 → 卡片参数。展开后可按字段名称修改数字和文本，开关集中在末尾。输入时可以在数字中间插入或删除字符。检查参数后保存，放弃修改请关闭对话框。
+
+在部署详情 → 推理指标选择时间范围，点击“历史采样”固定快照。勾选表头指标，按本地时间选起点和终点，图表随选择更新。重置选择显示全部，点“返回实时”恢复刷新。历史范围取决于监控端保留的数据。vLLM 和 SGLang 的延迟分位数按每个采样点前 5 分钟的请求汇总。时间范围控制图表跨度。空闲时仍可能有延迟值，运行请求数反映当前并发。最新采样缺失时显示短横线，历史曲线在缺失处断开。
+
+Inference deployments → Deployments → Edit → Model card parameters. Edit numbers and text by field name. Switches appear together at the end. Insert or delete digits at the cursor. Review and save, or close the dialog to discard changes.
+
+Under deployment details → Inference metrics, choose a range and click Sample history to freeze a snapshot. Check column headers and select Start and End by local time to redraw charts. Reset selection shows all. Back to live resumes updates. Availability depends on monitoring retention. vLLM and SGLang latency percentiles use the five minutes preceding each point. The range sets the chart span. Latency can remain visible while idle. Check running requests for concurrency. A dash marks a missing latest value and gaps interrupt the history line.

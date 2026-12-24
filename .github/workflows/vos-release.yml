@@ -96,9 +96,10 @@ jobs:
         run: cargo run --quiet --locked --manifest-path ictrek.app/tools/package-tools/Cargo.toml -- github-release . "$RELEASE_TAG"
 
   appstore:
+    environment: vos-appstore
     permissions:
       contents: write
-    timeout-minutes: 5
+    timeout-minutes: 60
     needs: release
     if: ${{ always() && (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && !inputs.build_package)) }}
     runs-on: ubuntu-latest
@@ -112,7 +113,8 @@ jobs:
           [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Request central VOS publication
-        uses: ictrektech/V-Scheduler/.github/actions/request-vos@5cb416b2d000f2af687a999d03a5f7c2411360d5
+        uses: ictrektech/V-Scheduler/.github/actions/request-vos@62133121320bc05c9b04842dad76c9c96a9b8a86
         with:
+          dispatch-token: ${{ secrets.VOS_DISPATCH_TOKEN }}
           version: ${{ steps.request.outputs.version }}
           app-id: com.ictrek.v-scheduler
