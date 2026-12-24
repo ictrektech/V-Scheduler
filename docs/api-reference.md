@@ -842,6 +842,10 @@ Under the password fields, click either label to toggle it independently. Includ
 | GET | `/backups/{id}` | id 使用含扩展名的文件名，公共目录另传 folder，支持 Range 分段下载和 206 响应。 Use the file name including extension and optional folder. Supports Range and 206 partial content. |
 | DELETE | `/backups/{id}` | 仅删除应用暂存区内 UUID 命名的 .vsb、.tar 或 .part，公共目录文件请在文件管理中删除。 Use the staged UUID file name including .vsb, .tar or .part. Public files are excluded. |
 
+## SSH 会话管理
+
+在「推理部署 → 节点监控」测试 SSH 连接。上传脚本时，同一连接依次完成权限检查、暂存、安装和清理。日志流取消或转发结束后，节点管理服务会释放专用会话。节点断连后，请先重新测试连接，再重试失败的操作。API 路径、权限和参数不变。
+
 ## Image Studio SSH Agent
 
 Image Studio 的 SSH 后端由调度器自动邀请、启动和批准计算 Agent。同一目标共用一个 Agent。通过 GET /backend-deployments/{id} 查看 compute_agent，待后端 running 且 Agent ready 再登记模型。遇到 409 BACKEND_EXECUTOR_TARGET_NOT_READY 时保留已验证的 transfer_id，等就绪后重试。手动邀请仍需管理员批准，撤销后不会自动重新批准。
