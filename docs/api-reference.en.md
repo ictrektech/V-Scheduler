@@ -603,3 +603,11 @@ Inference Deployments → Deployments. Before restarting offline, ensure VOS, th
 If session recovery persists, compare the VOS host and computer clocks. On isolated networks use local NTP and check the hardware clock. After correcting time, sign back in to VOS and retry the connection. Check deployment status before restarting a model after an authentication failure.
 
 Admin GET /inference/runtime/health with Authorization: Bearer <VOS token>, no parameters or body. Prefix /api/com.ictrek.v-scheduler/scheduler/api/v1 on VOS or /scheduler/api/v1 directly. HTTP 200 JSON data includes booleans enabled and ready. When both are true, phase is ready and version is a string or null. When both are false, phase is disabled, waiting_nodes (node initialization), waiting_vos (VOS check failed), legacy_owner (legacy app owns deployments), waiting_takeover (legacy stopped, import or enable takeover) or retrying (restart pending). Sign in again on 401, check admin permissions on 403 and retry on 503 INFERENCE_RUNTIME_UNAVAILABLE while health checks fail.
+
+## 部署参数与指标 / Deployment parameters and metrics
+
+Inference deployments → Deployments → Edit → Model card parameters. Edit numbers and text by field name. Switches appear together at the end. Insert or delete digits at the cursor. Review and save, or close the dialog to discard changes.
+
+Under deployment details → Inference metrics, choose a range and click Sample history to freeze a snapshot. Check column headers and select Start and End by local time to redraw charts. Reset selection shows all. Back to live resumes updates. Availability depends on monitoring retention. vLLM and SGLang latency percentiles use the five minutes preceding each point. The range sets the chart span. Latency can remain visible while idle. Check running requests for concurrency. A dash marks a missing latest value and gaps interrupt the history line.
+
+Card layout and metric display are UI changes only. Deployment configuration and metrics APIs are unchanged. Use start, end and step to locate the final evaluation point. Missing or null values do not mean zero. When active is false, treat the data as historical.

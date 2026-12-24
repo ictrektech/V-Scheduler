@@ -716,11 +716,15 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
     }
     write!(
         html,
-        r#"<details data-disclosure="deployment-card"><summary>{}</summary>"#,
-        l("卡片参数", "Model card parameters")
+        r#"<details data-disclosure="deployment-card"><summary>{} <small>{}</small></summary><div class="card-fields">"#,
+        l("卡片参数", "Model card parameters"),
+        values(&manifest["configs"]).len()
     )
     .unwrap();
-    for spec in values(&manifest["configs"]) {
+    let configs = values(&manifest["configs"]);
+    let (fields, switches): (Vec<_>, Vec<_>) =
+        configs.iter().partition(|spec| spec["type"] != "boolean");
+    for spec in fields.into_iter().chain(switches) {
         let name = field(&spec["name"]);
         let locale = field(&context["locale"]);
         let title = spec["title"]
@@ -746,7 +750,7 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
             },
         );
     }
-    html.push_str("</details>");
+    html.push_str("</div></details>");
     write!(
         html,
         r#"<details data-disclosure="deployment-overrides"><summary>{}</summary>"#,

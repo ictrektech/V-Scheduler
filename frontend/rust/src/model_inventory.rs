@@ -26,6 +26,7 @@ const LIMITS: [(&str, &str); 6] = [
 const LABELS: &[&str] = &[
     "本地模型",
     "搜索模型",
+    "状态",
     "all",
     "ready",
     "pulling",
@@ -683,8 +684,8 @@ fn render(state: &Value, labels: &Value) -> String {
         );
     }
     let query = field(&state["search"]);
-    write!(html,r#"<section class="panel hub-toolbar"><input data-action="search" data-focus="search" data-event="input" placeholder="{}" value="{}"><select data-action="status" data-focus="status">"#,
-        l("搜索模型"),escape_markup(query)).unwrap();
+    write!(html,r#"<section class="panel hub-toolbar"><input data-action="search" data-focus="search" data-event="input" placeholder="{0}" aria-label="{0}" value="{1}"><select data-action="status" data-focus="status" aria-label="{2}">"#,
+        l("搜索模型"),escape_markup(query),l("状态")).unwrap();
     for status in ["all", "ready", "pulling", "failed", "deleting"] {
         let selected = if state["status"] == status {
             " selected"

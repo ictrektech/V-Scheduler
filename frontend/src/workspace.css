@@ -217,3 +217,26 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 .vs-line progress { width:100%; accent-color:#4056cd }
 .vs-failed { color:#bb293e }
 .vs-backup summary { cursor:pointer }
+
+/* Consistent feedback for drawer views, dialogs and embedded tools. */
+.shell :is(button,select,summary):not(:disabled) { touch-action:manipulation }
+.shell button:disabled { cursor:not-allowed;box-shadow:none }
+.shell [aria-busy=true] button:disabled { cursor:progress }
+.shell :is(input,textarea,select):not(:disabled):not([readonly]):focus {
+ border-color:var(--ws-blue);box-shadow:0 0 0 3px #465edb1a
+}
+.shell :is(input,textarea,select):user-invalid { border-color:#bb3547 }
+.shell :is(input,textarea,select,button,summary) { scroll-margin-block:12px }
+.shell :is(input[type=checkbox],input[type=radio]):not(:disabled) { cursor:pointer;accent-color:var(--ws-blue) }
+.shell summary { cursor:pointer;overflow-wrap:anywhere }
+.shell dialog { overscroll-behavior:contain }
+.shell dialog::backdrop { background:rgb(15 31 60 / 40%) }
+@media (hover:hover) {
+ .shell :is(input,select,textarea):enabled:not(:focus):hover { border-color:#8b9ec4 }
+ .shell summary:hover { color:var(--ws-blue) }
+ .shell table tbody tr:hover { background-color:#f4f7fe }
+}
+@media (pointer:coarse) {
+ .shell :is(button,select,summary) { min-height:40px }
+ .shell :is(input:not([type=checkbox],[type=radio]),textarea,select) { font-size:16px }
+}

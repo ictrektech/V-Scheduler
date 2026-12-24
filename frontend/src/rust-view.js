@@ -1,4 +1,61 @@
 import { browserOperation, loadBrowserRust } from './gateway/playground-stream.js';
+// Number inputs expose no selectionStart. Keep the live editor and its
+// ancestor chain connected, including the modal, while updating dependent UI.
+function patchEditor(host, html, editor) {
+    const key = editor.dataset.focus;
+    if (!key || editor !== document.activeElement ||
+        !(editor instanceof HTMLInputElement || editor instanceof HTMLTextAreaElement)) return false;
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const matches = Array.from(template.content.querySelectorAll('[data-focus]'))
+        .filter(node => node.dataset.focus === key && node.dataset.action === editor.dataset.action
+            && node.dataset.operation === editor.dataset.operation && node.type === editor.type);
+    if (matches.length !== 1) return false;
+    let fresh = matches[0];
+    const path = [];
+    for (let live = editor; live !== host; live = live.parentNode) {
+        if (!fresh || live.nodeName !== fresh.nodeName) return false;
+        path.push([live, fresh]);
+        fresh = fresh.parentNode;
+    }
+    if (fresh !== template.content) return false;
+    for (const [live, next] of path) {
+        for (const attr of live.getAttributeNames()) {
+            if (!next.hasAttribute(attr) && attr !== 'open' && attr !== 'value')
+                live.removeAttribute(attr);
+        }
+        for (const attr of next.attributes) {
+            if (attr.name !== 'value' && live.getAttribute(attr.name) !== attr.value)
+                live.setAttribute(attr.name, attr.value);
+        }
+        // Leave identical siblings in place (file controls, scroll and undo).
+        for (const before of [true, false]) {
+            const side = before ? 'previousSibling' : 'nextSibling';
+            let cursor = live[side];
+            let incoming = next[side];
+            let edge = live;
+            while (incoming) {
+                const following = incoming[side];
+                if (cursor && cursor.isEqualNode(incoming)) {
+                    edge = cursor;
+                    cursor = cursor[side];
+                } else {
+                    if (before) edge.before(incoming);
+                    else edge.after(incoming);
+                    edge = incoming;
+                }
+                incoming = following;
+            }
+            while (cursor) {
+                const following = cursor[side];
+                cursor.remove();
+                cursor = following;
+            }
+        }
+    }
+    return true;
+}
+
 export function mountRustView(host, name, options) {
     let disposed = false;
     let update;
@@ -24,11 +81,16 @@ export function mountRustView(host, name, options) {
     }
     function busy() {
         const selection = window.getSelection();
+        const active = document.activeElement;
+        // A closed range picker keeps focus after selection. Do not freeze
+        // the charts until the user happens to click somewhere else.
+        const rangeClosed = active?.dataset.action === 'metric_range'
+            && CSS.supports('selector(select:open)') && !active.matches(':open');
         return performance.now() < quietUntil || host.matches(':active')
             || (selection && !selection.isCollapsed && host.contains(selection.anchorNode))
-            || (host.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable]'));
+            || (!rangeClosed && host.contains(active) && active.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable]'));
     }
-    function present(reply, background) {
+    function present(reply, background, editor) {
         if (disposed) return;
         if (reply.html !== markup && (composing || (background && busy()))) {
             deferred = window.setTimeout(() => present(reply, background), 350);
@@ -46,9 +108,11 @@ export function mountRustView(host, name, options) {
                 .map(element => [element.dataset.scroll, [element.scrollTop, element.scrollLeft, element.hasAttribute("data-follow") && element.scrollHeight - element.scrollTop - element.clientHeight < 4]]));
             const disclosures = new Map(Array.from(host.querySelectorAll('details[data-disclosure]'))
                 .map(element => [element.dataset.disclosure, element.open]));
-            host.innerHTML = markup = reply.html;
+            const kept = editor && editor === previous && patchEditor(host, reply.html, editor);
+            if (!kept) host.innerHTML = reply.html;
+            markup = reply.html;
             host.querySelectorAll('[data-private-field]').forEach(input => {
-                input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
+                if (!kept || input !== editor) input.value = reply.privateFields?.[input.dataset.privateField ?? ''] ?? '';
             });
             host.querySelectorAll('dialog[data-modal]').forEach(dialog => dialog.showModal());
             host.querySelectorAll('input[type=file][data-file]').forEach(input => {
@@ -71,7 +135,7 @@ export function mountRustView(host, name, options) {
                 else if (position)
                     element.scrollTo(position[1], position[0]);
             });
-            if (focus) {
+            if (focus && !kept) {
                 const next = Array.from(host.querySelectorAll('[data-focus]'))
                     .find(element => element.dataset.focus === focus);
                 next?.focus({ preventScroll: true });
@@ -88,6 +152,18 @@ export function mountRustView(host, name, options) {
             options.receive?.(state);
         if (options.dateLocale) {
             const formatter = new Intl.DateTimeFormat(options.dateLocale(), options.dateFormat ?? { dateStyle: 'short', timeStyle: 'short' });
+            const times = host.querySelectorAll('time[data-unix]');
+            if (times.length) {
+                const clock = new Intl.DateTimeFormat(options.dateLocale(), {
+                    month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
+                });
+                for (const time of times) {
+                    const instant = new Date(Number(time.dataset.unix) * 1000);
+                    if (!Number.isFinite(instant.getTime())) continue;
+                    time.dateTime = instant.toISOString();
+                    time.textContent = clock.format(instant);
+                }
+            }
             host.querySelectorAll('time[data-local-date]').forEach(element => {
                 const instant = new Date(element.dateTime);
                 if (Number.isFinite(instant.getTime()))
@@ -95,7 +171,7 @@ export function mountRustView(host, name, options) {
             });
         }
     }
-    function dispatch(event, background = event.type === 'poll') {
+    function dispatch(event, background = event.type === 'poll', editor) {
         if (disposed || !update)
             return;
         try {
@@ -103,7 +179,7 @@ export function mountRustView(host, name, options) {
             const reply = update(JSON.stringify({ state, event, labels, context: options.context?.(event) }));
             state = reply.state;
             window.clearTimeout(deferred);
-            present(reply, background);
+            present(reply, background, editor);
             for (const effect of reply.effects)
                 void perform(effect, background);
         }
@@ -261,7 +337,8 @@ export function mountRustView(host, name, options) {
             : checkbox && target.dataset.value === undefined ? target.checked
                 : number ? (target.value === '' ? null : target.valueAsNumber)
                     : target.dataset.value ?? target.value;
-        dispatch({ type: target.dataset.action, value, image: target.dataset.image, action: target.dataset.operation });
+        dispatch({ type: target.dataset.action, value, image: target.dataset.image, action: target.dataset.operation },
+            false, event.type === 'change' ? undefined : target);
     }
     function submit(event) {
         const form = event.target;
