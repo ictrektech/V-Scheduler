@@ -141,7 +141,7 @@ async fn relay_requests_do_not_leak_ssh_sessions() {
     let rss_before = rss_kb();
     let heap_before = heap_in_use_bytes();
 
-    let mut tasks = tokio::task::JoinSet::new();
+    let mut tasks = tokio::task::JoinSet::<Result<(), String>>::new();
     for _ in 0..requests {
         if tasks.len() >= concurrency {
             tasks.join_next().await.unwrap().unwrap().expect("relay request failed");
