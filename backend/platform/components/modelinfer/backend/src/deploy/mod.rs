@@ -3,6 +3,7 @@
 //! 设计要点：**Workflow 只持有 `deployment_id`**，所有上下文（节点凭据、模型路径、生命周期
 //! 脚本）在各 Activity 内实时加载，避免将 SSH 密码等敏感信息写入 Temporal history。
 
+mod ds41f;
 mod stage;
 pub mod activities;
 pub mod autorestart;
@@ -605,6 +606,20 @@ mod tests {
             manifest_images: Vec::new(),
             images_source: "card".into(),
         }
+    }
+
+    #[test]
+    fn ds41f_only_resolves_native_checkpoint_and_default_paths() {
+        let mut rt = runtime(vec![], Map::new());
+        rt.card_id = "com.ictrek.ds-v4.1-flash-gb10".into();
+        rt.card_weight_id = "deepseek-ai/DeepSeek-V4.1-Flash-1017".into();
+        assert!(ds41f::resolve(&mut rt).is_none());
+        rt.card_weight_id = "deepseek-ai/DeepSeek-V4.1-Flash-1214".into();
+        for path in ["", "/opt/ds41f/bin", "/custom"] {
+            rt.configs.insert("DS41F_TOOLS_DIR".into(), path.into());
+            assert_eq!(ds41f::resolve(&mut rt).is_some(), path != "/custom");
+        }
+        assert_eq!(rt.configs["DS41F_TOOLS_DIR"], "/custom");
     }
 
     #[test]

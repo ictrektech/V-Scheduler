@@ -154,6 +154,7 @@ COPY --from=scheduler-modelinfer-build /build/target/release/modelinfer /usr/loc
 COPY --from=scheduler-modelinfer-build /build/target/release/scheduler-node-manager /usr/local/bin/scheduler-node-manager
 RUN rm -rf /opt/v-scheduler/inference-ui
 COPY docker/inference-public/ /opt/v-scheduler/inference-ui/
+COPY docker/ds41f-tools/ /opt/v-scheduler/ds41f-tools/
 
 FROM scheduler-core AS backend
 RUN if [ "$CARGO_OFFLINE" = true ]; then set -- --offline; else set --; fi; \
@@ -184,6 +185,7 @@ COPY --from=backend /build/target/release/vos-cluster-manager /usr/local/bin/vos
 COPY --from=backend /build/target/release/vcm-etcd-auth /usr/local/bin/vcm-etcd-auth
 COPY --from=ui /build/frontend/dist /opt/v-scheduler/ui
 COPY docker/inference-public/ /opt/v-scheduler/inference-ui/
+COPY docker/ds41f-tools/ /opt/v-scheduler/ds41f-tools/
 COPY docker/image-hub-public/ /opt/v-scheduler/image-hub-ui/
 COPY config/voice-calibrations.json /opt/v-scheduler/voice-calibrations.json
 COPY config/app-calibrations.json /opt/v-scheduler/app-calibrations.json

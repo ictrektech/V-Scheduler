@@ -308,7 +308,8 @@ impl DeployActivities {
         &self,
         req: &DeploymentIdReq,
     ) -> Result<serde_json::Value, ActivityError> {
-        let rt = load_runtime(&self.deps, &req.deployment_id).await.map_err(map_err)?;
+        let mut rt = load_runtime(&self.deps, &req.deployment_id).await.map_err(map_err)?;
+        let tools_dir = super::ds41f::resolve(&mut rt);
         let pkg = std::path::Path::new(&rt.package_path);
         if !pkg.exists() {
             return Err(act_err(ModelinferError::new(
@@ -383,6 +384,10 @@ impl DeployActivities {
                         )));
                     }
                 }
+            }
+            if let Some(dir) = &tools_dir {
+                super::ds41f::ensure(self.deps.ssh.as_ref(), &target_of(node), dir,
+                    std::path::Path::new("/opt/v-scheduler/ds41f-tools")).await.map_err(map_err)?;
             }
             // env.sh
             let env_content = build_env_script(&rt, node);

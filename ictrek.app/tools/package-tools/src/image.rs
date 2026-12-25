@@ -104,7 +104,7 @@ fn options(arguments: &[OsString], gateway: bool) -> Result<Option<Options>> {
     } else if catalog {
         ("scheduler-catalog-only", 2)
     } else if modelinfer {
-        ("scheduler-with-modelinfer", 5)
+        ("scheduler-with-modelinfer", 6)
     } else if node_manager {
         ("scheduler-with-node-manager", 3)
     } else {
@@ -544,7 +544,7 @@ mod tests {
         let parsed = options(&args, true).unwrap().unwrap();
         assert_eq!(parsed.arch, "arm64");
         assert_eq!(parsed.target, "scheduler-with-modelinfer");
-        assert_eq!(parsed.added_layers, 5);
+        assert_eq!(parsed.added_layers, 6);
         assert!(parsed.dry_run);
         assert!(options(&args, false).is_err());
         let mut wrong_arch = args;
