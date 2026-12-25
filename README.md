@@ -6,9 +6,9 @@
 
 In Inference Deployment → Model cards, switch between Local cards and Online cards. Online cards show up to three lines. Show details reveals the full description, weights and image references. You can select a version without expanding the card. Online and local cards, deployments and details use the model family icon. Model tags take precedence over weights, card ID and name. NVIDIA hardware tags do not imply Nemotron. Unknown families use a generic icon. The API schema is unchanged and family returns the corrected value. Select a trusted repository, search by name, ID or weights, open Versions & downloads, inspect the manifest, select a version and choose Download and register. Verify the version in Local cards. Only the card and its scripts are downloaded. Images, weights and deployments are unchanged.
 
-在「管理来源」填仓库根地址，省略 index.yml。内置来源直连资产平台 HTTP。自定义来源支持 HTTP 和 HTTPS。仅在可信网络使用 HTTP。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。
+只有一个可用仓库时自动使用该仓库，多个仓库时可切换。用户界面隐藏来源管理，已有配置和接口保留。内置来源直连资产平台 HTTP。自定义来源支持 HTTP 和 HTTPS。仅在可信网络使用 HTTP。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。
 
-In Manage sources, enter the repository root without index.yml. The built-in source connects directly to the asset platform over HTTP. Custom sources support HTTP and HTTPS. Use HTTP only on trusted networks. Local cards work offline. When creating a deployment, choose the local version, edit nodes and parameters, and switch images only within the same column. Same-account VOS renewal requires no page reload. Check the result before manually retrying a rejected write.
+A single active repository is selected automatically. With multiple repositories you can switch between them. Source management is hidden in the UI. Existing settings and APIs are preserved. The built-in source connects directly to the asset platform over HTTP. Custom sources support HTTP and HTTPS. Use HTTP only on trusted networks. Local cards work offline. When creating a deployment, choose the local version, edit nodes and parameters, and switch images only within the same column. Same-account VOS renewal requires no page reload. Check the result before manually retrying a rejected write.
 
 沿用 VOS 管理会话和原有接口。读取来源后用来源 ID 查询卡片，按卡片 ID 和版本登记。成功返回本地记录。已登记的同版本直接返回原记录。校验失败时检查包摘要和清单，禁止使用未审核脚本。
 

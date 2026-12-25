@@ -100,15 +100,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         .unwrap();
     }
     html.push_str(r#"</div><div class="deployment-actions">"#);
-    if remote {
-        button(
-            &mut html,
-            &l("管理来源", "Manage sources"),
-            "manage",
-            "",
-            false,
-        );
-    } else {
+    if !remote {
         button(
             &mut html,
             &format!("{}{}", icon("upload"), l("上传卡片", "Upload card")),
@@ -147,14 +139,16 @@ pub(super) fn page(state: &State, context: &Value) -> String {
             .filter(|source| source["enabled"] != false)
             .map(|source| (field(&source["id"]), esc(field(&source["name"]))))
             .collect::<Vec<_>>();
-        select(
-            &mut html,
-            &l("卡片仓库", "Card repository"),
-            "source_select",
-            "plaza-source",
-            &state.source,
-            &entries,
-        );
+        if entries.len() > 1 {
+            select(
+                &mut html,
+                &l("卡片仓库", "Card repository"),
+                "source_select",
+                "plaza-source",
+                &state.source,
+                &entries,
+            );
+        }
         let checked = if state.registered { " checked" } else { "" };
         write!(html,r#"<label><input type="checkbox" data-action="filter" data-operation="registered"{checked}>{}</label>"#,l("只看已下载","Downloaded only")).unwrap();
     } else {
@@ -209,7 +203,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
                 l("正在读取卡片…", "Loading cards…")
             } else {
                 if remote && state.source.is_empty() {
-                    l("暂无已启用的仓库。请在「管理来源」添加或启用可信仓库。", "No active repository. Add or enable a trusted repository in Manage sources.")
+                    l("暂无已启用的仓库。请联系管理员。", "No active repository. Contact your administrator.")
                 } else if remote && state.query.is_empty() && !state.registered {
                     l("此仓库尚未发布卡片。", "This repository has no published cards yet.")
                 } else { l("暂无符合条件的卡片", "No matching model cards") }
