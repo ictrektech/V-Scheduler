@@ -629,3 +629,9 @@ In Image registry → Access guide, enter the image name and tag. For a loopback
 `POST /registry/host-images/import` · `{"node_id":"<node_id>","reference":"alpine:latest","id":"sha256:<digest>","registry_id":null}`
 
 Node management supports both VOS cluster discovery paths. Without a configured external inventory, a 404 from the platform cluster status endpoint switches read-only discovery to the embedded cluster manager without forwarding user credentials. If disabled or unreachable, inventory remains unavailable and SSH registration still works. Permission failures never trigger fallback. GET /nodes retains its administrator requirement and request and response formats.
+
+## Personal keys and node monitoring on current VOS
+
+Open API Key in the top bar, create a personal key and save the one-time secret. Use Bearer authentication with GET /v1/models to find available models. Existing keys need no replacement. Manage keys through a signed-in VOS session. Revocation invalidates the key. Local device metrics require platform:monitor:read. If the app has an explicit permission override, add this read permission to the existing grants.
+
+GET and POST /api/v1/api-keys and DELETE /api/v1/api-keys/{id} retain their request and response formats. When VOS denies user listing, the gateway pages through /v1000/user/selector to verify an active, non-deleted account by ID. This path grants no administrator privileges and cannot establish the administrator role required for dedicated Auto keys. Missing owners and revoked keys return 401. An unavailable identity service returns 503. Personal keys require no user management permission.

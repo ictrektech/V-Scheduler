@@ -968,3 +968,15 @@ Under deployment details → Inference metrics, choose a range and click Sample 
 节点管理的只读集群发现兼容新旧 VOS。未配置外部清单且平台集群状态接口返回 404 时，改读内置集群管理服务，不转发用户凭据。服务未开启或不可用时，集群清单显示不可用，仍可按 SSH 登记节点。权限拒绝不会触发回退。GET /nodes 的管理员权限及请求、响应格式不变。
 
 Node management supports both VOS cluster discovery paths. Without a configured external inventory, a 404 from the platform cluster status endpoint switches read-only discovery to the embedded cluster manager without forwarding user credentials. If disabled or unreachable, inventory remains unavailable and SSH registration still works. Permission failures never trigger fallback. GET /nodes retains its administrator requirement and request and response formats.
+
+## 新版 VOS 的个人 Key 与节点监控
+
+在顶部「API Key」创建个人 Key，保存只显示一次的密钥，用 Bearer 请求 GET /v1/models 选择可用模型。旧 Key 无需重建。管理操作仍使用 VOS 登录，撤销后旧 Key 失效。节点管理的本机设备指标需授予 platform:monitor:read。如设备已设置应用权限覆盖，请在原有授权中补上这项只读权限。
+
+GET、POST /api/v1/api-keys 和 DELETE /api/v1/api-keys/{id} 的请求与响应保持不变。VOS 拒绝用户列表查询时，网关分页查询 /v1000/user/selector，按用户 ID 核实账号仍启用且未删除。该路径不授予管理员权限，也不能证明 Auto 专用 Key 等要求的管理员身份。账号不存在或 Key 已撤销返回 401，身份服务不可用返回 503。无需授予用户管理权限。
+
+## Personal keys and node monitoring on current VOS
+
+Open API Key in the top bar, create a personal key and save the one-time secret. Use Bearer authentication with GET /v1/models to find available models. Existing keys need no replacement. Manage keys through a signed-in VOS session. Revocation invalidates the key. Local device metrics require platform:monitor:read. If the app has an explicit permission override, add this read permission to the existing grants.
+
+GET and POST /api/v1/api-keys and DELETE /api/v1/api-keys/{id} retain their request and response formats. When VOS denies user listing, the gateway pages through /v1000/user/selector to verify an active, non-deleted account by ID. This path grants no administrator privileges and cannot establish the administrator role required for dedicated Auto keys. Missing owners and revoked keys return 401. An unavailable identity service returns 503. Personal keys require no user management permission.

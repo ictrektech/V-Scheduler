@@ -131,6 +131,13 @@ pub(crate) async fn store(db: &PgPool, id: &str, result: anyhow::Result<Value>) 
     };
     let _ = query.execute(db).await;
 }
+// Only the embedded local node may borrow the rotating platform credential.
+fn use_context(source: &VosEndpoint, local: bool, platform: Option<&str>) -> bool {
+    local
+        && source.token.is_empty()
+        && platform.is_some_and(|base| source.url.trim_end_matches('/') == base)
+}
+
 pub fn spawn(db: PgPool, config: Arc<Config>) -> anyhow::Result<()> {
     for source in config
         .vos_cluster
@@ -143,6 +150,12 @@ pub fn spawn(db: PgPool, config: Arc<Config>) -> anyhow::Result<()> {
         .timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
+    let local_client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let platform = crate::identity::base();
     tokio::spawn(async move {
         loop {
             if let Some(source) = &config.vos_cluster {
@@ -152,15 +165,29 @@ pub fn spawn(db: PgPool, config: Arc<Config>) -> anyhow::Result<()> {
             // Endpoints are operator configured; never follow node_ip/api_endpoint from discovery.
             for node in &config.nodes {
                 if let Some(source) = &node.vos {
+                    let local = config
+                        .local_agent
+                        .as_ref()
+                        .is_some_and(|agent| agent["node_id"] == node.id);
+                    let local_source;
+                    let (source, client) = if use_context(source, local, platform.as_deref()) {
+                        local_source = VosEndpoint {
+                            url: source.url.clone(),
+                            token: crate::modelinfer::context_token().unwrap_or_default(),
+                        };
+                        (&local_source, &local_client)
+                    } else {
+                        (source, &client)
+                    };
                     let result = async {
-                        let info = get(&client, source, "/v1000/nas/device/info").await?;
-                        let usage = get(&client, source, "/v1000/nas/device_usage").await?;
+                        let info = get(client, source, "/v1000/nas/device/info").await?;
+                        let usage = get(client, source, "/v1000/nas/device_usage").await?;
                         telemetry(&info, &usage)
                     }
                     .await;
                     store(&db, &format!("vos:metrics:{}", node.id), result).await;
                     let apps =
-                        async { applications(&get(&client, source, "/v1000/app/list").await?) }
+                        async { applications(&get(client, source, "/v1000/app/list").await?) }
                             .await;
                     store(&db, &format!("vos:apps:{}", node.id), apps).await;
                 }
@@ -362,6 +389,22 @@ pub async fn decorate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_telemetry_never_delegates_to_another_endpoint() {
+        let base = Some("http://platform:8105");
+        let mut ep = VosEndpoint {
+            url: "http://platform:8105/".into(),
+            token: String::new(),
+        };
+        assert!(use_context(&ep, true, base));
+        assert!(!use_context(&ep, false, base));
+        assert!(!use_context(&ep, true, None));
+        ep.token = "explicit".into();
+        assert!(!use_context(&ep, true, base));
+        ep.token.clear();
+        ep.url = "http://platform:8105@other".into();
+        assert!(!use_context(&ep, true, base));
+    }
     #[tokio::test]
     async fn removed_cluster_api_uses_local_inventory_without_credentials() {
         use axum::{

@@ -914,3 +914,9 @@ VOS 管理员 GET /registry/image-sources 无参数，data 为 SSH 节点数组�
 `POST /registry/host-images/import` · `{"node_id":"<node_id>","reference":"alpine:latest","id":"sha256:<digest>","registry_id":null}`
 
 节点管理的只读集群发现兼容新旧 VOS。未配置外部清单且平台集群状态接口返回 404 时，改读内置集群管理服务，不转发用户凭据。服务未开启或不可用时，集群清单显示不可用，仍可按 SSH 登记节点。权限拒绝不会触发回退。GET /nodes 的管理员权限及请求、响应格式不变。
+
+## 新版 VOS 的个人 Key 与节点监控
+
+在顶部「API Key」创建个人 Key，保存只显示一次的密钥，用 Bearer 请求 GET /v1/models 选择可用模型。旧 Key 无需重建。管理操作仍使用 VOS 登录，撤销后旧 Key 失效。节点管理的本机设备指标需授予 platform:monitor:read。如设备已设置应用权限覆盖，请在原有授权中补上这项只读权限。
+
+GET、POST /api/v1/api-keys 和 DELETE /api/v1/api-keys/{id} 的请求与响应保持不变。VOS 拒绝用户列表查询时，网关分页查询 /v1000/user/selector，按用户 ID 核实账号仍启用且未删除。该路径不授予管理员权限，也不能证明 Auto 专用 Key 等要求的管理员身份。账号不存在或 Key 已撤销返回 401，身份服务不可用返回 503。无需授予用户管理权限。

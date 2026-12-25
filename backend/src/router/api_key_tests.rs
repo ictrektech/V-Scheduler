@@ -360,3 +360,39 @@ async fn named_model_keys_coexist_with_legacy_and_revoke_individually() {
     task.abort();
     std::fs::remove_dir_all(g.state_path.parent().unwrap()).unwrap();
 }
+
+#[tokio::test]
+async fn restricted_vos_personal_key_uses_active_id_without_inheriting_admin() {
+    let (g,alice,_,old)=fixture().await;
+    old.abort();
+    let visible=Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let active=visible.clone();
+    let router=Router::new()
+        .route("/v1000/user/list",get(|| async {Json(json!({"code":10002}))}))
+        .route("/v1000/user/selector",get(move |headers:HeaderMap,uri:axum::http::Uri|{
+            let active=active.clone();
+            async move {
+                assert_eq!(headers["authorization"],"Bearer context-fixture");
+                let page=uri.query().unwrap();
+                assert!(!page.contains("user_id"));
+                let rows=if page.contains("page_num=1&") {
+                    vec![json!({"id":"other","username":"alice"});200]
+                } else if active.load(std::sync::atomic::Ordering::Relaxed) {
+                    vec![json!({"id":"alice","username":"renamed","role_code":"system_admin"})]
+                } else {vec![]};
+                Json(json!({"code":0,"data":rows}))
+            }
+        }));
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    g.api_keys.lock().unwrap().authority=format!("http://{}/v1000/user/list",listener.local_addr().unwrap());
+    let task=tokio::spawn(async move {axum::serve(listener,router).await.unwrap();});
+    let created=create(&g,&alice).await;
+    let secret=created["api_key"].as_str().unwrap();
+    let id=api_keys::authenticate(&g,secret).await.unwrap();
+    assert_eq!(id.username,"renamed");
+    assert!(!id.admin);
+    visible.store(false,std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(api_keys::authenticate(&g,secret).await.err().unwrap().status,401);
+    task.abort();
+    std::fs::remove_dir_all(g.state_path.parent().unwrap()).unwrap();
+}

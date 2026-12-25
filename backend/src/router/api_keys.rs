@@ -100,6 +100,33 @@ impl Store {
     }
 }
 
+/// The VOS selector only exposes active, non-deleted accounts. It proves
+/// membership by immutable ID, never administrative privileges.
+async fn selector_owner(g: &Gateway, mut url: reqwest::Url, token: &str, owner: &str) -> Api<Identity> {
+    let unavailable = || Failure::new(503, "VOS account verification failed");
+    if owner.is_empty() || token.is_empty() { return Err(unavailable()); }
+    url.set_path("/v1000/user/selector");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for page in 1..=100 {
+        url.query_pairs_mut().clear().append_pair("page_num", &page.to_string()).append_pair("page_size", "200");
+        let result = tokio::time::timeout_at(deadline, async {
+            let response = g.client.get(url.clone()).bearer_auth(token).send().await
+                .map_err(|_| unavailable())?;
+            if !response.status().is_success() { return Err(unavailable()); }
+            read_json(response, 1 << 20).await.map_err(|_| unavailable())
+        }).await.map_err(|_| unavailable())??;
+        if result["code"] != 0 { return Err(unavailable()); }
+        let rows = result["data"].as_array().ok_or_else(unavailable)?;
+        if let Some(user) = rows.iter().find(|u| text(u,"id") == owner) {
+            let username = text(user,"username");
+            if username.is_empty() { return Err(unavailable()); }
+            return Ok(Identity { owner:owner.into(), username:username.into(), ..Default::default() });
+        }
+        if rows.len() < 200 { return Err(Failure::new(401, "API key owner is unavailable")); }
+    }
+    Err(unavailable())
+}
+
 /// Resolve the owner's current enabled/deleted state and roles, never an expiring
 /// token saved at creation time. The platform app context is supplied by VOS.
 pub(super) async fn owner(g: &Gateway, owner: &str) -> Api<Identity> {
@@ -107,10 +134,12 @@ pub(super) async fn owner(g: &Gateway, owner: &str) -> Api<Identity> {
     let mut url = reqwest::Url::parse(&authority).map_err(|_|Failure::new(503,"VOS identity service is unavailable"))?;
     url.query_pairs_mut().append_pair("page_num","1").append_pair("page_size","2").append_pair("user_id",owner);
     let token = std::fs::read_to_string(context).map_err(|_|Failure::new(503,"VOS identity service is unavailable"))?;
-    let response = g.client.get(url).bearer_auth(token.trim()).timeout(Duration::from_secs(5)).send().await
+    let response = g.client.get(url.clone()).bearer_auth(token.trim()).timeout(Duration::from_secs(5)).send().await
         .map_err(|_|Failure::new(503,"VOS identity service is unavailable"))?;
+    if response.status().as_u16() == 403 { return selector_owner(g,url,token.trim(),owner).await; }
     if !response.status().is_success() { return Err(Failure::new(503,"VOS identity service is unavailable")); }
     let result = read_json(response,1 << 20).await.map_err(|_|Failure::new(503,"invalid VOS account response"))?;
+    if result["code"] == 10002 { return selector_owner(g,url,token.trim(),owner).await; }
     if result["code"] != 0 { return Err(Failure::new(503,"VOS account verification failed")); }
     let rows=result["data"]["data"].as_array().ok_or_else(||Failure::new(503,"invalid VOS account response"))?;
     let user=rows.iter().find(|u|text(u,"id")==owner).ok_or_else(||Failure::new(401,"API key owner is unavailable"))?;
