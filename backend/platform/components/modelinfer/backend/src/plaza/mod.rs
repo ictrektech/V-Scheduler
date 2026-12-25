@@ -289,7 +289,7 @@ pub fn group_cards(cards: Vec<CardView>) -> Vec<PlazaCardGroupView> {
             };
             let family = crate::model_family::infer_from_json_name(
                 &tags,
-                None,
+                Some(&model),
                 Some(&id),
                 name.as_ref(),
             )
@@ -1641,14 +1641,14 @@ models:
     fn group_cards_and_models_carry_family() {
         let cards = group_cards(vec![
             CardView {
-                id: "com.ictrek.qwen3.8-27b-gb10".into(),
+                id: "com.ictrek.example".into(),
                 name: None,
                 version: "1.0.0".into(),
                 description: None,
                 category: Vec::new(),
-                tags: vec!["qwen".into()],
+                tags: vec!["nvidia".into(), "gb10".into()],
                 icon: String::new(),
-                model: String::new(),
+                model: "unsloth/Qwen3.8-27B-NVFP4".into(),
                 images: Vec::new(),
                 manifest: String::new(),
                 package: String::new(),
@@ -1820,6 +1820,13 @@ mod catalog_acceptance {
         }
         assert!(fetch().await.iter().all(|card| card.registered));
         assert_eq!(list_models(&db).await.unwrap().len(), index.len());
-        println!("Imported {} versions of {} cards", index.len(), group_cards(index).len());
+        let local = group_models(list_models(&db).await.unwrap());
+        let online = group_cards(index.clone());
+        for card in &online {
+            let saved = local.iter().find(|m| m.model_id == card.id).unwrap();
+            assert_eq!(saved.family, card.family, "{}", card.id);
+            println!("{} {}", card.id, card.family);
+        }
+        println!("Imported {} versions of {} cards", index.len(), online.len());
     }
 }

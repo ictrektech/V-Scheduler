@@ -2,13 +2,13 @@
 //!
 //! 契约见 `openspec/changes/modelinfer-list-pagination/design.md` §5：本项目**只在此处**维护
 //! 家族关键词登记表与推断算法；前端仅保留 `family → 标签 / 品牌色 / 图标` 的**呈现映射**
-//! （`frontend/src/utils/modelFamily.ts`），不再自行推断，避免两份关键词表漂移。
+//! （`frontend/rust/src/icons.rs`），不再自行推断，避免两份关键词表漂移。
 //!
-//! 推断语义（与 change 28 前端实现逐条对齐）：
+//! 推断语义（硬件标签 nvidia 不能代表 Nemotron，厂商别名只在无家族线索时使用）：
 //! - 文本来源优先级：`tags` > `model`（权重 id）> `model_id`（卡片 id）> `name`（展示名）；
 //! - 文本若含 `/`（权重 id 形如 `org/weight-name`）按 `/` 分隔为多段，**从后往前**逐段匹配，
 //!   命中即返回；未命中再回退到更靠前的段。避免 `nvidia/GLM-5.3-Flash-NVFP4` 中无关的
-//!   组织前缀 `nvidia`（→ `nemotron`）覆盖真正的模型家族 `glm`；
+//!   组织前缀 `nvidia`覆盖真正的模型家族 `glm`；
 //! - 单个文本段内：ASCII 关键词按 token **等值或前缀**匹配；含非 ASCII（中文等）关键词按
 //!   **子串**匹配；
 //! - 同一段内取**最长命中关键词**（避免 `deepseek-r1-distill-qwen` 被归到 `qwen`）；
@@ -46,7 +46,7 @@ pub const FAMILIES: &[FamilyDef] = &[
     FamilyDef { family: "stepfun", inferable: true, keywords: &["stepfun", "阶跃"] },
     FamilyDef { family: "doubao", inferable: true, keywords: &["doubao", "豆包"] },
     FamilyDef { family: "ernie", inferable: true, keywords: &["ernie", "文心", "baidu", "百度"] },
-    FamilyDef { family: "nemotron", inferable: true, keywords: &["nemotron", "nvidia"] },
+    FamilyDef { family: "nemotron", inferable: true, keywords: &["nemotron"] },
     FamilyDef { family: "llama", inferable: true, keywords: &["llama", "meta", "骆驼"] },
     FamilyDef { family: "mistral", inferable: true, keywords: &["mistral", "mixtral", "devstral", "magistral"] },
     FamilyDef { family: "gemma", inferable: true, keywords: &["gemma"] },
@@ -85,7 +85,7 @@ struct Hit {
 }
 
 /// 在单个文本段中匹配家族（见模块注释的匹配规则）
-fn match_segment(text: &str) -> Option<Hit> {
+fn match_segment(text: &str, aliases: bool) -> Option<Hit> {
     let raw = text.to_lowercase();
     // token 切分：仅保留 ASCII 字母数字与 CJK 统一表意文字（与前端 `[^a-z0-9\u4e00-\u9fff]+` 对齐）
     let tokens: Vec<&str> = raw
@@ -99,6 +99,13 @@ fn match_segment(text: &str) -> Option<Hit> {
             continue;
         }
         for keyword in def.keywords {
+            // Organization names can also identify publishers of unrelated weights.
+            let vendor = matches!(*keyword, "microsoft" | "meta" | "openai" | "baidu" | "百度"
+                | "cohere" | "databricks" | "snowflake" | "anthropic" | "xai" | "tii"
+                | "upstage" | "allenai" | "ai2" | "moonshot" | "zhipu" | "智谱");
+            if vendor != aliases {
+                continue;
+            }
             let k = keyword.to_lowercase();
             let hit = if is_ascii_keyword(&k) {
                 tokens.iter().any(|t| *t == k || t.starts_with(&k))
@@ -121,8 +128,8 @@ fn match_segment(text: &str) -> Option<Hit> {
 /// 模型权重 id 形如 `org/weight-name`，其中 `org` 可能是与权重实际家族无关的组织前缀
 /// （如 `nvidia/GLM-5.3-Flash-NVFP4` 的 `nvidia`）：若整串一起匹配，前缀中的关键词可能
 /// 因更长而覆盖真正的模型家族。故优先匹配靠后的权重段，命中即返回；未命中再回退到前段。
-fn match_text(text: &str) -> Option<Hit> {
-    text.split('/').rev().find_map(match_segment)
+fn match_text(text: &str, aliases: bool) -> Option<Hit> {
+    text.split('/').rev().find_map(|part| match_segment(part, aliases))
 }
 
 /// 推断模型家族标识。
@@ -142,12 +149,13 @@ pub fn infer(
         model_id.unwrap_or(""),
         name.unwrap_or(""),
     ];
-    for text in sources {
-        if text.trim().is_empty() {
-            continue;
-        }
-        if let Some(hit) = match_text(text) {
-            return hit.family;
+    for aliases in [false, true] {
+        for text in sources {
+            if !text.trim().is_empty() {
+                if let Some(hit) = match_text(text, aliases) {
+                    return hit.family;
+                }
+            }
         }
     }
     GENERIC_FAMILY
@@ -204,6 +212,21 @@ mod tests {
     }
 
     #[test]
+    fn hardware_tags_do_not_select_the_model_icon() {
+        for def in FAMILIES.iter().filter(|f| f.inferable) {
+            for labels in [[def.family, "nvidia"], ["nvidia", def.family]] {
+                assert_eq!(infer(&tags(&labels), None, None, None), def.family);
+            }
+        }
+        let hw = tags(&["nvidia", "spark", "gb10", "vllm", "nvfp4"]);
+        assert_eq!(infer(&hw, Some("nvidia/GLM-5.3-Flash-NVFP4"), None, None), "glm");
+        assert_eq!(infer(&hw, Some("unsloth/Qwen3.8-27B-NVFP4"), None, None), "qwen");
+        assert_eq!(infer(&hw, None, None, None), GENERIC_FAMILY);
+        assert_eq!(infer(&tags(&["openai", "microsoft"]), Some("org/GLM-5"), None, None), "glm");
+        assert_eq!(infer(&hw, Some("nvidia/Nemotron-4"), None, None), "nemotron");
+    }
+
+    #[test]
     fn tags_take_priority() {
         assert_eq!(
             infer(&tags(&["qwen"]), Some("deepseek-ai/DeepSeek-V3"), None, None),
@@ -221,7 +244,7 @@ mod tests {
 
     #[test]
     fn weight_id_matches_last_path_segment_first() {
-        // 组织前缀 `nvidia`（→ nemotron）不得覆盖权重段真正家族 `glm`
+        // 组织前缀 `nvidia`不得覆盖权重段真正家族 `glm`
         assert_eq!(infer(&[], Some("nvidia/GLM-5.3-Flash-NVFP4"), None, None), "glm");
         assert_eq!(infer(&[], Some("RedHatAI/GLM-5.3-Flash-NVFP4"), None, None), "glm");
         // 权重段自身即家族，靠后优先
@@ -234,7 +257,7 @@ mod tests {
         // 权重段无家族 → 回退到组织段
         assert_eq!(infer(&[], Some("deepseek-ai/mystery-model"), None, None), "deepseek");
         // 权重段仅命中不可推断的工具关键词 → 继续回退到组织段
-        assert_eq!(infer(&[], Some("nvidia/vllm"), None, None), "nemotron");
+        assert_eq!(infer(&[], Some("nvidia/vllm"), None, None), GENERIC_FAMILY);
         // 多段路径：从后往前找到首个命中
         assert_eq!(infer(&[], Some("org/deepseek-ai/GLM-5.3"), None, None), "glm");
         // 任意段均无命中 → generic

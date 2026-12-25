@@ -2,9 +2,9 @@
 
 ## 在线模型卡片 / Online model cards
 
-在「推理部署 → 模型卡片」切换本地卡片和在线卡片。在线卡片默认显示最多三行简介，点「展开详情」查看完整说明、权重和镜像地址。无需展开即可选择版本。此界面调整不改变 API。选择可信仓库，搜索名称、ID 或权重，打开「版本与下载」，核对清单后选择版本，点击「下载并登记」。回到本地卡片确认版本。只下载卡片与脚本，不下载镜像或权重，也不会启动或替换部署。
+在「推理部署 → 模型卡片」切换本地卡片和在线卡片。在线卡片默认显示最多三行简介，点「展开详情」查看完整说明、权重和镜像地址。无需展开即可选择版本。在线和本地卡片、部署列表及详情按模型家族显示图标。模型标签优先，其次按权重、卡片 ID 和名称识别。NVIDIA 硬件标签不代表 Nemotron。未识别时使用通用图标。API 字段不变，family 返回校正后的家族。选择可信仓库，搜索名称、ID 或权重，打开「版本与下载」，核对清单后选择版本，点击「下载并登记」。回到本地卡片确认版本。只下载卡片与脚本，不下载镜像或权重，也不会启动或替换部署。
 
-In Inference Deployment → Model cards, switch between Local cards and Online cards. Online cards show up to three lines. Show details reveals the full description, weights and image references. You can select a version without expanding the card. The API is unchanged. Select a trusted repository, search by name, ID or weights, open Versions & downloads, inspect the manifest, select a version and choose Download and register. Verify the version in Local cards. Only the card and its scripts are downloaded. Images, weights and deployments are unchanged.
+In Inference Deployment → Model cards, switch between Local cards and Online cards. Online cards show up to three lines. Show details reveals the full description, weights and image references. You can select a version without expanding the card. Online and local cards, deployments and details use the model family icon. Model tags take precedence over weights, card ID and name. NVIDIA hardware tags do not imply Nemotron. Unknown families use a generic icon. The API schema is unchanged and family returns the corrected value. Select a trusted repository, search by name, ID or weights, open Versions & downloads, inspect the manifest, select a version and choose Download and register. Verify the version in Local cards. Only the card and its scripts are downloaded. Images, weights and deployments are unchanged.
 
 在「管理来源」填仓库根地址，省略 index.yml。内置来源直连资产平台 HTTP。自定义来源支持 HTTP 和 HTTPS。仅在可信网络使用 HTTP。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。
 
