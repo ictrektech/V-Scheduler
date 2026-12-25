@@ -250,3 +250,25 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 .card-library .library-switch button:focus-visible{outline:2px solid #3858c9;outline-offset:1px}
 .card-library .library-status{white-space:nowrap;color:#086752;background:#e5f7f1;padding:4px 9px;border-radius:6px;font-size:13px}
 .card-library .card-identity{flex-wrap:wrap}
+
+/* Keep online cards scannable even when the catalog includes long deployment notes. */
+.card-library .online-library{align-items:start}
+.online-library article{container-type:inline-size}
+.online-library .card-identity{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 10px;align-items:center;margin-bottom:12px}
+.online-library .card-identity>div{grid-column:2/-1}
+.online-library .card-identity .card-version{grid-column:2;justify-self:start;margin:0;max-width:100%}
+.online-library .library-status{grid-column:3;justify-self:end}
+.online-library article>p,.online-library .online-full{margin:0 0 14px;font-size:14px;line-height:1.6;color:#53667f;overflow-wrap:anywhere}
+.online-library article>p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:4.8em}
+.online-library article:has(details[open])>p{display:none}
+.online-actions{border-top:1px solid #e2e8f3;padding-top:9px}
+.online-actions>button[data-action=versions]{float:right;display:inline-flex;align-items:center;gap:4px;padding:6px 8px;min-height:36px;font-size:14px;color:#354bc2;background:#eef2ff;border:0;box-shadow:none}
+.online-actions>button svg{width:16px;height:16px}
+.online-actions summary{cursor:pointer;color:#465a72;font-weight:550;font-size:14px;line-height:36px;width:fit-content}
+.online-actions summary:hover{color:#304bc0}
+.online-actions summary:focus-visible{outline:2px solid #3858c9;outline-offset:2px}
+.online-actions details:not([open]) summary span:last-child,.online-actions details[open] summary span:first-child{display:none}
+.online-actions details>:nth-child(2){clear:both;padding-top:12px}
+@container (max-width:325px){
+ .online-actions>button[data-action=versions]{float:none;width:100%;justify-content:center}
+}

@@ -217,7 +217,11 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         )
         .unwrap();
     }
-    html.push_str(r#"<div class="model-card-list">"#);
+    html.push_str(if remote {
+        r#"<div class="model-card-list online-library">"#
+    } else {
+        r#"<div class="model-card-list">"#
+    });
     for card in &state.cards {
         let id = State::card_id(card, remote);
         let name = display(&card["name"], locale);
@@ -237,6 +241,15 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         let description = display(&card["description"], locale);
         if !description.is_empty() {
             write!(html, "<p>{}</p>", esc(description)).unwrap();
+        }
+        if remote {
+            html.push_str(r#"<div class="online-actions">"#);
+            button(&mut html, &format!("{}{}", l("版本与下载", "Versions & downloads"), icon("arrow")), "versions", id, false);
+            write!(html, r#"<details><summary><span>{}</span><span>{}</span></summary>"#,
+                l("展开详情", "Show details"), l("收起详情", "Hide details")).unwrap();
+            if !description.is_empty() {
+                write!(html, r#"<p class="online-full">{}</p>"#, esc(description)).unwrap();
+            }
         }
         let model = field(&card["model"]);
         if !model.is_empty() {
@@ -263,14 +276,12 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         for tag in list(&card["tags"]) {
             write!(html, "<small>{}</small> ", esc(field(tag))).unwrap();
         }
-        button(
-            &mut html,
-            &format!("{}{}", if remote { l("版本与下载", "Versions & downloads") } else { l("版本", "Versions") }, icon("arrow")),
-            "versions",
-            id,
-            false,
-        );
-        html.push_str("</footer></article>");
+        if remote {
+            html.push_str("</footer></details></div></article>");
+        } else {
+            button(&mut html, &format!("{}{}", l("版本", "Versions"), icon("arrow")), "versions", id, false);
+            html.push_str("</footer></article>");
+        }
     }
     html.push_str("</div>");
     let sizes = [
