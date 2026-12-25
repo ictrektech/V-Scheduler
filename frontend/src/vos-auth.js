@@ -34,6 +34,9 @@ export async function getVOSBearerToken() {
     const runtime = getSchedulerRuntime();
     if (runtime)
         return runtime.token();
+    // A rotated host token must not wait behind a pending iframe grant.
+    if (tokenPromise && !remoteOAuth && !platformLoggedOut && currentHostToken())
+        return resolveVOSBearerToken();
     if (tokenPromise)
         return tokenPromise;
     tokenPromise = resolveVOSBearerToken().catch(error => { recordDiagnostic(authDiagnosticCode(error), "token_resolve"); return null; }).finally(() => {
@@ -60,10 +63,12 @@ export async function withRuntimeToken(send, read) {
         catch (error) {
             const failure = error;
             const status = failure.response?.status || failure.status;
-            if (token && status === 401 && !rejected) {
-                rejected = true;
+            if (token && status === 401) {
                 clearCachedVOSBearerToken(token);
-                continue;
+                if (read && !rejected) {
+                    rejected = true;
+                    continue;
+                }
             }
             if (!read || (status !== 401 && status !== 408 && status !== 502 && status !== 503
                 && status !== 504 && !(failure.code === 'ERR_NETWORK')) || transientRetries >= 2) {
@@ -241,15 +246,19 @@ async function requestApplicationToken() {
             if (oauth2) {
                 try {
                     const refreshed = await awaitVOS(oauth2.token({ grant_type: 'refresh_token', refresh_token: applicationToken.refresh_token, client_id: CLIENT_ID }), 12_000);
-                    if (epoch !== authEpoch || !refreshed?.access_token || !usableToken(refreshed.access_token))
+                    if (epoch !== authEpoch)
                         return null;
+                    if (!usableToken(refreshed?.access_token))
+                        throw new Error('invalid_grant');
                     cacheToken(refreshed);
                     recordDiagnostic('VOS_AUTH_REFRESHED', 'oauth_refresh', 'info');
                     return refreshed;
                 }
                 catch (error) {
                     recordDiagnostic(authDiagnosticCode(error), 'oauth_refresh');
-                    if (authDiagnosticCode(error) === 'VOS_JWT_EXPIRED' || /invalid_grant|unsupported_grant_type|invalid_client|revoked|refresh.*expired/i.test(String(error?.message || error)))
+                    if (epoch !== authEpoch)
+                        return null;
+                    if (authDiagnosticCode(error) === 'VOS_JWT_EXPIRED' || /HTTP (?:400|401)\b|invalid_grant|unsupported_grant_type|invalid_client|revoked|refresh.*expired/i.test(String(error?.message || error)))
                         applicationToken = null;
                     else
                         return null;
@@ -289,10 +298,10 @@ async function requestFastpathToken() {
     // 冷却期内保留页面并稍后重试，技术原因仅进入诊断日志。
     if (Date.now() - lastAuthorizeAt < AUTHORIZE_MIN_INTERVAL_MS)
         return null;
-    lastAuthorizeAt = Date.now();
     const oauth2 = await waitForOAuth2();
     if (!oauth2)
         return null;
+    lastAuthorizeAt = Date.now();
     const verifier = randomBase64url();
     const state = randomBase64url();
     const nonce = randomBase64url();

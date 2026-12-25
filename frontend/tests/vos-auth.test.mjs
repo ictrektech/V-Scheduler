@@ -180,3 +180,28 @@ test('not-yet-valid VOS tokens are diagnosed separately and never accepted',asyn
  assert.ok(diagnostics.diagnosticSnapshot().some(row=>row.code==='VOS_JWT_NOT_YET_VALID'))
  assert.ok(!JSON.stringify(diagnostics.diagnosticSnapshot()).includes('private-fixture-token'))
 })
+
+test('a rotated host session bypasses an outstanding grant without a reload',async()=>{
+ const {auth,values}=await fixture();
+ let finish;
+ window.vos_platform.api.v1000.oauth2.authorize=params=>new Promise(resolve=>{finish=()=>resolve({state:params.state,code:'fixture'})});
+ const pending=auth.getVOSBearerToken();
+ await new Promise(nextTick);
+ values.set('core-access',JSON.stringify({accessToken:'rotated-host'}));
+ try{
+  const rotated=await Promise.race([auth.getVOSBearerToken(),new Promise(resolve=>setTimeout(()=>resolve('timeout'),500))]);
+  assert.equal(rotated,'rotated-host');
+ }finally{finish();await pending;}
+});
+test('an expired refresh grant falls back to authorization, without replaying writes',async()=>{
+ const {auth,authorizations}=await fixture();
+ let count=0;
+ window.vos_platform.api.v1000.oauth2.token=async input=>{
+  if(input.grant_type==='refresh_token')throw new Error('token 端点失败: HTTP 401 Unauthorized');
+  return {access_token:'app-'+authorizations(),refresh_token:'fixture',expires_in:3600};
+ };
+ await assert.rejects(auth.withRuntimeToken(async()=>{count++;throw Object.assign(new Error('denied'),{status:401})},false),/denied/);
+ assert.equal(count,1);
+ const now=Date.now;Date.now=()=>now()+60000;
+ try{assert.equal(await auth.getVOSBearerToken(),'app-2')}finally{Date.now=now}
+});

@@ -190,6 +190,11 @@ impl State {
             effects.push(request("deployments?page_size=1&suggest_port=true", "GET", None,
                 json!({"type":"port_hint","version":self.form_version})));
         }
+        self.load_references(effects);
+    }
+
+    fn load_references(&mut self, effects: &mut Vec<Value>) {
+        self.references = true;
         effects.push(json!({"kind":"requests","requests":[{"path":"plaza/models?page_size=100"},{"path":"nodes?page_size=100"},
             {"path":"model-hub/info","optional":true}],"event":{"type":"reference","version":self.form_version}}));
     }
@@ -363,6 +368,14 @@ pub(crate) fn relevant_run<'a>(row: &Value, runs: &'a [Value]) -> Option<&'a Val
 }
 
 fn failure(state: &mut State, event: &Value) {
+    // Session recovery belongs to the workspace. Do not store a transient
+    // authentication error in the same field as a failed save or start.
+    if event["status"] == 401 && matches!(field(&event["type"]), "loaded" | "mutation") {
+        if event["type"] == "mutation" {
+            state.error = "session_write".into();
+        }
+        return;
+    }
     state.error = event["message"]
         .as_str()
         .filter(|message| !message.is_empty())
@@ -488,7 +501,13 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                 state.begin(Some(row), effects);
             }
         }
+        "retry_reference" if state.dialog == "form" && state.references
+            && event["version"].as_u64() == Some(state.form_version) => state.load_references(effects),
         "reference" if event["version"].as_u64() == Some(state.form_version) => {
+            if event["status"] == 401 && state.dialog == "form" {
+                effects.push(json!({"kind":"delay","milliseconds":5000,"event":{"type":"retry_reference","version":state.form_version}}));
+                return;
+            }
             state.references = false;
             if ok {
                 state.cards = values(&value[0]["data"]).to_vec();
@@ -825,4 +844,26 @@ fn automatic_proxy_preview_respects_manual_input() {
     state.form["local_proxy_port"] = json!("33339");
     change(&mut state, &hint, &Value::Null, &mut effects);
     assert_eq!(state.form["local_proxy_port"], "33339");
+}
+
+#[test]
+fn session_recovery_keeps_draft_and_does_not_repeat_mutations() {
+    let mut state = State::default();
+    let mut effects = vec![];
+    state.list(&mut effects);
+    let before = json!({"name":"unfinished","configs":{"slots":"16"}});
+    state.form = before.clone();
+    state.dialog = "form".into();
+    effects.clear();
+    for event in [
+        json!({"type":"loaded","version":1,"ok":false,"status":401,"message":"VOS authentication required"}),
+        json!({"type":"poll"}),
+    ] {
+        change(&mut state, &event, &Value::Null, &mut effects);
+    }
+    assert!(effects.is_empty() && state.error.is_empty() && !state.reading);
+    assert_eq!(state.form, before);
+    failure(&mut state, &json!({"type":"mutation","status":401}));
+    assert_eq!(state.error, "session_write");
+    assert!(effects.is_empty());
 }

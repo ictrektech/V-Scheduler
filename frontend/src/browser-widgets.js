@@ -490,7 +490,12 @@ export function mountRuntime(parent,env,kind){
     url.searchParams.set('view',value)
     if(url.href!==location.href)history.pushState(history.state,'',url)
    }
-   if(name==='session-restored')content?.refresh()
+   if(name==='session-restored'){
+    // Keep the mounted editor and log reader. Resume read polling only.
+    if(kind==='inference'&&(routeKey==='/runs'||routeKey.startsWith('/runs/')||!routeKey))
+     content?.dispatch({type:'poll'},true)
+    else content?.refresh()
+   }
   },
  })
  const container=addElement(panel)
@@ -553,10 +558,19 @@ export function mountRuntime(parent,env,kind){
    content?.dispatch({type:'repository',value:repository})
   }
  }
+ const wake=()=>{
+  if(!document.hidden&&state?.health==='session')health.dispatch({type:'poll'})
+ }
+ window.addEventListener('online',wake)
+ window.addEventListener('focus',wake)
+ document.addEventListener('visibilitychange',wake)
  window.addEventListener('popstate',restore)
  return {localize(){health.dispatch({type:'context'});content?.localize();update()},
   dispose(){
    window.removeEventListener('popstate',restore)
+   window.removeEventListener('online',wake)
+   window.removeEventListener('focus',wake)
+   document.removeEventListener('visibilitychange',wake)
    health.dispose()
    content?.dispose()
    inference.dispose()

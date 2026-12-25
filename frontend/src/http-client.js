@@ -67,7 +67,8 @@ export async function authenticatedFetch(url,init={},auth={}) {
  if(!await rejected())return response;
  recordDiagnostic('AUTH_REQUEST_RETRY','http_401_retry','info');
  if(token)auth.clearToken(token);
- for(const delay of isRead?[0,300,900,1800]:[0]){
+ if(!isRead)return response;
+ for(const delay of [0,300,900,1800]){
   if(delay)await wait(delay);
   if(init.signal?.aborted)break;
   const renewed=await auth.token?.()||'';

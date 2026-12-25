@@ -46,6 +46,9 @@ struct State {
 
 impl State {
     fn failure(&mut self, event: &Value) {
+        if event["status"] == 401 && matches!(field(&event["type"]), "read_result" | "run_result") {
+            return;
+        }
         self.error = event["message"].as_str().unwrap_or("request_failed").into();
     }
     fn error_markup(&self, html: &mut String, l: Labels) {

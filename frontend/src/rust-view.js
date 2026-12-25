@@ -270,7 +270,7 @@ export function mountRustView(host, name, options) {
                         return await request(path);
                     }
                     catch (error) {
-                        if (!optional)
+                        if (!optional || error?.status === 401)
                             throw error;
                         return null;
                     }

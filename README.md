@@ -53,7 +53,9 @@ Jetson Orin 的 SenseVoice CUDA 文件转写支持 V-Voice 0.0.41 和 0.0.42。�
 
 In Inference → Deployments, read the error below a failed deployment. Open its name and check Runs and steps for the failing node, step and logs. Auto-refresh preserves each error panel’s scroll position and keeps expanded step logs open. After automatic cleanup of a failed start, the stopped row retains the step error and details open the failed start. Otherwise refresh follows the latest run until you select a historical run. This uses the existing deployment `last_error` and run and step `error` fields without changing APIs or permissions.
 
-推理部署页面会自动恢复 VOS 会话。恢复期间保留已加载内容并显示一条状态提示；恢复后刷新当前视图。真正的推理运行时错误仍在当前页面显示。推理接口及认证权限保持原有约定。
+在「推理部署」遇到会话中断时，保留当前页面，等 VOS 恢复登录。回到该标签页或网络恢复时，应用会重新检查连接。部署列表和详情会继续读取，已填写的表单、展开的步骤和日志阅读位置会保留。保存、启动或删除遇到认证失败时，请核对当前状态后再提交。若提示一直存在，请打开「诊断日志」核对事件和阶段。
+
+VOS 授权页的「90 天内不再询问」只记住当前浏览器、账号和应用的授权选择。访问令牌仍会过期。浏览器在 HTTP 401 后尝试续期并重试读取，不自动重发部署写入。接口路径、权限、参数及响应格式不变。
 
 ## VOS 远程访问 / VOS remote access
 
@@ -992,3 +994,9 @@ GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog 使用
 Open Inference deployments, create a deployment or edit a stopped one. Select the card version, execution nodes and head node, then edit card parameters. Under Advanced settings → Weight, image and environment overrides, select Find image versions in the same column. Check weights and architecture before saving. Changes apply only to the deployment. Matching default image parameters follow the selection. Manual edits are retained. Offline, enter image overrides as JSON.
 
 GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog uses a VOS Bearer token and takes no parameters. Each data.items[] entry adds versions, an array of distinct full image references from valid dates in its column. The list still shows the newest date’s tags per column. Only exact, unambiguous original references offer alternatives in the same column. Missing, ambiguous or unavailable data never triggers substitution. Looking up versions does not pull images. Saving uses the existing images_override and configs fields. Check that older versions are available to the target nodes.
+
+## Session recovery in Inference deployments
+
+Keep the page open while VOS restores your session. Returning to the tab or reconnecting the network prompts another connection check. The deployment list and details resume updating while the form, expanded steps and log reading position stay in place. If sign-in interrupted a save, start or delete action, check the current state before submitting again. If the notice persists, open Diagnostics and review the event and stage.
+
+The 90-day VOS consent option remembers approval for this browser, account and application. Access tokens still expire. After HTTP 401 the browser attempts renewal and retries reads without replaying deployment writes. API routes, permissions, parameters and response formats are unchanged.

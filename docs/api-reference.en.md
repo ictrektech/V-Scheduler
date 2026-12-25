@@ -641,3 +641,9 @@ GET and POST /api/v1/api-keys and DELETE /api/v1/api-keys/{id} retain their requ
 Open Inference deployments, create a deployment or edit a stopped one. Select the card version, execution nodes and head node, then edit card parameters. Under Advanced settings → Weight, image and environment overrides, select Find image versions in the same column. Check weights and architecture before saving. Changes apply only to the deployment. Matching default image parameters follow the selection. Manual edits are retained. Offline, enter image overrides as JSON.
 
 GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog uses a VOS Bearer token and takes no parameters. Each data.items[] entry adds versions, an array of distinct full image references from valid dates in its column. The list still shows the newest date’s tags per column. Only exact, unambiguous original references offer alternatives in the same column. Missing, ambiguous or unavailable data never triggers substitution. Looking up versions does not pull images. Saving uses the existing images_override and configs fields. Check that older versions are available to the target nodes.
+
+## Session recovery in Inference deployments
+
+Keep the page open while VOS restores your session. Returning to the tab or reconnecting the network prompts another connection check. The deployment list and details resume updating while the form, expanded steps and log reading position stay in place. If sign-in interrupted a save, start or delete action, check the current state before submitting again. If the notice persists, open Diagnostics and review the event and stage.
+
+The 90-day VOS consent option remembers approval for this browser, account and application. Access tokens still expire. After HTTP 401 the browser attempts renewal and retries reads without replaying deployment writes. API routes, permissions, parameters and response formats are unchanged.

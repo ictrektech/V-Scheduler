@@ -104,3 +104,8 @@ test('VOS API paths preserve arbitrary access prefixes',()=>{
   assert.deepEqual(apiBases(gateway+'/scheduler/api/v1/'),expected);
  }
 });
+test('a new browser token never replays a rejected POST',async()=>{
+ let calls=0,token='first';
+ const response=await authenticatedFetch('/api',{method:'POST'},{token:async()=>token,clearToken:()=>{token='second'},fetch:async()=>{calls++;return new Response('{}',{status:401})}});
+ assert.equal(response.status,401);assert.equal(calls,1);assert.equal(token,'second');
+});

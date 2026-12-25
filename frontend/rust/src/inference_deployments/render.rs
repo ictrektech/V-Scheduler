@@ -82,6 +82,7 @@ fn error(html: &mut String, state: &State, l: Labels) {
         return;
     }
     let message = match state.error.as_str() {
+        "session_write" => l("登录已中断，操作未自动重试。请核对状态后重新提交。", "Sign-in interrupted. Check the current state before resubmitting. The action was not retried."),
         "required" => l(
             "请填写部署名称、卡片版本及主节点",
             "Enter a deployment name, card version and head node",
