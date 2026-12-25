@@ -272,3 +272,11 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
 @container (max-width:325px){
  .online-actions>button[data-action=versions]{float:none;width:100%;justify-content:center}
 }
+.online-library .card-identity>div{min-height:4.25rem;display:flex;flex-direction:column;justify-content:center}
+.online-library .card-identity h3{overflow-wrap:anywhere}
+.card-library>.deployment-filters label:has(input[data-operation=registered]){
+ display:flex;align-items:center;gap:8px;min-height:40px;flex:0 0 auto;cursor:pointer
+}
+.card-library>.deployment-filters input[data-operation=registered]{
+ flex:none;width:16px;height:16px;margin:0;accent-color:#4054bf
+}
