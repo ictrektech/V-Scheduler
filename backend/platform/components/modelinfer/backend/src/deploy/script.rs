@@ -9,11 +9,11 @@ use crate::deploy::{DeployNode, DeployRuntime};
 use crate::error::{ModelinferError, codes};
 
 /// 在目标节点 source env.sh 时采集物理链路为 LINK_UP（sysfs 状态码 5）的 IB 设备。
-/// 每设备只输出一次；NCCL 的 `=` 前缀精确匹配设备名，避免 mlx5_1 匹配到 mlx5_10。
+/// 每个设备名只输出一次，NCCL 精确匹配前缀由使用方按需添加。
 /// 子 shell 隔离辅助变量 / locale；无 IB 或状态不可读时输出空串，不影响生命周期。
 pub(super) const IB_HCA_LINK_UP_EXPORT: &str = r#"export MODELINFER_NODE_IB_HCA_LINK_UP="$(
     export LC_ALL=C
-    separator='='
+    separator=''
     for device in /sys/class/infiniband/*; do
         for port_state in "$device"/ports/*/phys_state; do
             [ -r "$port_state" ] || continue
@@ -108,7 +108,7 @@ pub fn env_exports(rt: &DeployRuntime, node: &DeployNode) -> Vec<(String, String
 pub fn build_env_script(rt: &DeployRuntime, node: &DeployNode) -> String {
     let mut out = String::from("#!/bin/bash\n# modelinfer 注入的环境变量\n");
     out.push_str(&format!("cd {}\n", sh_quote(&rt.workdir)));
-    out.push_str("if [ -n \"${MI_STAGE_LINKS+x}\" ]; then\nexport MODELINFER_NODE_IB_HCA_LINK_UP=\"${MI_STAGE_LINKS}\"\nelse\n");
+    out.push_str("if [ -n \"${MI_STAGE_LINKS+x}\" ]; then\nexport MODELINFER_NODE_IB_HCA_LINK_UP=\"${MI_STAGE_LINKS#=}\"\nelse\n");
     out.push_str(IB_HCA_LINK_UP_EXPORT);
     out.push_str("fi\n");
 
@@ -290,6 +290,10 @@ mod tests {
 
     /// 执行完整 env.sh，并在子进程读取变量，验证 export 与既有变量兼容。
     fn run_env_with_ib_root(root: &Path) -> String {
+        run_env_with_stage(root, None)
+    }
+
+    fn run_env_with_stage(root: &Path, stage: Option<&str>) -> String {
         let temp = tempfile::tempdir().unwrap();
         let mut rt = runtime();
         rt.workdir = temp.path().to_str().unwrap().to_string();
@@ -297,7 +301,12 @@ mod tests {
             .replace("/sys/class/infiniband", &sh_quote(root.to_str().unwrap()));
         let env_path = temp.path().join("env.sh");
         std::fs::write(&env_path, script).unwrap();
-        let output = Command::new("bash")
+        let mut cmd = Command::new("bash");
+        cmd.env_remove("MI_STAGE_LINKS");
+        if let Some(value) = stage {
+            cmd.env("MI_STAGE_LINKS", value);
+        }
+        let output = cmd
             .args(["-euc", r#"
                 source "$1"
                 bash -euc 'printf "%s\n%s\n%s" "$MODELINFER_NODE_IB_HCA_LINK_UP" "$MODELINFER_NODE_IB_HCA" "$MAX"'
@@ -312,7 +321,20 @@ mod tests {
     }
 
     #[test]
-    fn env_script_collects_link_up_devices_once_in_nccl_format() {
+    fn env_script_exports_plain_roce_pair() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        write_ib_state(root, "rocep1s0f1", 1, "5: LinkUp\n");
+        write_ib_state(root, "roceP2p1s0f1", 1, "5: LinkUp\n");
+        let pair = "roceP2p1s0f1,rocep1s0f1";
+        for stage in [None, Some(pair), Some("=roceP2p1s0f1,rocep1s0f1")] {
+            assert_eq!(run_env_with_stage(root, stage), format!("{pair}\nmlx5_0\n123"));
+        }
+        assert_eq!(run_env_with_stage(root, Some("")), "\nmlx5_0\n123");
+    }
+
+    #[test]
+    fn env_script_collects_link_up_devices_once_as_plain_names() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("IB fabric 'sysfs'");
         // 逆序创建，输出仍按设备名排序；多端口设备只出现一次。
@@ -326,7 +348,7 @@ mod tests {
         write_ib_state(&root, "mlx5_0", 2, "5: LinkUp\n");
         assert_eq!(
             run_env_with_ib_root(&root),
-            "=mlx5_0,mlx5_1,mlx5_11,mlx5_2,roceP2p1s0f1\nmlx5_0\n123",
+            "mlx5_0,mlx5_1,mlx5_11,mlx5_2,roceP2p1s0f1\nmlx5_0\n123",
         );
     }
 
@@ -356,7 +378,7 @@ mod tests {
         std::fs::create_dir_all(root.join("mlx5_0/ports/1/phys_state")).unwrap();
         std::fs::create_dir_all(root.join("mlx5_0/ports/2")).unwrap();
         write_ib_state(root, "mlx5_1", 1, "5: LinkUp\n");
-        assert_eq!(run_env_with_ib_root(root), "=mlx5_1\nmlx5_0\n123");
+        assert_eq!(run_env_with_ib_root(root), "mlx5_1\nmlx5_0\n123");
     }
 
     #[test]
@@ -365,10 +387,10 @@ mod tests {
         let root = temp.path();
         write_ib_state(root, "mlx5_0", 1, "5: LinkUp\n");
         write_ib_state(root, "mlx5_1", 1, "2: Polling\n");
-        assert_eq!(run_env_with_ib_root(root), "=mlx5_0\nmlx5_0\n123");
+        assert_eq!(run_env_with_ib_root(root), "mlx5_0\nmlx5_0\n123");
         write_ib_state(root, "mlx5_0", 1, "2: Polling\n");
         write_ib_state(root, "mlx5_1", 1, "5: LinkUp\n");
-        assert_eq!(run_env_with_ib_root(root), "=mlx5_1\nmlx5_0\n123");
+        assert_eq!(run_env_with_ib_root(root), "mlx5_1\nmlx5_0\n123");
     }
 
     #[test]

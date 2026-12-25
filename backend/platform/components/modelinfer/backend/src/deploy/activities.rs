@@ -1774,7 +1774,7 @@ mod tests {
                     let devices = if head { "=rocep1s0f1,roceP2p1s0f1" } else { "=roceP2p1s0f1" };
                     return Ok(SshOutput { exit_code: 0, stdout: devices.into(), stderr: String::new() });
                 }
-                assert!(cmd.starts_with("MI_STAGE_LINKS='=roceP2p1s0f1' bash "));
+                assert!(cmd.starts_with("MI_STAGE_LINKS='roceP2p1s0f1' bash "));
                 if head {
                     if self.head.fetch_add(1, SeqCst) == 0 {
                         self.barrier.wait().await;

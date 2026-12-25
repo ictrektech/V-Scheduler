@@ -19,7 +19,7 @@ pub(super) struct Stage<'a> {
 
 fn common_links(reports: Vec<String>) -> String {
     let mut sets = reports.iter().map(|raw| {
-        raw.trim().strip_prefix('=').unwrap_or_default().split(',')
+        raw.trim().trim_start_matches('=').split(',')
             .filter(|name| !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)))
             .collect::<std::collections::BTreeSet<_>>()
     });
@@ -27,13 +27,15 @@ fn common_links(reports: Vec<String>) -> String {
     for set in sets {
         common.retain(|name| set.contains(name));
     }
-    if common.is_empty() { String::new() } else { format!("={}", common.into_iter().collect::<Vec<_>>().join(",")) }
+    common.into_iter().collect::<Vec<_>>().join(",")
 }
 
 #[test]
 fn links_require_every_rank() {
     let a = "=rocep1s0f1,roceP2p1s0f1";
-    assert_eq!(common_links(vec![a.into(), "=roceP2p1s0f1".into(), a.into()]), "=roceP2p1s0f1");
+    assert_eq!(common_links(vec![a.into(), "=roceP2p1s0f1".into(), a.into()]), "roceP2p1s0f1");
+    let pair = "roceP2p1s0f1,rocep1s0f1";
+    assert_eq!(common_links(vec![a.into(), pair.into()]), pair);
     assert_eq!(common_links(vec![a.into(), String::new()]), "");
     assert_eq!(common_links(vec!["=mlx5_1".into(), "=mlx5_10".into()]), "");
 }
