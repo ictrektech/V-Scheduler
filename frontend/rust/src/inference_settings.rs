@@ -226,6 +226,8 @@ pub(crate) fn update(input: &[u8]) -> Value {
             state["sources"][key] = event["value"].clone();
             state["failures"][key] = Value::Null;
         }
+        // Session recovery is shown once by the workspace, not per source.
+        "loaded" if event["status"] == 401 => {}
         "loaded" => {
             let fallback = if zh {
                 "暂时无法加载"

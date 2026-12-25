@@ -149,6 +149,15 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
     let ok = event["ok"] == true;
     match action {
         "load" if remote => sources(effects),
+        "refresh" if remote && state.source.is_empty() => sources(effects),
+        // The workspace owns the recovery notice and retries these reads
+        // after health succeeds. Do not persist a transient error on the card.
+        "sources" if event["status"] == 401 => {}
+        "cards" if event["status"] == 401 => {
+            if event["revision"].as_u64() == Some(state.revision) {
+                state.loading = false;
+            }
+        }
         "load" | "refresh" => state.load(remote, action == "refresh", effects),
         "sources" => {
             if ok {
@@ -387,4 +396,21 @@ pub(crate) fn update(input: &[u8]) -> Value {
     change(&mut state, &input["event"], &input["context"], &mut effects);
     let html = render::page(&state, &input["context"]);
     json!({"html":html,"state":state,"effects":effects})
+}
+
+#[test]
+fn session_recovery_reloads_sources_without_discarding_filters() {
+    let mut state = State::default();
+    state.query = "Qwen".into();
+    let mut effects = Vec::new();
+    let context = json!({"operation":"inference_plaza"});
+    change(&mut state, &json!({"type":"sources","status":401}), &context, &mut effects);
+    assert!(state.error.is_empty());
+    change(&mut state, &json!({"type":"refresh"}), &context, &mut effects);
+    assert_eq!(effects[0]["path"], "plaza/sources");
+    assert_eq!(state.query, "Qwen");
+    change(&mut state, &json!({"type":"cards","revision":0,"status":401}), &context, &mut effects);
+    assert!(state.error.is_empty());
+    change(&mut state, &json!({"type":"cards","revision":0,"status":403,"message":"forbidden"}), &context, &mut effects);
+    assert_eq!(state.error, "forbidden");
 }

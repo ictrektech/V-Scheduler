@@ -19,6 +19,7 @@ let applicationToken = null;
 let oauthPromise = null;
 let lastRefreshAt = 0, authEpoch = 0;
 let platformSubject = null, platformLoggedOut = false;
+let identityCheck = null, opaqueStore = false;
 const AUTHORIZE_MIN_INTERVAL_MS = 30_000;
 const accessPrefix = vosAccessPrefix();
 const remoteOAuth = accessPrefix
@@ -34,15 +35,29 @@ export async function getVOSBearerToken() {
     const runtime = getSchedulerRuntime();
     if (runtime)
         return runtime.token();
+    if (!remoteOAuth && opaqueStore && platformLoggedOut && !identityCheck)
+        checkPlatformIdentity();
+    while (identityCheck)
+        await identityCheck;
+    if (platformLoggedOut && !remoteOAuth)
+        return null;
     // A rotated host token must not wait behind a pending iframe grant.
     if (tokenPromise && !remoteOAuth && !platformLoggedOut && currentHostToken())
         return resolveVOSBearerToken();
     if (tokenPromise)
         return tokenPromise;
-    tokenPromise = resolveVOSBearerToken().catch(error => { recordDiagnostic(authDiagnosticCode(error), "token_resolve"); return null; }).finally(() => {
-        tokenPromise = null;
+    const resolution = resolveVOSBearerToken();
+    const epoch = authEpoch;
+    const pending = resolution.then(async token => {
+        while (identityCheck)
+            await identityCheck;
+        return epoch === authEpoch ? token : null;
+    }).catch(error => { recordDiagnostic(authDiagnosticCode(error), "token_resolve"); return null; }).finally(() => {
+        if (tokenPromise === pending)
+            tokenPromise = null;
     });
-    return tokenPromise;
+    tokenPromise = pending;
+    return pending;
 }
 export function isRuntimeAuthError(error) {
     if (!error || typeof error !== 'object')
@@ -82,7 +97,7 @@ export async function withRuntimeToken(send, read) {
     }
 }
 export function getCachedVOSBearerToken() {
-    return readCachedToken();
+    return identityCheck || platformLoggedOut ? null : readCachedToken();
 }
 export function clearCachedVOSBearerToken(failedToken) {
     const runtime = getSchedulerRuntime();
@@ -118,34 +133,19 @@ async function resolveVOSBearerToken() {
         if (usableToken(remoteToken))
             return remoteToken;
     }
-    if (platformLoggedOut) {
-        if (!tokenFromLocalStorage())
-            return null;
-        platformLoggedOut = false;
-    }
     const host = currentHostToken();
     if (host) {
         const subject = tokenSubject(host);
-        if (platformSubject && subject && platformSubject !== subject) {
-            applicationToken = null;
-            memoryToken = null;
-            authEpoch++;
-            recordDiagnostic('VOS_PLATFORM_SESSION_CHANGED', 'platform_identity', 'info');
-        }
+        if (platformSubject && subject && platformSubject !== subject)
+            resetPlatformSession(subject);
         if (subject)
             platformSubject = subject;
+        rememberToken({ access_token: host, expires_in: 3600 });
+        if (window.parent && window.parent !== window)
+            void requestApplicationToken();
+        return host;
     }
-    {
-        const injected = currentHostToken();
-        if (injected) {
-            rememberToken({ access_token: injected, expires_in: 3600 });
-            // Obtain an application refresh token while the parent session is valid.
-            // Background work is shared and never blocks loading with a valid token.
-            if (window.parent && window.parent !== window)
-                void requestApplicationToken();
-            return injected;
-        }
-    }
+    const epoch = authEpoch;
     if (applicationToken && usableToken(applicationToken.access_token) && Date.now() < applicationToken.expires_at) {
         memoryToken = { access_token: applicationToken.access_token, expires_at: applicationToken.expires_at };
         return applicationToken.access_token;
@@ -154,6 +154,8 @@ async function resolveVOSBearerToken() {
     if (cached)
         return cached;
     const fastpath = await requestApplicationToken();
+    if (epoch !== authEpoch)
+        return null;
     if (fastpath) {
         return fastpath.access_token;
     }
@@ -188,7 +190,7 @@ function currentHostToken() {
     if (usableToken(stored))
         return stored;
     const injected = tokenFromInjectedContext();
-    return usableToken(injected) ? injected : null;
+    return usableToken(injected) && (!platformSubject || tokenSubject(injected) === platformSubject) ? injected : null;
 }
 function readCachedToken() {
     return memoryToken && usableToken(memoryToken.access_token) && Date.now() < memoryToken.expires_at ? memoryToken.access_token : null;
@@ -205,19 +207,52 @@ function tokenSubject(token) { try {
 catch {
     return null;
 } }
-window.addEventListener?.('storage', (event) => {
-    if (event.key === null || event.key === 'core-access' || event.key?.endsWith('-core-access')) {
-        if ((!event.newValue || !tokenFromAccessStore(event.newValue)) && !tokenFromLocalStorage()) {
-            applicationToken = null;
-            memoryToken = null;
-            authEpoch++;
-            platformLoggedOut = true;
-            recordDiagnostic('VOS_PLATFORM_SESSION_CHANGED', 'platform_logout', 'info');
-        }
+function resetPlatformSession(subject) {
+    authEpoch++;
+    const injected = tokenFromInjectedContext();
+    if (injected && (!subject || tokenSubject(injected) !== subject))
+        clearCachedVOSBearerToken(injected);
+    applicationToken = memoryToken = tokenPromise = oauthPromise = null;
+    lastAuthorizeAt = lastRefreshAt = 0;
+    platformSubject = subject;
+    platformLoggedOut = !subject;
+    recordDiagnostic('VOS_PLATFORM_SESSION_CHANGED', subject ? 'platform_identity' : 'platform_logout', 'info');
+}
+function checkPlatformIdentity() {
+    const bridge = window.vos_platform;
+    // Production VOS persists encrypted state. Only the bridge can tell us
+    // whether a rewrite means rotation, logout or an account switch.
+    const check = Promise.resolve().then(async () => {
+        const user = bridge?.platform?.getUser
+            ? await bridge.platform.getUser()
+            : (await bridge?.getState?.())?.user;
+        return user?.sub || null;
+    });
+    const pending = awaitVOS(check, 3000).catch(() => null).then(subject => {
+        if (identityCheck !== pending)
+            return;
+        const previous = platformSubject || tokenSubject(applicationToken?.access_token) || tokenSubject(memoryToken?.access_token);
+        if (!subject || (previous && subject !== previous))
+            resetPlatformSession(subject);
         else {
+            platformSubject = subject;
             platformLoggedOut = false;
         }
-    }
+        identityCheck = null;
+    });
+    identityCheck = pending;
+}
+window.addEventListener?.('storage', (event) => {
+    if (remoteOAuth || (event.key !== null && event.key !== 'core-access' && !event.key?.endsWith('-core-access')))
+        return;
+    identityCheck = null;
+    opaqueStore = !!event.newValue && !tokenFromAccessStore(event.newValue);
+    if (opaqueStore)
+        checkPlatformIdentity();
+    else if (!event.newValue)
+        resetPlatformSession(null);
+    else
+        platformLoggedOut = false;
 });
 async function awaitVOS(operation, timeoutMs) {
     let timer;
@@ -237,7 +272,7 @@ async function requestApplicationToken() {
         return applicationToken;
     }
     const epoch = authEpoch;
-    oauthPromise = (async () => {
+    const pending = (async () => {
         if (applicationToken?.refresh_token) {
             if (Date.now() - lastRefreshAt < 5000)
                 return null;
@@ -286,7 +321,8 @@ async function requestApplicationToken() {
             }
             return null;
         }
-    })().catch(error => { recordDiagnostic(authDiagnosticCode(error), 'oauth_recovery'); return null; }).finally(() => { oauthPromise = null; });
+    })().catch(error => { recordDiagnostic(authDiagnosticCode(error), 'oauth_recovery'); return null; }).finally(() => { if (oauthPromise === pending) oauthPromise = null; });
+    oauthPromise = pending;
     return oauthPromise;
 }
 function rememberToken(token) {

@@ -208,7 +208,9 @@ V-Scheduler 统一安装包包含 V-Router 网关与调度控制器，提供一�
 
 仓库下载请求携带应用 User-Agent，兼容 ModelScope 权重 CDN；下载失败时，任务提供 HTTP 状态、网络、磁盘空间或校验等安全错误码，保留已有模型与可续传文件。
 
-调度页面轮询跟随 VOS 更新后的登录令牌；过期会话会按未认证处理并获取新令牌，无需刷新页面恢复。真实非管理员访问仍返回权限不足。
+VOS 更新加密登录记录时，V-Scheduler 通过平台接口核对当前账号。同一账号续期无需刷新页面。推理部署恢复连接后自动重新读取卡片和设置，保留搜索和未保存的编辑。提交失败的写操作请先核对结果再手动重试。退出或切换账号后旧凭据失效。API 和权限要求不变。
+
+When VOS updates encrypted login data, V-Scheduler checks the current account through the platform bridge. Renewal for the same account requires no page reload. Inference Deployment reloads cards and settings on reconnection while keeping filters and unsaved edits. Check the result before retrying failed writes manually. Signing out or switching accounts discards the previous credentials. API contracts and permissions are unchanged.
 
 在「节点管理 → 节点与权限 → VOS 应用发现的节点」可查看与「资源与任务 → 执行资源」一致的宿主机实测数据，包括 CPU 使用率与逻辑处理器数、内存已用／总量／可用、GPU 使用率及采样时间。采样缺失或过期时会显示暂不可用。节点发现记录可以仍然有效。两处沿用调度管理 API 的 GET /nodes，内置推理采样位于 modelinfer_source.node.host_resources。
 

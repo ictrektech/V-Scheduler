@@ -205,3 +205,43 @@ test('an expired refresh grant falls back to authorization, without replaying wr
  const now=Date.now;Date.now=()=>now()+60000;
  try{assert.equal(await auth.getVOSBearerToken(),'app-2')}finally{Date.now=now}
 });
+
+test('encrypted VOS storage rotation keeps the grant, fences logout and recovers on login', async () => {
+ const {auth,storage,authorizations,values}=await fixture();
+ let user={sub:'first'};
+ window.vos_platform.platform={getUser:async()=>user};
+ const rotate=()=>{
+  values.set('vos-core-access','encrypted');
+  storage({key:'vos-core-access',newValue:'encrypted'});
+ };
+ assert.equal(await auth.getVOSBearerToken(),'renewed-oauth-token');
+ rotate();rotate();
+ assert.deepEqual(await Promise.all([auth.getVOSBearerToken(),auth.getVOSBearerToken()]),['renewed-oauth-token','renewed-oauth-token']);
+ assert.equal(authorizations(),1);
+ user=null;rotate();
+ assert.equal(await auth.getVOSBearerToken(),null);
+ assert.equal(auth.getCachedVOSBearerToken(),null);
+ user={sub:'second'};
+ window.vos_platform.api.v1000.oauth2.token=async()=>({access_token:'second-grant'});
+ assert.equal(await auth.getVOSBearerToken(),'second-grant');
+ assert.equal(authorizations(),2);
+ user={sub:'third'};rotate();
+ window.vos_platform.api.v1000.oauth2.token=async()=>({access_token:'third-grant'});
+ assert.equal(await auth.getVOSBearerToken(),'third-grant');
+});
+test('a delayed SDK snapshot cannot undo logout or resurrect a pending OAuth grant',async()=>{
+ const {auth,storage}=await fixture();
+ let resolveUser,finish;
+ const grant=new Promise(resolve=>finish=resolve);
+ window.vos_platform.getState=()=>new Promise(resolve=>resolveUser=resolve);
+ window.vos_platform.api.v1000.oauth2.token=()=>grant;
+ const request=auth.getVOSBearerToken();
+ await new Promise(nextTick);
+ storage({key:'core-access',newValue:'opaque'});
+ await new Promise(nextTick);
+ storage({key:'core-access',newValue:null});
+ resolveUser({user:{sub:'old'}});
+ finish({access_token:'old-token'});
+ assert.equal(await request,null);
+ assert.equal(await auth.getVOSBearerToken(),null);
+});
