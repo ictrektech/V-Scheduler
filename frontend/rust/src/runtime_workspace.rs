@@ -218,8 +218,12 @@ fn render(
         )
         .unwrap();
         for (route, text) in views {
+            // Keep existing plaza deep links, grouped under Model cards.
+            if *route == "/plaza" {
+                continue;
+            }
             let current = !images
-                && (state.route == *route
+                && (state.route == *route || (*route == "/cards" && state.route == "/plaza")
                     || state
                         .route
                         .strip_prefix(route)

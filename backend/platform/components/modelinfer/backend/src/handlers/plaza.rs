@@ -219,6 +219,7 @@ pub async fn register_model(
     Json(req): Json<RegisterReq>,
 ) -> Result<Json<ResultBody<PlazaModelView>>, ModelinferError> {
     let m = plaza::register_model(state.plaza.as_ref(), &state.db, &state.plaza_dir, req).await?;
+    state.plaza_card_cache.lock().await.clear();
     Ok(Json(ResultBody::ok(m, state.version)))
 }
 
@@ -228,6 +229,7 @@ pub async fn delete_model(
     Path(id): Path<String>,
 ) -> Result<Json<ResultBody<DeleteVo>>, ModelinferError> {
     plaza::delete_model(&state.db, &state.plaza_dir, &id).await?;
+    state.plaza_card_cache.lock().await.clear();
     Ok(Json(ResultBody::ok(DeleteVo { deleted: id }, state.version)))
 }
 
@@ -298,5 +300,6 @@ pub async fn upload_local_card(
     let result = plaza::register_local_card_package(&state.db, &state.plaza_dir, &staged).await;
     let _ = tokio::fs::remove_file(&staged).await;
     let model = result?;
+    state.plaza_card_cache.lock().await.clear();
     Ok(Json(ResultBody::ok(model, state.version)))
 }

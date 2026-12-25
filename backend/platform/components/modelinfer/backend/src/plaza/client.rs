@@ -28,7 +28,7 @@ pub struct RealPlazaClient {
 impl RealPlazaClient {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true)
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(std::time::Duration::from_secs(15))
             .timeout(std::time::Duration::from_secs(3600))
             .build()
@@ -46,6 +46,7 @@ impl Default for RealPlazaClient {
 async fn get_text(client: &reqwest::Client, url: &str) -> Result<String, ModelinferError> {
     let resp = client
         .get(url)
+        .timeout(std::time::Duration::from_secs(25))
         .send()
         .await
         .map_err(|e| ModelinferError::new(codes::PLAZA_FETCH_FAILED, format!("请求 {url} 失败: {e}")))?;
@@ -61,9 +62,72 @@ async fn get_text(client: &reqwest::Client, url: &str) -> Result<String, Modelin
         .map_err(|e| ModelinferError::new(codes::PLAZA_FETCH_FAILED, format!("读取 {url} 响应失败: {e}")))
 }
 
+pub const OFFICIAL_SOURCE: &str = "https://raw.githubusercontent.com/ictrektech/V-Scheduler/main/catalog";
+
+#[derive(serde::Deserialize)]
+struct Channel {
+    repository: serde_json::Value,
+}
+
+fn channel_root(body: &str) -> Result<Option<String>, ModelinferError> {
+    let invalid = || ModelinferError::new(codes::PLAZA_FETCH_FAILED, "无效的官方卡片仓库配置");
+    let channel: Channel = serde_json::from_str(body).map_err(|_| invalid())?;
+    if channel.repository.is_null() {
+        return Ok(None);
+    }
+    let url = url::Url::parse(channel.repository.as_str().ok_or_else(invalid)?).map_err(|_| invalid())?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
+        || url.query().is_some() || url.fragment().is_some() {
+        return Err(invalid());
+    }
+    Ok(Some(url.as_str().trim_end_matches('/').to_owned()))
+}
+
+async fn official_index(client: &reqwest::Client) -> Result<String, ModelinferError> {
+    let mut resolved = None;
+    for endpoint in [
+        "https://raw.githubusercontent.com/ictrektech/V-Scheduler/main/catalog/model-cards.json",
+        "https://api.github.com/repos/ictrektech/V-Scheduler/contents/catalog/model-cards.json?ref=main",
+    ] {
+        let Ok(response) = client.get(endpoint).header("Accept", "application/vnd.github.raw+json")
+            .header("User-Agent", "V-Scheduler").timeout(std::time::Duration::from_secs(4)).send().await else { continue };
+        if response.status().is_success() && let Ok(body) = response.text().await
+            && let Ok(root) = channel_root(&body) {
+            resolved = Some(root);
+            break;
+        }
+    }
+    let Some(root) = resolved.ok_or_else(|| ModelinferError::new(codes::PLAZA_FETCH_FAILED, "无法读取官方卡片仓库配置"))? else {
+        return Ok("kind: ModelIndex\nmodels: []".to_string());
+    };
+    let mut index = super::parse_index(&get_text(client, &join_url(&root, "index.yml")).await?)?;
+    for entry in &mut index.models {
+        let valid = entry.sha256.as_ref().is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        if !valid || entry.package != format!("models/{}/{}/model.tar.gz", entry.id, entry.version)
+            || entry.manifest != format!("meta/{}/{}/manifest.yaml", entry.id, entry.version) {
+            return Err(ModelinferError::new(codes::PLAZA_FETCH_FAILED, "官方卡片路径或摘要无效"));
+        }
+        entry.package = join_url(&root, &entry.package);
+        entry.manifest = join_url(&root, &entry.manifest);
+    }
+    serde_yaml::to_string(&index).map_err(|_| ModelinferError::new(codes::PLAZA_FETCH_FAILED, "卡片目录无效"))
+}
+
+#[test]
+fn channel_accepts_only_an_empty_or_public_https_address() {
+    assert_eq!(channel_root(r#"{"repository":null}"#).unwrap(), None);
+    assert_eq!(channel_root(r#"{"repository":"https://example.org/cards/"}"#).unwrap().as_deref(), Some("https://example.org/cards"));
+    for bad in ["{}", "null", r#"{"repository":"http://example.org"}"#, r#"{"repository":"https://a:b@example.org"}"#] {
+        assert!(channel_root(bad).is_err());
+    }
+}
+
 #[async_trait]
 impl PlazaClient for RealPlazaClient {
     async fn fetch_index(&self, base_url: &str) -> Result<String, ModelinferError> {
+        if base_url == OFFICIAL_SOURCE {
+            return official_index(&self.client).await;
+        }
         get_text(&self.client, &join_url(base_url, "index.yml")).await
     }
 
@@ -180,4 +244,11 @@ impl PlazaClient for MockPlazaClient {
             .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("写文件失败: {e}")))?;
         Ok(())
     }
+}
+#[tokio::test]
+#[ignore = "reads the public model card channel"]
+async fn official_channel_is_reachable() {
+    let text = RealPlazaClient::new().fetch_index(OFFICIAL_SOURCE).await.unwrap();
+    let index = super::parse_index(&text).unwrap();
+    println!("Online versions: {}", index.models.len());
 }

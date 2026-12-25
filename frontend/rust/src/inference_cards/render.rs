@@ -53,6 +53,10 @@ fn error(html: &mut String, state: &State, l: Labels) {
     let message = match state.error.as_str() {
         "" => return,
         "request_failed" => l("操作失败，请重试", "Operation failed. Please retry."),
+        "catalog_unavailable" => l(
+            "无法连接在线仓库或读取目录。请检查网络和来源地址后刷新，仍可使用本地卡片。",
+            "Cannot load the online catalog. Check the network and source URL, then refresh. Local cards are still available.",
+        ),
         "source_invalid" => l(
             "请输入来源名称和 HTTP 或 HTTPS 地址",
             "Enter a source name and an HTTP or HTTPS address",
@@ -65,14 +69,21 @@ pub(super) fn page(state: &State, context: &Value) -> String {
     let locale = field(&context["locale"]);
     let l: Labels = if locale.starts_with("zh") { cn } else { en };
     let remote = context["operation"] == "inference_plaza";
-    let mut html = format!(
-        r#"<section class="section panel card-library"><div class="library-heading"><div><h2>{}</h2>"#,
+    let mut html = String::from(r#"<section class="section panel card-library"><div class="library-switch">"#);
+    for (path, title, selected) in [
+        ("/cards", l("本地卡片", "Local cards"), !remote),
+        ("/plaza", l("在线卡片", "Online cards"), remote),
+    ] {
+        let disabled = if state.busy { " disabled" } else { "" };
+        write!(html, r#"<button type="button" aria-pressed="{selected}" data-action="library" data-value="{path}"{disabled}>{title}</button>"#).unwrap();
+    }
+    write!(html, r#"</div><div class="library-heading"><div><h2>{}</h2>"#,
         if remote {
-            l("模型广场", "Model plaza")
+            l("在线模型卡片", "Online model cards")
         } else {
             l("本地模型卡片", "Local model cards")
         }
-    );
+    ).unwrap();
     if state.statistics.is_object() {
         write!(
             html,
@@ -121,7 +132,9 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         write!(
             html,
             r#"<p role="status">{}</p>"#,
-            l("操作已完成", "Change saved")
+            if state.notice == "register" {
+                l("已下载到本地卡片。新建部署时可调整节点、兼容镜像和参数，不影响已有部署。", "Saved to Local cards. Choose nodes, a compatible image and parameters when creating a deployment. Existing deployments are unchanged.")
+            } else { l("操作已完成", "Change saved") }
         )
         .unwrap();
     }
@@ -131,11 +144,12 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         let entries = state
             .sources
             .iter()
+            .filter(|source| source["enabled"] != false)
             .map(|source| (field(&source["id"]), esc(field(&source["name"]))))
             .collect::<Vec<_>>();
         select(
             &mut html,
-            &l("广场来源", "Plaza source"),
+            &l("卡片仓库", "Card repository"),
             "source_select",
             "plaza-source",
             &state.source,
@@ -162,7 +176,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         let origin = [
             ("all", l("全部来源", "All sources")),
             ("local", l("本地上传", "Local upload")),
-            ("plaza", l("模型广场", "Model plaza")),
+            ("plaza", l("在线模型卡片", "Online model cards")),
         ];
         select(
             &mut html,
@@ -187,14 +201,18 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         );
     }
     html.push_str("</div>");
-    if state.cards.is_empty() {
+    if state.cards.is_empty() && state.error.is_empty() {
         write!(
             html,
             "<p>{}</p>",
             if state.loading {
                 l("正在读取卡片…", "Loading cards…")
             } else {
-                l("暂无符合条件的卡片", "No matching model cards")
+                if remote && state.source.is_empty() {
+                    l("暂无已启用的仓库。请在「管理来源」添加或启用可信仓库。", "No active repository. Add or enable a trusted repository in Manage sources.")
+                } else if remote && state.query.is_empty() && !state.registered {
+                    l("此仓库尚未发布卡片。", "This repository has no published cards yet.")
+                } else { l("暂无符合条件的卡片", "No matching model cards") }
             }
         )
         .unwrap();
@@ -208,6 +226,12 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         write!(html, r#"<article><div class="card-identity">{}<div><h3>{name}</h3><code>{}</code></div>"#, crate::icons::model_avatar(field(&card["family"])), esc(id)).unwrap();
         if !version.is_empty() {
             write!(html, r#"<span class="card-version">{version}</span>"#).unwrap();
+        }
+        if remote {
+            let installed = card["registered_count"].as_u64().unwrap_or_default();
+            let latest = list(&card["versions"]).iter().any(|v| v["version"] == card["latest_version"] && v["registered"] == true);
+            let status = if latest { l("已下载", "Downloaded") } else if installed > 0 { l("有新版本", "Update available") } else { l("可下载", "Available") };
+            write!(html, r#"<span class="library-status">{status}</span>"#).unwrap();
         }
         html.push_str("</div>");
         let description = display(&card["description"], locale);
@@ -241,7 +265,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
         }
         button(
             &mut html,
-            &format!("{}{}", l("版本", "Versions"), icon("arrow")),
+            &format!("{}{}", if remote { l("版本与下载", "Versions & downloads") } else { l("版本", "Versions") }, icon("arrow")),
             "versions",
             id,
             false,
@@ -325,7 +349,7 @@ fn dialog(html: &mut String, state: &State, remote: bool, l: Labels) {
                     esc(field(&source["base_url"]))
                 )
                 .unwrap();
-                button(html, &l("选择", "Select"), "source_select", id, state.busy);
+                button(html, &l("选择", "Select"), "source_select", id, state.busy || source["enabled"] == false);
                 button(html, &l("编辑", "Edit"), "source_edit", id, state.busy);
                 button(html, &l("删除", "Delete"), "delete_source", id, state.busy);
                 html.push_str("</li>");

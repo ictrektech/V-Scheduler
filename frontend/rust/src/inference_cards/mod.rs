@@ -74,6 +74,8 @@ impl State {
             .unwrap_or(&Value::Null)
     }
     fn load(&mut self, remote: bool, refresh: bool, effects: &mut Vec<Value>) {
+        self.revision += 1;
+        self.error.clear();
         if remote && self.source.is_empty() {
             self.cards.clear();
             self.loading = false;
@@ -81,7 +83,6 @@ impl State {
             return;
         }
         self.loading = true;
-        self.revision += 1;
         let tail = format!(
             "page_num={}&page_size={}&keyword={}",
             self.page(),
@@ -148,11 +149,17 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
     let kind = field(&event["action"]);
     let ok = event["ok"] == true;
     match action {
-        "load" if remote => sources(effects),
+        "library" if !state.busy && matches!(arg, "/plaza" | "/cards") => {
+            effects.push(json!({"kind":"notify","name":"route","value":arg}));
+        }
+        "load" if remote => {
+            state.loading = true;
+            sources(effects);
+        }
         "refresh" if remote && state.source.is_empty() => sources(effects),
         // The workspace owns the recovery notice and retries these reads
         // after health succeeds. Do not persist a transient error on the card.
-        "sources" if event["status"] == 401 => {}
+        "sources" if event["status"] == 401 => state.loading = false,
         "cards" if event["status"] == 401 => {
             if event["revision"].as_u64() == Some(state.revision) {
                 state.loading = false;
@@ -160,14 +167,15 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         }
         "load" | "refresh" => state.load(remote, action == "refresh", effects),
         "sources" => {
+            state.loading = false;
             if ok {
                 state.sources = list(&value["data"]).to_vec();
                 if state.source.is_empty()
-                    || !state.sources.iter().any(|row| row["id"] == state.source)
+                    || !state.sources.iter().any(|row| row["id"] == state.source && row["enabled"] != false)
                 {
                     state.source = state
                         .sources
-                        .first()
+                        .iter().find(|row| row["enabled"] != false)
                         .map(|row| field(&row["id"]).to_owned())
                         .unwrap_or_default();
                 }
@@ -191,11 +199,18 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                     state.page = state.pages;
                     state.load(remote, false, effects);
                 }
+            } else if remote && event["code"] == 20713 {
+                state.error = "catalog_unavailable".into();
             } else {
                 state.failure(event);
             }
         }
         "source_select" if state.sources.iter().any(|source| source["id"] == arg) => {
+            if !state.sources.iter().any(|row| row["id"] == arg && row["enabled"] != false) {
+                return;
+            }
+            state.cards.clear();
+            state.statistics = Value::Null;
             state.source = arg.into();
             state.modal.clear();
             state.page = 1;
@@ -352,7 +367,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             state.busy = false;
             state.progress = None;
             if ok {
-                state.notice = "saved".into();
+                state.notice = field(&event["operation"]).into();
                 match field(&event["operation"]) {
                     "source_save" => {
                         if state.editing_source.is_empty() {
@@ -366,7 +381,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                     _ => {
                         state.modal.clear();
                         state.form = Value::Null;
-                        state.load(remote, false, effects);
+                        state.load(remote, remote, effects);
                     }
                 }
             } else {
@@ -413,4 +428,24 @@ fn session_recovery_reloads_sources_without_discarding_filters() {
     assert!(state.error.is_empty());
     change(&mut state, &json!({"type":"cards","revision":0,"status":403,"message":"forbidden"}), &context, &mut effects);
     assert_eq!(state.error, "forbidden");
+}
+
+#[test]
+fn online_library_distinguishes_no_cards_from_unreachable_and_preserves_local_access() {
+    let context = json!({"operation":"inference_plaza", "locale":"zh-CN"});
+    let mut effects = Vec::new();
+    let mut state = State::default();
+    change(&mut state, &json!({"type":"sources","ok":true,"value":{"data":[
+        {"id":"disabled","enabled":false},{"id":"live","enabled":true}
+    ]}}), &context, &mut effects);
+    assert_eq!(state.source, "live");
+    change(&mut state, &json!({"type":"cards","revision":1,"ok":false,"code":20713}), &context, &mut effects);
+    let unavailable = render::page(&state, &context);
+    assert!(unavailable.contains("无法连接在线仓库"));
+    assert!(!unavailable.contains("此仓库尚未发布卡片"));
+    change(&mut state, &json!({"type":"refresh"}), &context, &mut effects);
+    change(&mut state, &json!({"type":"cards","revision":2,"ok":true,"value":{"data":[]}}), &context, &mut effects);
+    assert!(render::page(&state, &context).contains("此仓库尚未发布卡片"));
+    change(&mut state, &json!({"type":"library","value":"/cards"}), &context, &mut effects);
+    assert_eq!(effects.last().unwrap()["value"], "/cards");
 }

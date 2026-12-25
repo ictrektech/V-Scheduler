@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sea_orm::{
-    ActiveModelTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryOrder, Set,
+    ActiveModelTrait, DatabaseConnection, EntityTrait, QueryOrder, Set,
 };
 use serde::{Deserialize, Serialize};
 
@@ -682,7 +682,7 @@ pub async fn delete_source(db: &DatabaseConnection, id: &str) -> Result<(), Mode
     Ok(())
 }
 
-/// 若无来源且提供了默认地址，则种子一条
+/// Add the configured catalog once, preserving custom and disabled sources.
 pub async fn seed_default_source(
     db: &DatabaseConnection,
     default_url: &str,
@@ -690,14 +690,14 @@ pub async fn seed_default_source(
     if default_url.trim().is_empty() {
         return Ok(());
     }
-    let count = plaza_source::Entity::find().count(db).await.map_err(db_err)?;
-    if count > 0 {
+    let base = validate_base_url(default_url)?;
+    if list_sources(db).await?.iter().any(|s| s.base_url == base) {
         return Ok(());
     }
     create_source(
         db,
         SourceCreate {
-            name: "默认来源".to_string(),
+            name: "V-Scheduler".to_string(),
             base_url: default_url.to_string(),
             enabled: true,
         },
@@ -841,6 +841,13 @@ pub async fn register_model(
         return Err(ModelinferError::new(codes::PARAM_INVALID, "model_id / version 不能为空"));
     }
     let source = get_source(db, &req.source_id).await?;
+    if !source.enabled {
+        return Err(ModelinferError::new(codes::PARAM_INVALID, "卡片来源已停用"));
+    }
+    let pk = card_pk(&req.model_id, &req.version);
+    if let Some(existing) = plaza_model::Entity::find_by_id(pk.clone()).one(db).await.map_err(db_err)? {
+        return Ok(PlazaModelView::from(existing));
+    }
     let yaml = plaza.fetch_index(&source.base_url).await?;
     let index = parse_index(&yaml)?;
     let entry = index
@@ -858,19 +865,21 @@ pub async fn register_model(
     let manifest_url = resolve_url(&source.base_url, &entry.manifest);
     let manifest_text = plaza.fetch_text(&manifest_url).await?;
     let meta = parse_manifest(&manifest_text)?;
-    if meta.id != entry.id {
+    if meta.id != entry.id || meta.version != entry.version {
         return Err(ModelinferError::new(
             codes::MANIFEST_INVALID,
-            format!("manifest id ({}) 与索引 ({}) 不一致", meta.id, entry.id),
+            "manifest id 或版本与索引不一致",
         ));
     }
 
-    // 下载到临时文件
+    // Validate the whole package before making it visible to deployments.
     let dir = store::card_dir(plaza_dir, &entry.id, &entry.version);
-    std::fs::create_dir_all(&dir)
+    let parent = dir.parent().unwrap();
+    std::fs::create_dir_all(parent)
         .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("创建卡片目录失败: {e}")))?;
-    let pkg_final = store::package_path(&dir);
-    let tmp = dir.join("model.tar.gz.tmp");
+    let staging = tempfile::tempdir_in(parent)
+        .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("创建卡片暂存目录失败: {e}")))?;
+    let tmp = store::package_path(staging.path());
     let pkg_url = resolve_url(&source.base_url, &entry.package);
     plaza.download(&pkg_url, &tmp).await?;
 
@@ -887,30 +896,19 @@ pub async fn register_model(
         }
     }
 
-    // 原子改名 + 解压
-    std::fs::rename(&tmp, &pkg_final)
-        .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("重命名模型包失败: {e}")))?;
-    let src_dir = dir.join("src");
-    let _ = std::fs::remove_dir_all(&src_dir);
-    store::extract_tar_gz(&pkg_final, &src_dir)?;
-    let extracted = store::read_manifest(&src_dir)?;
-    if extracted.id != entry.id || extracted.model != meta.model {
-        return Err(ModelinferError::new(
-            codes::MANIFEST_INVALID,
-            "解压后的 manifest 与索引/manifest 快照不一致",
-        ));
+    let staged_src = staging.path().join("src");
+    card_package::unpack_archive(&tmp, &staged_src)?;
+    let extracted = store::read_manifest(&staged_src)?;
+    if extracted.raw != meta.raw {
+        return Err(ModelinferError::new(codes::MANIFEST_INVALID, "卡片包与在线清单不一致"));
     }
-
+    std::fs::rename(staging.path(), &dir)
+        .map_err(|e| ModelinferError::new(codes::IO_FAILED, format!("无法保存卡片，请检查同版本文件: {e}")))?;
+    let pkg_final = store::package_path(&dir);
+    let src_dir = dir.join("src");
     let size = std::fs::metadata(&pkg_final).map(|m| m.len() as i64).unwrap_or(0);
     let manifest_json = serde_json::to_string(&meta.raw).unwrap_or_else(|_| "{}".to_string());
-    let pk = card_pk(&entry.id, &entry.version);
     let now = time::now_iso();
-
-    // upsert
-    let existing = plaza_model::Entity::find_by_id(pk.clone())
-        .one(db)
-        .await
-        .map_err(db_err)?;
     let display_name = display_name_of(&meta);
     let model_row = plaza_model::ActiveModel {
         id: Set(pk.clone()),
@@ -926,16 +924,15 @@ pub async fn register_model(
         manifest_json: Set(manifest_json),
         state: Set("available".to_string()),
         size_bytes: Set(size),
-        created_at: Set(existing
-            .as_ref()
-            .map(|m| m.created_at.clone())
-            .unwrap_or_else(|| now.clone())),
+        created_at: Set(now.clone()),
         updated_at: Set(now),
     };
-    let saved = if existing.is_some() {
-        model_row.update(db).await.map_err(db_err)?
-    } else {
-        model_row.insert(db).await.map_err(db_err)?
+    let saved = match model_row.insert(db).await {
+        Ok(row) => row,
+        Err(error) => {
+            let _ = std::fs::rename(&dir, staging.path());
+            return Err(db_err(error));
+        }
     };
     Ok(PlazaModelView::from(saved))
 }
@@ -1759,5 +1756,42 @@ models:
         assert_eq!(ModelSort::parse("versions"), ModelSort::Versions);
         assert_eq!(ModelSort::parse("latest"), ModelSort::Latest);
         assert_eq!(ModelSort::parse("nope"), ModelSort::Name);
+    }
+}
+
+#[cfg(test)]
+mod catalog_acceptance {
+    use crate::db;
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires an explicit trusted test repository"]
+    async fn import_reviewed_catalog_into_empty_database() {
+        let url = std::env::var("SCHEDULER_TEST_CARD_REPOSITORY").unwrap();
+        let db = db::connect("sqlite::memory:").await.unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
+        seed_default_source(&db, &url).await.unwrap();
+        seed_default_source(&db, &url).await.unwrap();
+        let sources = list_sources(&db).await.unwrap();
+        assert_eq!(sources.len(), 1);
+        let client = RealPlazaClient::new();
+        let fetch = || async {
+            sync_cards(&client, &db, &sources[0].id, true, &new_card_cache()).await.unwrap()
+        };
+        let index = fetch().await;
+        assert!(!index.is_empty());
+        for card in &index {
+            assert!(!card.registered && card.sha256.is_some());
+            let model = register_model(&client, &db, tmp.path(), RegisterReq {
+                source_id: sources[0].id.clone(),
+                model_id: card.id.clone(),
+                version: card.version.clone(),
+            }).await.unwrap();
+            assert_eq!(Some(model.package_sha256), card.sha256);
+            assert_eq!(model.version, card.version);
+        }
+        assert!(fetch().await.iter().all(|card| card.registered));
+        assert_eq!(list_models(&db).await.unwrap().len(), index.len());
+        println!("Imported {} versions of {} cards", index.len(), group_cards(index).len());
     }
 }

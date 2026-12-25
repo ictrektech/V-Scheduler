@@ -16,6 +16,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ("register", "模型注册 API 与自动能力识别"),
     ("scheduling", "注册调度模式与直接放行"),
     ("reference", "完整 API 索引与错误处理"),
+    ("online-cards", "在线模型卡片"),
     ("nodes", "节点注册与资源查询"),
     ("token-images", "阿里云 Token Plan 图片生成与编辑"),
     ("application-backends", "为接入应用指定执行节点"),

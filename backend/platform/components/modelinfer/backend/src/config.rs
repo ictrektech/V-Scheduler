@@ -128,7 +128,7 @@ pub struct Config {
     pub platform_api: String,
 
     /// 模型广场服务端基地址（第一阶段仅展示，后续用于下载）
-    #[arg(long, env = "MODELINFER_PLAZA_SERVER", default_value = "")]
+    #[arg(long, env = "MODELINFER_PLAZA_SERVER", default_value = crate::plaza::client::OFFICIAL_SOURCE)]
     pub plaza_server: String,
 
     /// V-Scheduler 模型仓库共享目录在容器内的挂载点（MODELINFER_MODEL_HUB_PATH 挂到此处）

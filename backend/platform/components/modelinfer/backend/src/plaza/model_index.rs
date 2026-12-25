@@ -89,6 +89,10 @@ pub struct ManifestMeta {
     pub raw: Value,
 }
 
+fn valid_component(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '@', '\0'])
+}
+
 /// 解析 index.yml
 pub fn parse_index(yaml: &str) -> Result<ModelIndex, ModelinferError> {
     let idx: ModelIndex = serde_yaml::from_str(yaml).map_err(|e| {
@@ -99,6 +103,13 @@ pub fn parse_index(yaml: &str) -> Result<ModelIndex, ModelinferError> {
             codes::PLAZA_FETCH_FAILED,
             format!("index.yml kind 非法: {}", idx.kind),
         ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for entry in &idx.models {
+        if !valid_component(&entry.id) || !valid_component(&entry.version)
+            || !seen.insert((&entry.id, &entry.version)) {
+            return Err(ModelinferError::new(codes::PLAZA_FETCH_FAILED, "无效或重复的卡片 ID 与版本"));
+        }
     }
     Ok(idx)
 }
@@ -111,10 +122,10 @@ pub fn parse_manifest(yaml: &str) -> Result<ManifestMeta, ModelinferError> {
     let meta: ManifestMeta = serde_yaml::from_value(yaml_value.clone()).map_err(|e| {
         ModelinferError::new(codes::MANIFEST_INVALID, format!("manifest 字段类型错误: {e}"))
     })?;
-    if meta.id.trim().is_empty() {
+    if meta.id.trim().is_empty() || !valid_component(&meta.id) {
         return Err(ModelinferError::new(codes::MANIFEST_INVALID, "manifest 缺 id"));
     }
-    if meta.version.trim().is_empty() {
+    if meta.version.trim().is_empty() || !valid_component(&meta.version) {
         return Err(ModelinferError::new(codes::MANIFEST_INVALID, "manifest 缺 version"));
     }
     // `model`（权重 id）自 ComfyUI 支持起为**可选**：缺省 / 空表示无权重卡片（按需加载权重）。

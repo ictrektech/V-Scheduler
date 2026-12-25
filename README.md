@@ -1,5 +1,31 @@
 # V-Scheduler · 资源调度
 
+## 在线模型卡片 / Online model cards
+
+在「推理部署 → 模型卡片」切换本地卡片和在线卡片。选择可信仓库，搜索名称、ID 或权重，打开「版本与下载」，核对清单后选择版本，点击「下载并登记」。回到本地卡片确认版本。只下载卡片与脚本，不下载镜像或权重，也不会启动或替换部署。
+
+In Inference Deployment → Model cards, switch between Local cards and Online cards. Select a trusted repository, search by name, ID or weights, open Versions & downloads, inspect the manifest, select a version and choose Download and register. Verify the version in Local cards. Only the card and its scripts are downloaded. Images, weights and deployments are unchanged.
+
+在「管理来源」填仓库根地址，省略 index.yml。HTTPS 证书必须可信。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。
+
+In Manage sources, enter the repository root without index.yml. HTTPS requires a trusted certificate. Local cards work offline. When creating a deployment, choose the local version, edit nodes and parameters, and switch images only within the same column. Same-account VOS renewal requires no page reload. Check the result before manually retrying a rejected write.
+
+沿用 VOS 管理会话和原有接口。读取来源后用来源 ID 查询卡片，按卡片 ID 和版本登记。成功返回本地记录。已登记的同版本直接返回原记录。校验失败时检查包摘要和清单，禁止使用未审核脚本。
+
+Use the existing VOS management session and endpoints. List sources, query cards by source ID, then register by card ID and version. Success returns the local record. A matching installed version returns the existing record. On validation failure, check the digest and manifest. Do not use unreviewed scripts.
+
+内置来源在打开在线卡片时读取 [catalog/model-cards.json](catalog/model-cards.json)，其中 repository 为 null 时显示空目录。正式仓库就绪后，只需将 repository 改为经过验证的 HTTPS 只读根地址。客户端刷新即可生效。不要填写令牌或临时签名地址。内网环境可以在管理来源中添加自己的镜像站。使用 MODELINFER_PLAZA_SERVER 可自定义启动时添加的来源。
+
+The built-in source resolves [catalog/model-cards.json](catalog/model-cards.json) when browsing online. A null repository returns an empty catalog. Set repository to a verified HTTPS download root and refresh the catalog without upgrading clients. Never include credentials or signed URLs. Add an internal mirror in Manage sources or override the startup source with MODELINFER_PLAZA_SERVER.
+
+```text
+/api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/plaza
+GET /sources
+GET /sources/{id}/cards?page_num=1&page_size=20&registered_only=false&refresh=true
+POST /models  Content-Type: application/json
+{"source_id":"SOURCE_ID","model_id":"com.ictrek.example","version":"1.0.0"}
+```
+
 ## ModelInfer 模型 Key
 
 在「模型与上游」选择自动发现的 ModelInfer 模型，用当前 VOS 管理员会话管理模型 Key。目录受限时会核对活跃账号和当前管理员身份。个人 Key 不从账号选择器继承管理员权限。部署下线后原 Key 保留绑定，不会自动转给新部署。遇到 403 请重新登录并确认角色，遇到 404 请核对上游和模型。
