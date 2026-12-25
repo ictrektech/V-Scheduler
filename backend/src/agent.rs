@@ -614,6 +614,9 @@ mod tests {
                 && peer.renews.iter().any(|attempt| attempt == "attempt-b")
                 && peer.inspects.iter().any(|attempt| attempt == "attempt-a")
                 && peer.inspects.iter().any(|attempt| attempt == "attempt-b")
+                // Inspection can finish before the corresponding report reaches the peer.
+                && peer.reports.iter().any(|(id, body)| id == "attempt-a" && body["fence"] == 1)
+                && peer.reports.iter().any(|(id, body)| id == "attempt-b" && body["fence"] == 2)
                 && commands.len() == 2
         })
         .await;
