@@ -416,6 +416,68 @@ impl JobManager {
         )
     }
 
+    pub fn start_node_import(self: &Arc<Self>, image: ImageRef, node: String, digest: String, expected: Option<String>) -> String {
+        let dest = format!("{}:{}", image.upstream_repository(), image.tag);
+        let (id, rx) = self.register_job("import", format!("SSH {node} → {dest}"), format!("ssh:{node}/{digest}"),
+            dest, None, Duration::ZERO, 0, "all".into(), 1);
+        let this = Arc::clone(self);
+        let key = id.clone();
+        tokio::spawn(async move {
+            let dir = this.data_dir.join("tmp");
+            let path = dir.join(format!("import-node-{key}.tar"));
+            let mut cancel = CancelToken::new(rx.clone());
+            let result = tokio::select! {
+                _ = cancel.cancelled() => Err(crate::skopeo::cancelled_error()),
+                result = this.receive_node_image(&key, &path, &node, &digest, &image, expected) => result,
+            };
+            match result {
+                Ok(()) => {
+                    let plan = TransferPlan { image, arch: ArchMode::All, insecure: true,
+                        source: SourceKind::DockerArchive { path: path.clone(), inner: None },
+                        timeout: Some(Duration::ZERO), retry_times: 0 };
+                    this.run_job(&key, vec![plan], None, rx).await;
+                }
+                Err(e) if e.code == codes::TASK_CANCELLED => this.finish(&key, None, true),
+                Err(e) => this.finish(&key, Some(e), false),
+            }
+            remove_file_quiet(&path);
+            this.running.lock().unwrap().remove(&key);
+        });
+        id
+    }
+
+    async fn receive_node_image(&self, key: &str, path: &std::path::Path, node: &str, digest: &str, image: &ImageRef, expected: Option<String>) -> Result<(), ImageHubError> {
+        use crate::handlers::host_images::{client, remote_error, SOURCES};
+        use tokio::io::AsyncWriteExt;
+        let disk = |_| ImageHubError::new(codes::IO_FAILED, "Cannot stage SSH image. Check primary disk space.");
+        tokio::fs::create_dir_all(self.data_dir.join("tmp")).await.map_err(disk)?;
+        let mut file = tokio::fs::File::create_new(path).await.map_err(disk)?;
+        let hash = digest.strip_prefix("sha256:").ok_or_else(remote_error)?;
+        self.observe_job_line(key, "SSH · docker image save");
+        let mut response = client()?.get(format!("{SOURCES}/{node}/{hash}")).send().await
+            .and_then(|r|r.error_for_status()).map_err(|_|remote_error())?;
+        let mut total = 0u64;
+        let mut last = std::time::Instant::now();
+        while let Some(bytes) = response.chunk().await.map_err(|_|remote_error())? {
+            file.write_all(&bytes).await.map_err(disk)?;
+            total += bytes.len() as u64;
+            if last.elapsed() >= Duration::from_secs(1) {
+                self.observe_job_line(key, &format!("@host-io {total} {total}"));
+                self.observe_job_line(key, &format!("SSH · {:.1} MiB", total as f64 / 1048576.0));
+                last = std::time::Instant::now();
+            }
+        }
+        if total == 0 { return Err(remote_error()); }
+        file.flush().await.map_err(disk)?;
+        self.observe_job_line(key, &format!("SSH · {total} B → registry"));
+        match self.registry.describe_manifest(&image.upstream_repository(), &image.tag).await {
+            Ok(info) if expected.is_some() && info.config_digest == expected => Ok(()),
+            Err(e) if e.code == codes::MANIFEST_NOT_FOUND && expected.is_none() => Ok(()),
+            Err(e) if e.code != codes::MANIFEST_NOT_FOUND => Err(e),
+            _ => Err(ImageHubError::new(codes::PARAM_INVALID, "Registry tag changed. Refresh node images.")),
+        }
+    }
+
     pub fn start_host_import(self: &Arc<Self>, image: ImageRef, id: String) -> String {
         let dest = image.dest_ref(&self.registry_host);
         let timeout = Duration::from_secs(3600);

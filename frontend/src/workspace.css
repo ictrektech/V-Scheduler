@@ -240,3 +240,6 @@ input[type=file]::file-selector-button:hover { background:#e1e8ff }
  .shell :is(button,select,summary) { min-height:40px }
  .shell :is(input:not([type=checkbox],[type=radio]),textarea,select) { font-size:16px }
 }
+
+.shell .registry-source {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-weight:600}
+.shell .registry-source select {min-height:38px;max-width:min(75vw,400px);padding:6px 12px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--surface,Canvas);color:inherit}

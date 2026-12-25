@@ -615,3 +615,15 @@ Inference deployments → Deployments → Edit → Model card parameters. Edit n
 Under deployment details → Inference metrics, choose a range and click Sample history to freeze a snapshot. Check column headers and select Start and End by local time to redraw charts. Reset selection shows all. Back to live resumes updates. Availability depends on monitoring retention. vLLM and SGLang latency percentiles use the five minutes preceding each point. The range sets the chart span. Latency can remain visible while idle. Check running requests for concurrency. A dash marks a missing latest value and gaps interrupt the history line.
 
 Card layout and metric display are UI changes only. Deployment configuration and metrics APIs are unchanged. Use start, end and step to locate the final evaluation point. Missing or null values do not mean zero. When active is false, treat the data as historical.
+
+## Import images from an SSH node
+
+`/api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime` · `Authorization: Bearer <VOS_TOKEN>`
+
+In Image registry → Source images, select the primary or an SSH node registered under Inference deployments → Node monitoring. Search for a tagged image and select Import. Confirm Import update for changed tags. Identical or protected tags cannot be overwritten. Local inventory requires host access and host PID mode. Remote import requires the embedded inference service, SSH and Docker administration privileges. Allow space for one temporary archive on the primary. It is removed when the task ends.
+
+VOS admin only. GET /registry/image-sources takes no parameters and returns SSH nodes in data (id, name, host, status are strings). GET /registry/host-images accepts optional query node_id (26-character ID, omit for local). data contains enabled (boolean) and items (array). POST /registry/host-images/import as JSON with the same reference (tagged name), id (sha256 image ID), registry_id (registry config digest, omit or null for a new tag) and node_id (omit for local). size is in bytes. Only new and updated states are importable. current and protected are read-only. Returns data.task_id. GET /tasks/{id} for progress or POST /tasks/{id}/cancel to stop. No overall deadline for remote imports. SSH stops after 300 seconds without output. No automatic retry. On HTTP 200 check code. 0 means success, 20801 requires a refreshed selection and 20806 calls for checking SSH, sudo, Docker and primary disk space.
+
+In Image registry → Access guide, enter the image name and tag. For a loopback registry, use the SSH tunnel command on other machines. SSH login to the primary with TCP forwarding is required. Set export IH_SSH_TARGET=user@host to override the login. Select Primary host when running locally. image-hub.sh list lists local Docker images.
+
+`POST /registry/host-images/import` · `{"node_id":"<node_id>","reference":"alpine:latest","id":"sha256:<digest>","registry_id":null}`

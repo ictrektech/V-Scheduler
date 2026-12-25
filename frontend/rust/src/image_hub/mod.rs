@@ -11,6 +11,9 @@ use std::net::IpAddr;
 struct State {
     images: Vec<Value>,
     host: Value,
+    source_node: String,
+    sources: Vec<Value>,
+    sources_failed: bool,
     pending_import: String,
     detail: Vec<Value>,
     addresses: Vec<String>,
@@ -61,10 +64,15 @@ impl State {
     fn begin_read(&mut self, effects: &mut Vec<Value>) {
         if !self.loading {
             self.loading = true;
+            let inventory = if self.source_node.is_empty() {
+                "registry/host-images".to_owned()
+            } else {
+                format!("registry/host-images?node_id={}", encode_path_segment(&self.source_node))
+            };
             effects.push(json!({
                 "kind":"requests","requests":[{"path":"registry/images"},{"path":"registry/info","optional":true},
                     {"path":"network/addresses","optional":true},{"path":"registry/mirrors","optional":true},
-                    {"path":"registry/host-images","optional":true}],
+                    {"path":inventory,"optional":true},{"path":"registry/image-sources","optional":true}],
                 "event":{"type":"catalog_result"},
             }));
         }
@@ -237,6 +245,8 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             state.loading = false;
             if ok {
                 state.host = value[4].clone();
+                state.sources_failed = !value[5].is_array();
+                state.sources = items(&value[5]);
                 state.images = items(&value[0]["images"]);
                 state.set_addresses(&value[1], &value[2], context);
                 state.mirrors = items(&value[3]["mirrors"]);
@@ -287,6 +297,14 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             if let Some(task) = state.tasks.iter_mut().find(|task| task["id"] == state.task) {
                 *task = value.clone();
             }
+        }
+        "source_node" if !state.loading && !state.busy && (argument.is_empty()
+            || state.sources.iter().any(|n| n["id"] == argument)) => {
+            state.source_node = argument.to_owned();
+            state.host = Value::Null;
+            state.error = Value::Null;
+            state.notice.clear();
+            state.begin_read(effects);
         }
         "address" if state.addresses.iter().any(|ip| ip == argument) => {
             state.selected_ip = argument.to_owned();
@@ -340,7 +358,8 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                 rows.iter()
                     .find(|r| r["reference"] == argument && r["id"] == tag)
             }) {
-                let body = json!({"reference":argument,"id":tag,"registry_id":row["registry_id"]});
+                let mut body = json!({"reference":argument,"id":tag,"registry_id":row["registry_id"]});
+                if !state.source_node.is_empty() { body["node_id"] = json!(state.source_node); }
                 if row["state"] == "updated" {
                     effects.push(json!({"kind":"confirm","text":render::confirm_text(context,action,argument,""),
                         "event":{"type":"confirmed","operation":action,"body":body}}));
@@ -480,6 +499,22 @@ pub(crate) fn update(input: &[u8]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ssh_source_clears_stale_rows_and_pins_import() {
+        let mut state = State::default();
+        state.sources = vec![json!({"id":"node1"})];
+        state.host = json!({"items":[{"reference":"stale"}]});
+        let mut effects = vec![];
+        change(&mut state,&json!({"type":"source_node","value":"node1"}),&Value::Null,&mut effects);
+        assert!(state.host.is_null());
+        assert_eq!(effects[0]["requests"][4]["path"], "registry/host-images?node_id=node1");
+        state.loading=false;
+        state.host=json!({"items":[{"reference":"demo:1","id":"digest","state":"new"}]});
+        effects.clear();
+        change(&mut state,&json!({"type":"host_import","value":"demo:1","image":"digest"}),&Value::Null,&mut effects);
+        assert_eq!(effects[0]["body"]["node_id"], "node1");
+    }
+
     #[test]
     fn host_updates_require_confirmation_and_preserve_snapshot() {
         let mut state = State::default();

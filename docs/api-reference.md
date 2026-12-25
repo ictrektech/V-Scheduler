@@ -900,3 +900,15 @@ POST /v1/images/edits
 在部署详情 → 推理指标选择时间范围，点击“历史采样”固定快照。勾选表头指标，按本地时间选起点和终点，图表随选择更新。重置选择显示全部，点“返回实时”恢复刷新。历史范围取决于监控端保留的数据。vLLM 和 SGLang 的延迟分位数按每个采样点前 5 分钟的请求汇总。时间范围控制图表跨度。空闲时仍可能有延迟值，运行请求数反映当前并发。最新采样缺失时显示短横线，历史曲线在缺失处断开。
 
 卡片参数布局和指标展示仅涉及界面，部署配置与指标 API 保持不变。读取时按 start、end、step 定位最后一个查询点。缺失值或 null 不表示零，active 为 false 时只参考历史数据。
+
+## 从 SSH 节点导入镜像
+
+`/api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime` · `Authorization: Bearer <VOS_TOKEN>`
+
+镜像仓库 → 来源节点镜像。选择主节点或在「推理部署 → 节点监控」登记的 SSH 节点，搜索镜像名，点击「导入」。同名标签内容不同需确认「更新导入」，已同步和无法比较的标签不可覆盖。主节点本机需开启宿主机访问与 host PID 模式。远程导入需内置推理服务、SSH 和 Docker 管理权限。主节点暂存一份归档，任务结束自动清理。
+
+VOS 管理员 GET /registry/image-sources 无参数，data 为 SSH 节点数组，id、name、host、status 均为字符串。GET /registry/host-images 可选查询参数 node_id（26 位节点 ID，省略为本机）。data.enabled 为布尔值，items 为数组。POST /registry/host-images/import 传 JSON，原样提交 reference（标签全名）、id（sha256 镜像 ID）、registry_id（仓库配置摘要，新标签省略或 null）和同一个 node_id（本机省略）。size 为字节数。state 为 new、updated、current 或 protected，仅前两种允许导入。返回 data.task_id。GET /tasks/{id} 查看进度，POST /tasks/{id}/cancel 停止。远程导入无总时限，SSH 连续 300 秒无输出中止，不自动重试。HTTP 200 时检查 code，0 成功，20801 刷新列表重选，20806 检查 SSH、sudo、Docker 和主节点磁盘。
+
+镜像仓库 → 访问指南。填写镜像名和标签。仓库仅监听本机时在其他节点执行默认 SSH 隧道命令，需能登录主节点并允许 TCP 转发。用户名不同可先运行 export IH_SSH_TARGET=user@host。主机本地执行请切换到「主节点本机」。image-hub.sh list 列出当前 Docker 镜像。
+
+`POST /registry/host-images/import` · `{"node_id":"<node_id>","reference":"alpine:latest","id":"sha256:<digest>","registry_id":null}`

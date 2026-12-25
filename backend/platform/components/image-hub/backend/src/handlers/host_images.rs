@@ -4,7 +4,10 @@ use crate::{
     skopeo::{HOST_SOCKET, ImageRef, parse_image_ref},
     state::AppState,
 };
-use axum::{Json, extract::State};
+use axum::{
+    Json,
+    extract::{Query, State},
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, time::Duration};
 
@@ -33,6 +36,7 @@ struct Item {
 
 #[derive(Deserialize)]
 pub struct Selection {
+    node_id: Option<String>,
     reference: String,
     id: String,
     registry_id: Option<String>,
@@ -77,7 +81,63 @@ fn tagged(images: Vec<DockerImage>) -> Vec<Item> {
     items
 }
 
-async fn inventory() -> Result<Vec<Item>, ImageHubError> {
+#[derive(Deserialize)]
+pub struct Source {
+    node_id: Option<String>,
+}
+
+pub(crate) const SOURCES: &str = "http://127.0.0.1:38122/internal/image-sources";
+
+pub(crate) fn client() -> Result<reqwest::Client, ImageHubError> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| remote_error())
+}
+
+pub(crate) fn remote_error() -> ImageHubError {
+    ImageHubError::new(
+        codes::IO_FAILED,
+        "Cannot read SSH node images. Check inference, SSH, sudo and Docker.",
+    )
+}
+
+async fn metadata<T: serde::de::DeserializeOwned>(url: String) -> Result<T, ImageHubError> {
+    client()?
+        .get(url)
+        .timeout(Duration::from_secs(40))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| remote_error())?
+        .json()
+        .await
+        .map_err(|_| remote_error())
+}
+
+pub async fn sources(
+    State(state): State<AppState>,
+) -> Result<Json<ResultBody<Vec<serde_json::Value>>>, ImageHubError> {
+    Ok(Json(ResultBody::ok(
+        metadata(SOURCES.into()).await?,
+        state.version,
+    )))
+}
+
+fn validate_node(node: &str) -> Result<(), ImageHubError> {
+    if node.len() != 26 || !node.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+async fn inventory(node: Option<&str>) -> Result<Vec<Item>, ImageHubError> {
+    if let Some(node) = node {
+        validate_node(node)?;
+        return Ok(tagged(metadata(format!("{SOURCES}/{node}")).await?));
+    }
     if !enabled() {
         return Err(invalid());
     }
@@ -135,10 +195,11 @@ impl Item {
 
 pub async fn list(
     State(state): State<AppState>,
+    Query(source): Query<Source>,
 ) -> Result<Json<ResultBody<Inventory>>, ImageHubError> {
-    let enabled = enabled();
+    let enabled = source.node_id.is_some() || enabled();
     let mut items = if enabled {
-        inventory().await?
+        inventory(source.node_id.as_deref()).await?
     } else {
         Vec::new()
     };
@@ -166,7 +227,7 @@ pub async fn import(
     State(state): State<AppState>,
     Json(input): Json<Selection>,
 ) -> Result<Json<ResultBody<TaskStarted>>, ImageHubError> {
-    let mut item = inventory()
+    let mut item = inventory(input.node_id.as_deref())
         .await?
         .into_iter()
         .find(|i| i.reference == input.reference && i.id == input.id)
@@ -176,13 +237,30 @@ pub async fn import(
     if !item.accepts(&input) {
         return Err(invalid());
     }
-    let task_id = state.jobs.start_host_import(image, item.id);
+    let task_id = match input.node_id {
+        Some(node) => state
+            .jobs
+            .start_node_import(image, node, item.id, item.registry_id),
+        None => state.jobs.start_host_import(image, item.id),
+    };
     Ok(Json(ResultBody::ok(TaskStarted { task_id }, state.version)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn node_path_is_a_single_identifier() {
+        assert!(validate_node("01M88Y1WTPKE13PBTBHRYR2NP1").is_ok());
+        for id in [
+            "",
+            "../nodes",
+            "http://127.0.0.1",
+            "01M88Y1WTPKE13PBTBHRYR2N/1",
+        ] {
+            assert!(validate_node(id).is_err());
+        }
+    }
     #[test]
     fn only_tagged_images_and_explicit_updates() {
         let id = format!("sha256:{}", "a".repeat(64));
@@ -201,6 +279,7 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let item = &mut rows[0];
         let mut input = Selection {
+            node_id: None,
             reference: item.reference.clone(),
             id: id.clone(),
             registry_id: None,

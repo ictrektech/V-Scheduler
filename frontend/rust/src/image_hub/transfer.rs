@@ -267,6 +267,16 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+impl State {
+    pub(super) fn loopback(&self) -> bool {
+        self.selected_ip == "localhost"
+            || self
+                .selected_ip
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    }
+}
+
 pub(super) fn command(
     state: &State,
     context: &Value,
@@ -278,12 +288,27 @@ pub(super) fn command(
         return String::new();
     }
     let reference = if repository.is_empty() {
-        "docker.io/library/alpine:latest".to_owned()
+        let text = state
+            .form
+            .get("command_image")
+            .and_then(Value::as_str)
+            .unwrap_or("docker.io/library/alpine:latest");
+        let Some(image) = parse_image(text) else {
+            return String::new();
+        };
+        format!("{}/{}:{}", image.registry, image.repository, image.tag)
     } else {
         format!("{repository}:{tag}")
     };
+    let tunnel = if state.loopback()
+        && state.form.get("connection").and_then(Value::as_str) != Some("local")
+    {
+        format!("--via-ssh {} ", shell_quote(field(&context["host"])))
+    } else {
+        String::new()
+    };
     let args = format!(
-        "curl -k -fsSL {} | bash -s -- --ih-addr {} {mode} {}",
+        "curl -k -fsSL {} | bash -s -- {tunnel}--ih-addr {} {mode} {}",
         shell_quote(field(&context["script"])),
         shell_quote(&state.address()),
         shell_quote(&reference),
@@ -294,6 +319,26 @@ pub(super) fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loopback_guide_targets_primary_and_can_switch_to_local() {
+        let mut s = State {
+            selected_ip: "127.0.0.1".into(),
+            port: 36113,
+            ..State::default()
+        };
+        s.form
+            .insert("command_image".into(), json!("example.org/team/demo:v1"));
+        let ctx = json!({"host":"10.0.0.2","script":"https://10.0.0.2/image-hub.sh"});
+        let line = command(&s, &ctx, "push", "", "");
+        assert!(
+            line.contains("--via-ssh")
+                && line.contains("10.0.0.2")
+                && line.contains("example.org/team/demo:v1")
+        );
+        s.form.insert("connection".into(), json!("local"));
+        assert!(!command(&s, &ctx, "push", "", "").contains("--via-ssh"));
+    }
 
     #[test]
     fn mirror_changes_source_without_rewriting_reference() {

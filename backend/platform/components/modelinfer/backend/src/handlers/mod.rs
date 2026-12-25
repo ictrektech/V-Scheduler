@@ -13,3 +13,4 @@ pub mod nodes;
 pub mod observability;
 pub mod plaza;
 pub mod settings;
+pub mod node_images;

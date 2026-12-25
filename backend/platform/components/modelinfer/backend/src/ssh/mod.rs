@@ -781,6 +781,47 @@ impl Drop for AbortSessionOnDrop<'_> {
     }
 }
 
+/// Stream one immutable image with backpressure. Drop the SSH transport on cancellation.
+pub(crate) fn save_image(
+    target: &SshTarget,
+    digest: &str,
+    tx: &tokio::sync::mpsc::Sender<std::io::Result<Vec<u8>>>,
+) -> Result<(), ModelinferError> {
+    let failure = || ModelinferError::new(codes::SSH_COMMAND_FAILED, "SSH Docker export failed");
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(failure()); }
+    let session = connect_session(target, Duration::from_secs(10), Duration::from_secs(60))?;
+    let mut channel = open_root_channel(&session, target, &format!("docker image save sha256:{digest}"))?;
+    let _guard = AbortSessionOnDrop(Some(&session));
+    session.set_blocking(false);
+    let mut buf = vec![0; 128 * 1024];
+    let mut last = std::time::Instant::now();
+    while !tx.is_closed() {
+        let mut active = false;
+        for (stderr, mut stream) in [(true, channel.stderr()), (false, channel.stream(0))] {
+            match stream.read(&mut buf) {
+                Ok(0) => (),
+                Ok(n) => {
+                    if !stderr && tx.blocking_send(Ok(buf[..n].to_vec())).is_err() { return Ok(()); }
+                    active = true;
+                    last = std::time::Instant::now();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+                Err(_) => return Err(failure()),
+            }
+        }
+        if !active {
+            if channel.eof() {
+                session.set_blocking(true);
+                channel.wait_close().map_err(|_| failure())?;
+                return if matches!(channel.exit_status(), Ok(0)) { Ok(()) } else { Err(failure()) };
+            }
+            if last.elapsed() > Duration::from_secs(300) { return Err(failure()); }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    Ok(())
+}
+
 /// 阻塞式流式读取（非阻塞通道 + 轮询；接收端关闭即退出）
 fn stream_blocking(
     target: &SshTarget,

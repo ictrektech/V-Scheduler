@@ -23,8 +23,8 @@ fn lang(context: &Value) -> Labels {
 pub(super) fn confirm_text(context: &Value, kind: &str, subject: &str, tag: &str) -> String {
     let cn = field(&context["locale"]).starts_with("zh");
     let question = match (kind, cn) {
-        ("host_import", true) => "用宿主机镜像替换仓库中的同名标签",
-        ("host_import", false) => "Replace the registry tag with the host image",
+        ("host_import", true) => "用所选节点镜像替换仓库中的同名标签",
+        ("host_import", false) => "Replace the registry tag with the selected node image",
         ("remove", true) if tag.is_empty() => "删除此仓库的全部标签",
         ("remove", false) if tag.is_empty() => "Delete all tags in this repository",
         ("remove", true) => "删除镜像标签",
@@ -226,7 +226,7 @@ pub(super) fn page(state: &State, context: &Value) -> String {
                     "total",
                 ),
                 (&l("镜像标签", "Image tags"), Some(tags), "success"),
-                (&l("宿主机镜像", "Host images"), host, "muted"),
+                (&l("来源节点镜像", "Source images"), host, "muted"),
             ],
         );
     }
@@ -282,8 +282,8 @@ fn address(html: &mut String, state: &State, l: Labels) {
             html,
             r#"<small>{}</small>"#,
             l(
-                "此地址仅能从宿主机访问。",
-                "This address is reachable from the registry host."
+                "仓库仅监听本机。跨节点导入请在下方选择来源节点，或打开访问指南使用 SSH 隧道。",
+                "Loopback only. Choose a source node below or use the SSH tunnel in Access guide."
             )
         )
         .unwrap();
@@ -496,6 +496,21 @@ fn dialog(html: &mut String, state: &State, context: &Value, l: Labels) {
         "settings" => settings_form(html, state, l),
         "gc" => gc_form(html, state, l),
         _ => {
+            if state.dialog_repository.is_empty() {
+                input(html,&l("镜像名与标签","Image and tag"),"command_image",
+                    state.form.get("command_image").unwrap_or(&Value::Null),"text",r#"placeholder="docker.io/library/alpine:latest""#);
+                if let Some(value)=state.form.get("command_image") {
+                    if transfer::parse_image(field(value)).is_none() {
+                        write!(html,"<p>{}</p>",l("请填写有效镜像名称。","Enter a valid image reference.")).unwrap();
+                    }
+                }
+            }
+            if state.loopback() {
+                let local = state.form.get("connection").and_then(Value::as_str)==Some("local");
+                write!(html,r#"<label>{}<select data-action="form" data-operation="connection"><option value="ssh">{}</option><option value="local"{}>{}</option></select></label><p>{}</p>"#,
+                    l("执行位置","Run on"),l("其他节点 · SSH 隧道","Other node · SSH tunnel"),if local {" selected"} else {""},
+                    l("主节点本机","Primary host"),l("仓库仅监听本机。跨机命令使用 SSH 登录主节点，默认使用当前用户名，可先设置 IH_SSH_TARGET=user@host。也可直接在来源节点列表中导入。","The registry listens on loopback. Remote commands use SSH to the primary as the current user. Set IH_SSH_TARGET=user@host to override, or import from the source list.")).unwrap();
+            }
             for (mode, cn, en) in [
                 ("pull", "拉取镜像", "Pull image"),
                 ("push", "上传镜像", "Push image"),
@@ -1080,13 +1095,25 @@ fn host_list(html: &mut String, state: &State, l: Labels) {
     write!(
         html,
         r#"<div class="registry-actions"><h3>{} ({})</h3>"#,
-        l("宿主机镜像", "Host images"),
+        l("来源节点镜像", "Source images"),
         rows.len()
     )
     .unwrap();
+    let disabled = if state.loading || state.busy { " disabled" } else { "" };
+    write!(html,r#"<label class="registry-source">{}<select data-action="source_node" data-focus="registry-source"{}><option value="">{}</option>"#,
+        l("来源节点","Source node"), disabled, l("主节点 · 本机","Primary · Local")).unwrap();
+    for node in &state.sources {
+        let selected = if node["id"] == state.source_node { " selected" } else { "" };
+        write!(html,r#"<option value="{}"{}>{} · {}</option>"#,esc(field(&node["id"])),selected,
+            esc(field(&node["name"])),esc(field(&node["host"]))).unwrap();
+    }
+    if !state.source_node.is_empty() && !state.sources.iter().any(|n| n["id"] == state.source_node) {
+        write!(html,r#"<option selected disabled>{}</option>"#,l("节点不可用","Node unavailable")).unwrap();
+    }
+    html.push_str("</select></label>");
     button(
         html,
-        &l("检测宿主机更新", "Check host for changes"),
+        &l("刷新镜像列表", "Refresh images"),
         "refresh",
         "",
         "",
@@ -1094,6 +1121,16 @@ fn host_list(html: &mut String, state: &State, l: Labels) {
         state.loading,
     );
     html.push_str("</div>");
+    if state.sources_failed && !state.loading {
+        write!(html,"<p>{}</p>",l("无法读取 SSH 节点，请检查内置推理服务后刷新。","Cannot list SSH nodes. Check the embedded inference service and refresh.")).unwrap();
+    }
+    if !state.source_node.is_empty() {
+        let hint = if state.loading { l("正在读取节点镜像…","Reading node images…") }
+            else if state.host["enabled"] != true { l("读取失败，请检查节点 SSH、sudo 权限和 Docker 后刷新。","Check SSH connectivity, sudo permissions and Docker, then refresh.") }
+            else { l("通过 SSH 导入主节点仓库。请为镜像归档预留临时空间。","Import over SSH into the primary registry. Reserve temporary space for the archive.") };
+        write!(html,"<p>{hint}</p>").unwrap();
+        if state.host["enabled"] != true { return; }
+    }
     if state.host["enabled"] != true {
         let msg = if state.loading {
             l("正在读取…", "Loading…")

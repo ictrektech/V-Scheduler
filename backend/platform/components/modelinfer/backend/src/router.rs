@@ -165,9 +165,17 @@ pub fn build_router(state: AppState) -> Router {
         })
     };
 
-    let app = Router::new()
-        .route("/", index_handler.clone())
-        .nest("/api", api.with_state(Arc::new(state)))
+    let state = Arc::new(state);
+    let mut app = Router::new();
+    if std::env::var("MODELINFER_PLATFORM_APP_ID").as_deref() == Ok("com.ictrek.v-scheduler") {
+        app = app.merge(Router::new()
+            .route("/internal/image-sources", get(handlers::node_images::sources))
+            .route("/internal/image-sources/{id}", get(handlers::node_images::inventory))
+            .route("/internal/image-sources/{id}/{digest}", get(handlers::node_images::export))
+            .with_state(state.clone()));
+    }
+    let app = app.route("/", index_handler.clone())
+        .nest("/api", api.with_state(state))
         .fallback_service(serve_dir);
 
     if url_base.is_empty() {

@@ -773,17 +773,17 @@ Read the proxy state with `GET /inference/runtime/deployments/{id}/access` and c
 
 The embedded image registry and Image Hub are started and supervised directly by the Scheduler Rust executable. The registry keeps the same storage and published port. For the legacy PGV handoff, copy the `/usr/local/bin/v-scheduler` binary from the installed Scheduler controller container to the VOS host and run `sudo ./v-scheduler prepare-pgv` on that host. The tool requires Docker access and permission to write the Scheduler App Storage directory.
 
-## 宿主机镜像 / Host images
+## 来源节点镜像 / Source images
 
-镜像仓库 → 宿主机镜像自动列出主节点 Docker 中带标签的镜像。新安装默认开启宿主机访问和 host PID 模式，升级时检查原配置。点击「检测宿主机更新」重新比较本地内容，不访问上游。选择「导入」，或确认「更新导入」替换仓库同名标签。多架构索引受保护。任务完成后刷新查看。
+镜像仓库 → 来源节点镜像。选择主节点或在「推理部署 → 节点监控」登记的 SSH 节点，搜索镜像名，点击「导入」。同名标签内容不同需确认「更新导入」，已同步和无法比较的标签不可覆盖。主节点本机需开启宿主机访问与 host PID 模式。远程导入需内置推理服务、SSH 和 Docker 管理权限。主节点暂存一份归档，任务结束自动清理。
 
-Image Registry → Host images lists tagged Docker images on the primary node. New installations enable host access and host PID mode by default. Check saved settings after upgrades. Check host for changes compares local content without contacting upstream. Select Import or confirm Import update to replace the matching registry tag. Multi-platform indexes are protected. Refresh after task completion.
+In Image registry → Source images, select the primary or an SSH node registered under Inference deployments → Node monitoring. Search for a tagged image and select Import. Confirm Import update for changed tags. Identical or protected tags cannot be overwritten. Local inventory requires host access and host PID mode. Remote import requires the embedded inference service, SSH and Docker administration privileges. Allow space for one temporary archive on the primary. It is removed when the task ends.
 
 VOS admin Bearer · JSON · `/api/com.ictrek.v-scheduler/scheduler/api/v1/image-hub/runtime`
 
-GET /registry/host-images → data.enabled (bool), items[] {reference, id, size, registry_id, state}. POST /registry/host-images/import → data.task_id. GET 无参数，关闭时返回空列表。reference 为带标签的名称，id 为宿主机 SHA256，size 为字节数，registry_id 为仓库配置摘要或 null。new 未入库，updated 内容不同，current 相同，protected 无法比较。仅前两种可导入。POST 原样提交 reference、id、registry_id（新标签可省略），按 ID 复制，不修改宿主机。20801 请刷新并重新选择，20806 检查 Docker。任务限时一小时，不自动重试，进度见 GET /tasks/{id}。
+VOS 管理员 GET /registry/image-sources 无参数，data 为 SSH 节点数组，id、name、host、status 均为字符串。GET /registry/host-images 可选查询参数 node_id（26 位节点 ID，省略为本机）。data.enabled 为布尔值，items 为数组。POST /registry/host-images/import 传 JSON，原样提交 reference（标签全名）、id（sha256 镜像 ID）、registry_id（仓库配置摘要，新标签省略或 null）和同一个 node_id（本机省略）。size 为字节数。state 为 new、updated、current 或 protected，仅前两种允许导入。返回 data.task_id。GET /tasks/{id} 查看进度，POST /tasks/{id}/cancel 停止。远程导入无总时限，SSH 连续 300 秒无输出中止，不自动重试。HTTP 200 时检查 code，0 成功，20801 刷新列表重选，20806 检查 SSH、sudo、Docker 和主节点磁盘。
 
-GET /registry/host-images → data.enabled (bool), items[] {reference, id, size, registry_id, state}. POST /registry/host-images/import → data.task_id. GET takes no parameters and returns an empty list when disabled. reference is the tagged name, id the host SHA256, size the byte count and registry_id the registry config digest or null. Import only new (absent) or updated (different) rows. current means identical and protected means incomparable. POST the original reference, id and registry_id (optional for new tags). Copy by ID leaves the host unchanged. On 20801 refresh and reselect, on 20806 check Docker. Jobs time out after one hour without retries. Poll GET /tasks/{id}.
+VOS admin only. GET /registry/image-sources takes no parameters and returns SSH nodes in data (id, name, host, status are strings). GET /registry/host-images accepts optional query node_id (26-character ID, omit for local). data contains enabled (boolean) and items (array). POST /registry/host-images/import as JSON with the same reference (tagged name), id (sha256 image ID), registry_id (registry config digest, omit or null for a new tag) and node_id (omit for local). size is in bytes. Only new and updated states are importable. current and protected are read-only. Returns data.task_id. GET /tasks/{id} for progress or POST /tasks/{id}/cancel to stop. No overall deadline for remote imports. SSH stops after 300 seconds without output. No automatic retry. On HTTP 200 check code. 0 means success, 20801 requires a refreshed selection and 20806 calls for checking SSH, sudo, Docker and primary disk space.
 
 `POST /registry/host-images/import` — `{"reference":"alpine:latest","id":"sha256:<host-digest>","registry_id":null}`
 
@@ -852,7 +852,7 @@ In **Inference deployments → Advanced settings → Node order by stage**, set 
 
 ## 运行进度与日志 / Live progress and logs
 
-镜像仓库 → 宿主机镜像 → 导入，打开「任务」查看阶段、镜像层计数和导入进程读写量。「查看日志」显示工具输出。总量未知时显示活动条，进程读写量包含临时文件和重复读写，不能当作镜像大小或完成比例。
+镜像仓库 → 来源节点镜像 → 导入，打开「任务」查看阶段、镜像层计数和导入进程读写量。「查看日志」显示工具输出。总量未知时显示活动条，进程读写量包含临时文件和重复读写，不能当作镜像大小或完成比例。
 
 推理部署 → 详情 → 运行与步骤 → 查看步骤，展开正在执行的阶段。各节点按尝试次数分别显示标准输出和错误输出。页面定时更新，滚到日志底部可跟随新内容，向上翻阅可暂停跟随。脚本没有输出或自行缓存时需要等待，Python 脚本可用 python -u 及时输出。
 
@@ -860,7 +860,7 @@ VOS 管理员使用 Authorization: Bearer `<VOS_TOKEN>`。在 /api/com.ictrek.v-
 
 GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/deployments/{id}/runs/{run_id}/logs 使用同一管理员凭据。替换部署和运行 ID，可用 stage、node_id 筛选。data.data[] 按节点和 attempt 返回快照。running=true 时 stdout、stderr 各显示最近 64 KiB，finished_at 为空串，exit_code=-1 为占位。完成后 running=false，同一 id 返回最终退出码及各流前 256 KiB。truncated 表示有截断。运行中预览仅驻留内存，刷新请替换同一行，不要追加整个快照。
 
-Image Registry → Host images → Import. Open Tasks for the phase, layer count and process I/O. View logs shows tool output. An indeterminate bar means the total is unknown. Process I/O includes temporary and repeated reads and writes. It does not measure image size or completion.
+Image Registry → Source images → Import. Open Tasks for the phase, layer count and process I/O. View logs shows tool output. An indeterminate bar means the total is unknown. Process I/O includes temporary and repeated reads and writes. It does not measure image size or completion.
 
 Inference → Details → Runs and steps → View steps. Expand a running stage for stdout and stderr by node and attempt. The page polls automatically. Scroll up to read or return to the bottom to follow new output. Silent or buffered scripts may take time to print. Use python -u for unbuffered Python output.
 

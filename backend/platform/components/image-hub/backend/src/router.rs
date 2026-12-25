@@ -36,6 +36,7 @@ pub fn build_router(state: AppState) -> Router {
 
     let api = Router::new()
         .route("/health", get(handlers::health::health))
+        .route("/registry/image-sources", get(handlers::host_images::sources))
         .route("/registry/host-images", get(handlers::host_images::list))
         .route("/registry/host-images/import", post(handlers::host_images::import))
         .route("/registry/info", get(handlers::images::registry_info))
