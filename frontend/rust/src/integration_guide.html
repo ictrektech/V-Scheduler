@@ -255,7 +255,7 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p><a href="https://github.com/ictrektech/V-Scheduler/blob/main/docs/api-reference.md" target="_blank" rel="noopener">{@label:按服务查看完整 API 参考@}</a></p>
   <h3 id="integration-online-cards" tabindex="-1">{@label:在线模型卡片@}</h3>
   <p>{@label:在「推理部署 → 模型卡片」切换本地卡片和在线卡片。选择可信仓库，搜索名称、ID 或权重，打开「版本与下载」，核对清单后选择版本，点击「下载并登记」。回到本地卡片确认版本。只下载卡片与脚本，不下载镜像或权重，也不会启动或替换部署。@}</p>
-  <p>{@label:在「管理来源」填仓库根地址，省略 index.yml。HTTPS 证书必须可信。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。@}</p>
+  <p>{@label:在「管理来源」填仓库根地址，省略 index.yml。内置来源直连资产平台 HTTP。自定义来源支持 HTTP 和 HTTPS。仅在可信网络使用 HTTP。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。@}</p>
   <p>{@label:沿用 VOS 管理会话和原有接口。读取来源后用来源 ID 查询卡片，按卡片 ID 和版本登记。成功返回本地记录。已登记的同版本直接返回原记录。校验失败时检查包摘要和清单，禁止使用未审核脚本。@}</p>
   <pre>/api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/plaza
 GET /sources

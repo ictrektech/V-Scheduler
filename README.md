@@ -6,17 +6,17 @@
 
 In Inference Deployment → Model cards, switch between Local cards and Online cards. Select a trusted repository, search by name, ID or weights, open Versions & downloads, inspect the manifest, select a version and choose Download and register. Verify the version in Local cards. Only the card and its scripts are downloaded. Images, weights and deployments are unchanged.
 
-在「管理来源」填仓库根地址，省略 index.yml。HTTPS 证书必须可信。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。
+在「管理来源」填仓库根地址，省略 index.yml。内置来源直连资产平台 HTTP。自定义来源支持 HTTP 和 HTTPS。仅在可信网络使用 HTTP。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。
 
-In Manage sources, enter the repository root without index.yml. HTTPS requires a trusted certificate. Local cards work offline. When creating a deployment, choose the local version, edit nodes and parameters, and switch images only within the same column. Same-account VOS renewal requires no page reload. Check the result before manually retrying a rejected write.
+In Manage sources, enter the repository root without index.yml. The built-in source connects directly to the asset platform over HTTP. Custom sources support HTTP and HTTPS. Use HTTP only on trusted networks. Local cards work offline. When creating a deployment, choose the local version, edit nodes and parameters, and switch images only within the same column. Same-account VOS renewal requires no page reload. Check the result before manually retrying a rejected write.
 
 沿用 VOS 管理会话和原有接口。读取来源后用来源 ID 查询卡片，按卡片 ID 和版本登记。成功返回本地记录。已登记的同版本直接返回原记录。校验失败时检查包摘要和清单，禁止使用未审核脚本。
 
 Use the existing VOS management session and endpoints. List sources, query cards by source ID, then register by card ID and version. Success returns the local record. A matching installed version returns the existing record. On validation failure, check the digest and manifest. Do not use unreviewed scripts.
 
-内置来源在打开在线卡片时读取 [catalog/model-cards.json](catalog/model-cards.json)，其中 repository 为 null 时显示空目录。正式仓库就绪后，只需将 repository 改为经过验证的 HTTPS 只读根地址。客户端刷新即可生效。不要填写令牌或临时签名地址。内网环境可以在管理来源中添加自己的镜像站。使用 MODELINFER_PLAZA_SERVER 可自定义启动时添加的来源。
+内置来源直接读取 `http://117.139.166.210:18090/repository/model-card-prod/index.yml`，无需 GitHub、SSH 隧道或登录凭据。升级自动迁移原内置地址并保留停用状态。可用 MODELINFER_PLAZA_SERVER 配置其他来源。API 路径和认证不变。HTTP 不能验证服务端身份，下载前请独立核对受信任的发布摘要。
 
-The built-in source resolves [catalog/model-cards.json](catalog/model-cards.json) when browsing online. A null repository returns an empty catalog. Set repository to a verified HTTPS download root and refresh the catalog without upgrading clients. Never include credentials or signed URLs. Add an internal mirror in Manage sources or override the startup source with MODELINFER_PLAZA_SERVER.
+The built-in catalog reads `http://117.139.166.210:18090/repository/model-card-prod/index.yml` directly without GitHub, SSH tunnels or credentials. Upgrades migrate the previous built-in URL and preserve its disabled state. MODELINFER_PLAZA_SERVER can supply a custom source. API routes and authentication are unchanged. HTTP cannot authenticate the server. Verify published digests independently before use.
 
 ```text
 /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime/plaza

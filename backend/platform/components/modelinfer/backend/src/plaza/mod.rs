@@ -691,7 +691,16 @@ pub async fn seed_default_source(
         return Ok(());
     }
     let base = validate_base_url(default_url)?;
-    if list_sources(db).await?.iter().any(|s| s.base_url == base) {
+    let sources = list_sources(db).await?;
+    if sources.iter().any(|s| s.base_url == base) {
+        return Ok(());
+    }
+    if base == client::OFFICIAL_SOURCE
+        && let Some(old) = sources.iter().find(|s| s.base_url == client::LEGACY_SOURCE)
+    {
+        update_source(db, &old.id, SourceUpdate {
+            base_url: Some(base), name: None, enabled: None,
+        }).await?;
         return Ok(());
     }
     create_source(
@@ -1763,6 +1772,25 @@ models:
 mod catalog_acceptance {
     use crate::db;
     use super::*;
+
+    #[tokio::test]
+    async fn migrate_official_http_source_preserving_local_settings() {
+        let db = db::connect("sqlite::memory:").await.unwrap();
+        let old = create_source(&db, SourceCreate {
+            name: "Disabled".into(), enabled: false, base_url: client::LEGACY_SOURCE.into(),
+        }).await.unwrap();
+        seed_default_source(&db, "https://example.org/custom").await.unwrap();
+        for _ in 0..2 {
+            seed_default_source(&db, client::OFFICIAL_SOURCE).await.unwrap();
+        }
+        let current = get_source(&db, &old.id).await.unwrap();
+        assert_eq!(current.name, "Disabled");
+        assert_eq!(current.base_url, client::OFFICIAL_SOURCE);
+        assert!(!current.enabled);
+        let sources = list_sources(&db).await.unwrap();
+        assert_eq!(sources.len(), 2);
+        assert!(sources.iter().any(|s| s.base_url == "https://example.org/custom"));
+    }
 
     #[tokio::test]
     #[ignore = "requires an explicit trusted test repository"]
