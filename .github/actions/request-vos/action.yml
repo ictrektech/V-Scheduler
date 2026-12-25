@@ -64,8 +64,19 @@ runs:
         [[ "$run_id" =~ ^[0-9]+$ ]]
         link="https://github.com/$publisher/actions/runs/$run_id"
         echo "VOS delivery $link" | tee -a "$GITHUB_STEP_SUMMARY"
+        # Dispatch may return a run ID before the run is visible. Retry reads only.
+        failures=0
         while true; do
-          status=$(gh api "repos/$publisher/actions/runs/$run_id" --jq 'if .status == "completed" then .conclusion else "waiting" end')
+          if ! status=$(gh api "repos/$publisher/actions/runs/$run_id" --jq 'if .status == "completed" then .conclusion else "waiting" end'); then
+            failures=$((failures+1))
+            if (( failures >= 6 )); then
+              echo "::error::Unable to read central delivery status. Check $link before retrying."
+              exit 1
+            fi
+            sleep 8
+            continue
+          fi
+          failures=0
           case "$status" in
             success) echo "Verified stable download for $GITHUB_REPOSITORY v$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"; break ;;
             waiting) sleep 8 ;;
