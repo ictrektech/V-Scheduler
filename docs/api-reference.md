@@ -89,6 +89,12 @@ Base: `http://v-scheduler:8080`. [Complete OpenAPI](../api/router-openapi-en.jso
 
 V-Voice 已绑定的网关模型在 GET `/api/v1/models` 的 `models[]` 和 GET `/v1/models` 的 `data[]` 返回可选的 `execution_placement`。三个字符串字段分别为 `node_id`（调度节点 ID）、`executor_id`（调度执行器 ID）和 `backend_id`（网关后端 ID，当前为 `app-v-voice`）。调用仍使用模型目录返回的模型 ID。
 
+在「模型与上游」选择自动发现的 ModelInfer 模型，用当前 VOS 管理员会话管理模型 Key。目录受限时会核对活跃账号和当前管理员身份。个人 Key 不从账号选择器继承管理员权限。部署下线后原 Key 保留绑定，不会自动转给新部署。遇到 403 请重新登录并确认角色，遇到 404 请核对上游和模型。
+
+In Models & Upstreams, select a discovered ModelInfer model and manage its keys with a current VOS administrator session. With limited directory access, V-Scheduler checks both the active account and its current administrator role. Personal keys do not inherit administrator privileges from the account selector. Keys stay bound to offline deployments and never move automatically. For 403, sign in again and verify your role. For 404, check the upstream and model.
+
+`GET / POST / PUT / DELETE /api/v1/models/access-key` — 请求与响应格式不变。Request and response formats are unchanged.
+
 | Method | Path | Purpose / 用途 |
 | --- | --- | --- |
 | GET | `/api/v1/apidoc` | API documentation data |

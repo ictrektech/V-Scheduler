@@ -8,6 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 pub(super) const AUTO_MODEL_KEY: &str = "auto/auto";
 
 fn application_owner(owner: &str, source: &str) -> bool {
+    if source == "modelinfer" { return owner == "com.ictrek.modelinfer"; }
     let owner = owner.strip_prefix("app:").unwrap_or(owner);
     matches!(source, "registered" | "api") && owner.strip_prefix("com.ictrek.").is_some_and(|id| {
         id.split('.').all(|part| !part.is_empty()
@@ -130,16 +131,44 @@ async fn selector_owner(g: &Gateway, mut url: reqwest::Url, token: &str, owner: 
 /// Resolve the owner's current enabled/deleted state and roles, never an expiring
 /// token saved at creation time. The platform app context is supplied by VOS.
 pub(super) async fn owner(g: &Gateway, owner: &str) -> Api<Identity> {
+    lookup_owner(g, owner, None).await
+}
+
+// The selector confirms membership only. For interactive management, verify
+// the current role against VOS with the same user's session, never a stored key.
+async fn current_admin(g: &Gateway, identity: &Identity, headers: &HeaderMap) -> Api<bool> {
+    if !identity.admin || !identity.vos_user || identity.api_key_id.is_some() { return Ok(false); }
+    let session = crate::identity::bearer(headers)
+        .or_else(|| headers.get("x-api-key")?.to_str().ok());
+    Ok(lookup_owner(g, &identity.owner, session).await?.admin)
+}
+
+async fn restricted_owner(g: &Gateway, url: reqwest::Url, token: &str, owner: &str, session: Option<&str>) -> Api<Identity> {
+    let mut identity = selector_owner(g, url.clone(), token, owner).await?;
+    if let Some(session) = session {
+        let endpoint = url.join("/v1000/user/check").map_err(|_| Failure::new(503, "invalid VOS authority"))?;
+        let response = g.client.get(endpoint).bearer_auth(session).timeout(Duration::from_secs(5)).send().await
+            .map_err(|_| Failure::new(503, "VOS identity service is unavailable"))?;
+        if !response.status().is_success() { return Err(Failure::new(403, "VOS administrator verification failed")); }
+        let value = read_json(response, 1 << 20).await.map_err(|_| Failure::new(503, "invalid VOS account response"))?;
+        let data = value.get("data").unwrap_or(&value);
+        identity.admin = crate::identity::administrator(&value)
+            && data["id"].as_str().or(data["sub"].as_str()) == Some(owner);
+    }
+    Ok(identity)
+}
+
+async fn lookup_owner(g: &Gateway, owner: &str, session: Option<&str>) -> Api<Identity> {
     let (authority, context) = {let store=g.api_keys.lock().unwrap();(store.authority.clone(),store.context.clone())};
     let mut url = reqwest::Url::parse(&authority).map_err(|_|Failure::new(503,"VOS identity service is unavailable"))?;
     url.query_pairs_mut().append_pair("page_num","1").append_pair("page_size","2").append_pair("user_id",owner);
     let token = std::fs::read_to_string(context).map_err(|_|Failure::new(503,"VOS identity service is unavailable"))?;
     let response = g.client.get(url.clone()).bearer_auth(token.trim()).timeout(Duration::from_secs(5)).send().await
         .map_err(|_|Failure::new(503,"VOS identity service is unavailable"))?;
-    if response.status().as_u16() == 403 { return selector_owner(g,url,token.trim(),owner).await; }
+    if response.status().as_u16() == 403 { return restricted_owner(g,url,token.trim(),owner,session).await; }
     if !response.status().is_success() { return Err(Failure::new(503,"VOS identity service is unavailable")); }
     let result = read_json(response,1 << 20).await.map_err(|_|Failure::new(503,"invalid VOS account response"))?;
-    if result["code"] == 10002 { return selector_owner(g,url,token.trim(),owner).await; }
+    if result["code"] == 10002 { return restricted_owner(g,url,token.trim(),owner,session).await; }
     if result["code"] != 0 { return Err(Failure::new(503,"VOS account verification failed")); }
     let rows=result["data"]["data"].as_array().ok_or_else(||Failure::new(503,"invalid VOS account response"))?;
     let user=rows.iter().find(|u|text(u,"id")==owner).ok_or_else(||Failure::new(401,"API key owner is unavailable"))?;
@@ -218,7 +247,7 @@ pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Requ
         _ => return Err(Failure::new(405, "method not allowed")),
     };
     if text(&payload, "upstream_id") == "auto" && text(&payload, "model") == "auto" {
-        if !identity.admin || !owner(g, &identity.owner).await?.admin {
+        if !current_admin(g, identity, &headers).await? {
             return Err(Failure::new(403, "Auto access key management requires a current VOS administrator"));
         }
         return Ok(model_key_response(manage_model(g, &identity.owner, AUTO_MODEL_KEY, method.as_str(), &payload)?));
@@ -226,7 +255,7 @@ pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Requ
     let alias = text(&payload, "model");
     let upstream = text(&payload, "upstream_id");
     if image_catalog::upstream_for(alias) == Some(upstream) {
-        if !identity.admin || !owner(g, &identity.owner).await?.admin {
+        if !current_admin(g, identity, &headers).await? {
             return Err(Failure::new(403, "deployment keys require a current VOS administrator"));
         }
         let placements = if upstream == voice_catalog::UPSTREAM {
@@ -252,8 +281,13 @@ pub(super) async fn model_access(g: &Gateway, identity: &Identity, request: Requ
         let key_owner = if administrator_owned { &identity.owner } else { &u.owner };
         (key_owner.clone(), format!("{}/{}",u.id,m.id), u.owner.clone(), u.source.clone(), administrator_owned)
     };
-    let current_owner=owner(g,&target.0).await?;
-    if target.4 && !(identity.admin && current_owner.admin) {return Err(Failure::new(403,"system model keys require a current VOS administrator"));}
+    if target.4 {
+        if !current_admin(g, identity, &headers).await? {
+            return Err(Failure::new(403, "system model keys require a current VOS administrator"));
+        }
+    } else {
+        owner(g, &target.0).await?;
+    }
     let result={
         let r=g.registry.lock().unwrap();
         let u=r.upstreams.get(text(&payload,"upstream_id")).filter(|u|u.owner==target.2 && u.source==target.3)

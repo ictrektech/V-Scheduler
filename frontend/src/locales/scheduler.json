@@ -1136,6 +1136,10 @@
     "Manage your credentials under API Key → Personal keys. Open Models & Upstreams → Model access key for a selected model. Both views support multiple named keys, expiry and individual revocation. Copy the Base URL, key and model ID from the result. The full key appears once.",
     "在頂欄「API Key → 個人 Key」管理個人憑證。在「模型與上游 → 模型存取 Key」管理所選模型的憑證。兩處都可命名、設定效期、產生多把 Key 並逐一撤銷。複製結果中的 Base URL、Key 和模型 ID。完整 Key 只顯示一次。"
   ],
+  "在「模型与上游」选择自动发现的 ModelInfer 模型，用当前 VOS 管理员会话管理模型 Key。目录受限时会核对活跃账号和当前管理员身份。个人 Key 不从账号选择器继承管理员权限。部署下线后原 Key 保留绑定，不会自动转给新部署。遇到 403 请重新登录并确认角色，遇到 404 请核对上游和模型。": [
+    "In Models & Upstreams, select a discovered ModelInfer model and manage its keys with a current VOS administrator session. With limited directory access, V-Scheduler checks both the active account and its current administrator role. Personal keys do not inherit administrator privileges from the account selector. Keys stay bound to offline deployments and never move automatically. For 403, sign in again and verify your role. For 404, check the upstream and model.",
+    "在「模型與上游」選擇自動探索的 ModelInfer 模型，以目前的 VOS 管理員工作階段管理模型 Key。目錄受限時會核對有效帳號和目前的管理員身分。個人 Key 不從帳號選擇器繼承管理權限。部署下線後原 Key 保留綁定，不會自動轉給新部署。遇到 403 請重新登入並確認角色，遇到 404 請核對上游和模型。"
+  ],
   "用 GET、POST 和 DELETE /api/v1/models/access-key 列出、新增或撤销指定模型的 Key。旧版 PUT 只管理旧 Key。模型所有者或管理员使用 VOS token 管理，个人 Key 继续通过 /api/v1/api-keys 管理。列表只返回元数据。": [
     "Use GET, POST and DELETE /api/v1/models/access-key to list, create or revoke individual keys for a model. Legacy PUT manages the old key. Model owners or administrators use a VOS token. Personal keys still use /api/v1/api-keys. Lists return metadata only.",
     "用 GET、POST 和 DELETE /api/v1/models/access-key 列出、新增或撤銷指定模型的 Key。舊版 PUT 只管理舊 Key。模型所有者或管理員用 VOS token 管理，個人 Key 繼續透過 /api/v1/api-keys 管理。清單只回傳中繼資料。"

@@ -1,5 +1,13 @@
 # V-Scheduler · 资源调度
 
+## ModelInfer 模型 Key
+
+在「模型与上游」选择自动发现的 ModelInfer 模型，用当前 VOS 管理员会话管理模型 Key。目录受限时会核对活跃账号和当前管理员身份。个人 Key 不从账号选择器继承管理员权限。部署下线后原 Key 保留绑定，不会自动转给新部署。遇到 403 请重新登录并确认角色，遇到 404 请核对上游和模型。
+
+In Models & Upstreams, select a discovered ModelInfer model and manage its keys with a current VOS administrator session. With limited directory access, V-Scheduler checks both the active account and its current administrator role. Personal keys do not inherit administrator privileges from the account selector. Keys stay bound to offline deployments and never move automatically. For 403, sign in again and verify your role. For 404, check the upstream and model.
+
+`GET / POST / PUT / DELETE /api/v1/models/access-key` — 请求与响应格式不变。Request and response formats are unchanged.
+
 ## 离线启动
 
 冷启动时，Docker 会自动重建 V-Scheduler 的临时运行目录。用本机浏览器访问 https://127.0.0.1:1180，登录 VOS 后从应用抽屉打开 V-Scheduler。

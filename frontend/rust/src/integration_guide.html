@@ -47,6 +47,7 @@ curl -fsS &quot;$GATEWAY/v1/messages&quot; -H &quot;x-api-key: $KEY&quot; -H &#3
   <h4 id="integration-key-responses" tabindex="-1">{@label:模型 Key 的请求与响应@}</h4>
   <p>{@label:access_key=true 自动生成时，仅本次响应的 model_access_keys[].api_key 返回完整 Key；请立即保存。字符串表示设置调用方已有的自定义 Key，成功响应只返回模型与 Key 元数据，不回显 api_key。null 表示撤销，返回 key:null。省略 access_key 的注册请求保留已有 Key，不返回原 Key。@}</p>
   <p>{@label:推理应用登记的模型可由 VOS 管理员在「模型与上游 → 模型访问 Key」生成、设置或撤销专用 Key。该 Key 归签发管理员管理，仍只授权所选私有模型。公共模型可直接调用。@}</p>
+  <p>{@label:在「模型与上游」选择自动发现的 ModelInfer 模型，用当前 VOS 管理员会话管理模型 Key。目录受限时会核对活跃账号和当前管理员身份。个人 Key 不从账号选择器继承管理员权限。部署下线后原 Key 保留绑定，不会自动转给新部署。遇到 403 请重新登录并确认角色，遇到 404 请核对上游和模型。@}</p>
   <p>{@label:用 GET、POST 和 DELETE /api/v1/models/access-key 列出、新增或撤销指定模型的 Key。旧版 PUT 只管理旧 Key。模型所有者或管理员使用 VOS token 管理，个人 Key 继续通过 /api/v1/api-keys 管理。列表只返回元数据。@}</p>
   <p>{@label:普通心跳和重启后的完整快照恢复不会覆盖已保存的放行设置，也不会重新生成或撤销模型 Key。需要修改设置或轮换 Key 时，明确调用配置 API；恢复响应不返回原 Key。@}</p>
   <pre># PUT /api/v1/models/access-key

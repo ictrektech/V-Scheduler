@@ -178,7 +178,7 @@ async fn embedded_registered_model_uses_verified_administrator_as_key_owner() {
 async fn app_owned_upstream_uses_administrator_for_named_key_management() {
     let (g, mut admin, user, task) = fixture().await;
     let path = "/api/v1/models/access-key";
-    for (source, owner) in [("api", "com.ictrek.v-scheduler"), ("registered", "com.ictrek.asr")] {
+    for (source, owner) in [("api", "com.ictrek.v-scheduler"), ("registered", "com.ictrek.asr"), ("modelinfer", "com.ictrek.modelinfer")] {
         let mut upstream = tests::upstream("app-provider");
         upstream.owner = owner.into();
         upstream.source = source.into();
@@ -369,6 +369,11 @@ async fn restricted_vos_personal_key_uses_active_id_without_inheriting_admin() {
     let active=visible.clone();
     let router=Router::new()
         .route("/v1000/user/list",get(|| async {Json(json!({"code":10002}))}))
+        .route("/v1000/user/check",get(|headers: HeaderMap| async move {
+            let session = headers["authorization"].to_str().unwrap();
+            Json(json!({"code":0,"data":{"id":if session=="Bearer mismatch" {"bob"} else {"alice"},
+                "role_code":if session=="Bearer demoted" {"user"} else {"system_admin"},"enable":1,"delete":0}}))
+        }))
         .route("/v1000/user/selector",get(move |headers:HeaderMap,uri:axum::http::Uri|{
             let active=active.clone();
             async move {
@@ -391,6 +396,22 @@ async fn restricted_vos_personal_key_uses_active_id_without_inheriting_admin() {
     let id=api_keys::authenticate(&g,secret).await.unwrap();
     assert_eq!(id.username,"renamed");
     assert!(!id.admin);
+    let mut admin = tests::principal("alice");
+    admin.vos_user = true;
+    admin.admin = true;
+    let mut upstream = tests::upstream("discovered");
+    upstream.owner = "com.ictrek.modelinfer".into();
+    upstream.source = "modelinfer".into();
+    upstream.model_prefix = "mi".into();
+    g.registry.lock().unwrap().put(upstream, vec![tests::model("target")]);
+    let query = "/api/v1/models/access-key?upstream_id=discovered&model=mi%2Ftarget";
+    for session in ["Bearer mismatch", "Bearer demoted", "Bearer current"] {
+        let mut req = request("GET", query, json!({}));
+        req.headers_mut().insert("authorization", session.parse().unwrap());
+        let result = api_keys::model_access(&g, &admin, req).await;
+        if session == "Bearer current" { result.unwrap(); }
+        else { assert_eq!(result.unwrap_err().status, 403); }
+    }
     visible.store(false,std::sync::atomic::Ordering::Relaxed);
     assert_eq!(api_keys::authenticate(&g,secret).await.err().unwrap().status,401);
     task.abort();
