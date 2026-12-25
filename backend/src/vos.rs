@@ -42,7 +42,10 @@ pub(crate) async fn get_envelope(
     if !endpoint.token.is_empty() {
         req = req.bearer_auth(&endpoint.token);
     }
-    let mut response = req.send().await?;
+    read_envelope(req.send().await?).await
+}
+
+async fn read_envelope(mut response: reqwest::Response) -> anyhow::Result<Value> {
     ensure!(response.status().is_success(), "VOS request rejected");
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
@@ -172,6 +175,51 @@ fn observation(row: &sqlx::postgres::PgRow) -> Value {
     let error: Option<String> = row.get("last_error");
     json!({"data":row.get::<Value,_>("data"),"observed_at":at,"fresh":error.is_none() && at.is_some_and(|at|(Utc::now()-at).num_seconds()<90),"error_code":error})
 }
+async fn discover_cluster(
+    client: &Client,
+    endpoint: &VosEndpoint,
+    manager: Option<&str>,
+) -> anyhow::Result<(bool, Value, Option<String>)> {
+    let response = client
+        .get(format!(
+            "{}/v1000/cluster/status",
+            endpoint.url.trim_end_matches('/')
+        ))
+        .bearer_auth(&endpoint.token)
+        .send()
+        .await?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        // The new platform delegates discovery to VCM. Never forward the user's token.
+        let origin = manager.context("cluster manager disabled")?;
+        let local = VosEndpoint {
+            url: origin.into(),
+            token: String::new(),
+        };
+        let nodes = inventory(&get(client, &local, "/api/nodes").await?)?;
+        return Ok((nodes != json!([]), nodes, None));
+    }
+    let envelope = read_envelope(response).await?;
+    ensure!(envelope["code"] == 0, "cluster status rejected");
+    let status = &envelope["data"];
+    let initialized = status["initialized"]
+        .as_bool()
+        .context("missing cluster state")?;
+    let members = if initialized {
+        let topology = get(client, endpoint, "/v1000/cluster/topology").await?;
+        let rows = topology["members"]
+            .as_array()
+            .context("missing cluster members")?;
+        inventory(&json!({"nodes":rows}))?
+    } else {
+        json!([])
+    };
+    Ok((
+        initialized,
+        members,
+        status["current_member_id"].as_str().map(str::to_owned),
+    ))
+}
+
 // Native VOS cluster reads use the current verified administrator only for
 // this same-host request. Never persist a browser token or follow member URLs.
 pub async fn refresh_platform_inventory(db: &PgPool, headers: &axum::http::HeaderMap) {
@@ -199,26 +247,11 @@ pub async fn refresh_platform_inventory(db: &PgPool, headers: &axum::http::Heade
             .timeout(Duration::from_secs(3))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let status = get(&client, &endpoint, "/v1000/cluster/status").await?;
-        let initialized = status["initialized"]
-            .as_bool()
-            .context("missing cluster state")?;
-        let members = if initialized {
-            let topology = get(&client, &endpoint, "/v1000/cluster/topology").await?;
-            let rows = topology["members"]
-                .as_array()
-                .context("missing cluster members")?;
-            inventory(&json!({"nodes":rows}))?
-        } else {
-            json!([])
-        };
+        let manager = crate::cluster_runtime::enabled().then_some(crate::cluster_runtime::ORIGIN);
+        let (initialized, members, local_id) =
+            discover_cluster(&client, &endpoint, manager).await?;
         store(db, "vos:inventory", Ok(members)).await;
-        store(
-            db,
-            "vos:local-member",
-            Ok(json!({"member_id":status["current_member_id"].as_str()})),
-        )
-        .await;
+        store(db, "vos:local-member", Ok(json!({"member_id":local_id}))).await;
         Ok(json!({"state":if initialized{"ready"}else{"not_initialized"}}))
     }
     .await;
@@ -329,6 +362,53 @@ pub async fn decorate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn removed_cluster_api_uses_local_inventory_without_credentials() {
+        use axum::{
+            Json, Router,
+            http::{HeaderMap, StatusCode},
+            routing::get,
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let routes = Router::new()
+            .route("/api/nodes", get(|h: HeaderMap| async move {
+                assert!(!h.contains_key("authorization"));
+                Json(json!({"code":0,"data":{"nodes":[{"member_id":"n","api_endpoint":"skip"}]}}))
+            }))
+            .route("/denied/v1000/cluster/status", get(|| async { StatusCode::FORBIDDEN }))
+            .route("/legacy/v1000/cluster/status", get(|| async {
+                Json(json!({"code":0,"data":{"initialized":false}}))
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        let client = Client::builder().no_proxy().build().unwrap();
+        let ep = |path: &str| VosEndpoint {
+            url: format!("{origin}{path}"),
+            token: "test".into(),
+        };
+        let (ready, rows, id) = discover_cluster(&client, &ep(""), Some(&origin))
+            .await
+            .unwrap();
+        assert!(
+            ready
+                && id.is_none()
+                && rows[0]["member_id"] == "n"
+                && rows[0].get("api_endpoint").is_none()
+        );
+        assert!(discover_cluster(&client, &ep(""), None).await.is_err());
+        assert!(
+            discover_cluster(&client, &ep("/denied"), Some(&origin))
+                .await
+                .is_err()
+        );
+        assert!(
+            !discover_cluster(&client, &ep("/legacy"), Some(&origin))
+                .await
+                .unwrap()
+                .0
+        );
+        server.abort();
+    }
     #[test]
     fn imports_only_public_metadata_and_never_credentials() {
         let value=inventory(&json!({"nodes":[{"member_id":"member-1","role":"worker","display_name":"GPU","node_ip":"127.0.0.1","admin_password":"do-not-copy","api_endpoint":"http://untrusted"}]})).unwrap();

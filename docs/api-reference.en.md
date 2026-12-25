@@ -627,3 +627,5 @@ VOS admin only. GET /registry/image-sources takes no parameters and returns SSH 
 In Image registry → Access guide, enter the image name and tag. For a loopback registry, use the SSH tunnel command on other machines. SSH login to the primary with TCP forwarding is required. Set export IH_SSH_TARGET=user@host to override the login. Select Primary host when running locally. image-hub.sh list lists local Docker images.
 
 `POST /registry/host-images/import` · `{"node_id":"<node_id>","reference":"alpine:latest","id":"sha256:<digest>","registry_id":null}`
+
+Node management supports both VOS cluster discovery paths. Without a configured external inventory, a 404 from the platform cluster status endpoint switches read-only discovery to the embedded cluster manager without forwarding user credentials. If disabled or unreachable, inventory remains unavailable and SSH registration still works. Permission failures never trigger fallback. GET /nodes retains its administrator requirement and request and response formats.

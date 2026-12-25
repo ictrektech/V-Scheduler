@@ -964,3 +964,7 @@ For image builds, sync `.github/vai_notify.py` with the source and install Pytho
 Inference deployments → Deployments → Edit → Model card parameters. Edit numbers and text by field name. Switches appear together at the end. Insert or delete digits at the cursor. Review and save, or close the dialog to discard changes.
 
 Under deployment details → Inference metrics, choose a range and click Sample history to freeze a snapshot. Check column headers and select Start and End by local time to redraw charts. Reset selection shows all. Back to live resumes updates. Availability depends on monitoring retention. vLLM and SGLang latency percentiles use the five minutes preceding each point. The range sets the chart span. Latency can remain visible while idle. Check running requests for concurrency. A dash marks a missing latest value and gaps interrupt the history line.
+
+节点管理的只读集群发现兼容新旧 VOS。未配置外部清单且平台集群状态接口返回 404 时，改读内置集群管理服务，不转发用户凭据。服务未开启或不可用时，集群清单显示不可用，仍可按 SSH 登记节点。权限拒绝不会触发回退。GET /nodes 的管理员权限及请求、响应格式不变。
+
+Node management supports both VOS cluster discovery paths. Without a configured external inventory, a 404 from the platform cluster status endpoint switches read-only discovery to the embedded cluster manager without forwarding user credentials. If disabled or unreachable, inventory remains unavailable and SSH registration still works. Permission failures never trigger fallback. GET /nodes retains its administrator requirement and request and response formats.

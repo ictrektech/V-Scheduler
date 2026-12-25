@@ -912,3 +912,5 @@ VOS 管理员 GET /registry/image-sources 无参数，data 为 SSH 节点数组�
 镜像仓库 → 访问指南。填写镜像名和标签。仓库仅监听本机时在其他节点执行默认 SSH 隧道命令，需能登录主节点并允许 TCP 转发。用户名不同可先运行 export IH_SSH_TARGET=user@host。主机本地执行请切换到「主节点本机」。image-hub.sh list 列出当前 Docker 镜像。
 
 `POST /registry/host-images/import` · `{"node_id":"<node_id>","reference":"alpine:latest","id":"sha256:<digest>","registry_id":null}`
+
+节点管理的只读集群发现兼容新旧 VOS。未配置外部清单且平台集群状态接口返回 404 时，改读内置集群管理服务，不转发用户凭据。服务未开启或不可用时，集群清单显示不可用，仍可按 SSH 登记节点。权限拒绝不会触发回退。GET /nodes 的管理员权限及请求、响应格式不变。
