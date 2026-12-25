@@ -1036,3 +1036,7 @@ GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog uses a
 Keep the page open while VOS restores your session. Returning to the tab or reconnecting the network prompts another connection check. The deployment list and details resume updating while the form, expanded steps and log reading position stay in place. If sign-in interrupted a save, start or delete action, check the current state before submitting again. If the notice persists, open Diagnostics and review the event and stage.
 
 The 90-day VOS consent option remembers approval for this browser, account and application. Access tokens still expire. After HTTP 401 the browser attempts renewal and retries reads without replaying deployment writes. API routes, permissions, parameters and response formats are unchanged.
+
+从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。
+
+Open V-Scheduler in VAI Space and review the VOS consent prompt. Only one request stays pending. Use the window title to switch pages. After cancellation, choose Retry connection. APIs and permissions are unchanged.

@@ -89,6 +89,13 @@ export function mountScheduler(root,browserRust){
  }
  async function openPage(page){
   if(vosPage&&page===vosPage){setPage(page);return}
+  // A workspace can handle this page locally before the system tab fallback.
+  if(vosPage){
+   try{
+    const event=new CustomEvent('vai:open-page',{cancelable:true,detail:page==='overview'?'v-scheduler':page})
+    if(window.frameElement?.dispatchEvent(event)===false)return
+   }catch{/* Cross-origin frames use the normal platform bridge. */}
+  }
   const platform=window.vos_platform?.platform
   if(vosPage&&platform?.openTab){
    try{await platform.openTab({app:{id:'com.ictrek.v-scheduler',page:page==='overview'?'v-scheduler':page}});return}
@@ -140,7 +147,7 @@ export function mountScheduler(root,browserRust){
   }
  }
  function connectionRequest(path,body,method,headers){
-  if(path==='browser:identity')return startupRead(()=>getVOSBearerToken().then(Boolean))
+  if(path==='browser:identity')return getVOSBearerToken().then(Boolean)
   if(path==='browser:authorize')return authorizeRemoteVos()
   if(path==='browser:setup')return startupRead(signal=>retryReadFetch(apiBase+'setup',{cache:'no-store',signal}).then(jsonResponse).then(payload=>payload?.data))
   if(body===undefined)return startupRead(signal=>request(path,body,method,headers,signal))

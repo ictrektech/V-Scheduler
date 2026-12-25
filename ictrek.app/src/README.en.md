@@ -152,3 +152,5 @@ To remove one Image Studio model from a compute node, call `DELETE /backend-depl
 Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no usable backend is found, choose Go to deployment in the dialog. When the deployment is ready, return to node settings. Saving requires a successful check. For a new node, register its connection before deployment.
 
 **API keys.** Use **API Key → Personal keys** or **Models & Upstreams → Model access key** to create multiple named keys, set each expiry, and revoke credentials individually. Save generated secrets when shown.
+
+Open V-Scheduler in VAI Space and review the VOS consent prompt. Only one request stays pending. Use the window title to switch pages. After cancellation, choose Retry connection. APIs and permissions are unchanged.

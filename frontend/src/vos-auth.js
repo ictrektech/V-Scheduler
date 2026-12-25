@@ -342,7 +342,9 @@ async function requestFastpathToken() {
     const state = randomBase64url();
     const nonce = randomBase64url();
     const codeChallenge = await sha256Base64url(verifier);
-    const auth = await awaitVOS(oauth2.authorize({
+    // VOS owns the lifetime of the consent dialog. A slow human response must
+    // not be discarded or leave a second authorization queued behind it.
+    const auth = await oauth2.authorize({
         client_id: CLIENT_ID,
         response_type: 'code',
         scope: SCOPE,
@@ -350,7 +352,7 @@ async function requestFastpathToken() {
         code_challenge: codeChallenge,
         code_challenge_method: 'S256',
         nonce,
-    }), 30_000);
+    });
     if (auth.state !== state)
         throw new Error('VOS OIDC state mismatch');
     const token = await awaitVOS(oauth2.token({

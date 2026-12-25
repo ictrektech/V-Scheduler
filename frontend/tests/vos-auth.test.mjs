@@ -245,3 +245,23 @@ test('a delayed SDK snapshot cannot undo logout or resurrect a pending OAuth gra
  assert.equal(await request,null);
  assert.equal(await auth.getVOSBearerToken(),null);
 });
+
+test('slow human consent keeps one authorization and exchanges the late code',async()=>{
+ const {auth}=await fixture();
+ let finish,calls=0;
+ const original=globalThis.setTimeout;
+ globalThis.setTimeout=(fn,delay,...args)=>original(fn,delay===30000?1:delay,...args);
+ try{
+  window.vos_platform.api.v1000.oauth2.authorize=params=>new Promise(resolve=>{
+   calls++;finish=()=>resolve({state:params.state,code:'fixture'});
+  });
+  const first=auth.getVOSBearerToken();
+  for(let i=0;!finish&&i<100;i++)await new Promise(nextTick);
+  await new Promise(resolve=>original(resolve,20));
+  const again=auth.getVOSBearerToken();
+  finish();
+  assert.equal(await first,'renewed-oauth-token');
+  assert.equal(await again,'renewed-oauth-token');
+  assert.equal(calls,1);
+ }finally{globalThis.setTimeout=original;}
+});

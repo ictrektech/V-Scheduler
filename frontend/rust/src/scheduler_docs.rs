@@ -12,6 +12,7 @@ const GROUPS: &[&str] = &[
     "管理接口",
 ];
 const LABELS: &[&str] = &[
+    "从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。",
     "仅展示当前已实现接口；完整设计中的后续能力不在此处宣称可用。",
     "云端模型不预约本地资源；网关的本机/纳管远端 HTTP、SSE、WebSocket 和异步创建先准入。delegated 须核验任务、用户、节点及父预算；未知停止保留预约。系统保留 RAM、CPU 与显存余量，模型须批准输入和资源参数上限。",
     "获取 OpenAPI",
@@ -545,8 +546,8 @@ fn render(state: &Value, labels: &Value, context: &Value, transfer_only: bool) -
     if transfer_only {
         html.push_str(&examples(labels, context, true));
     } else {
-        write!(html,r#"<section class="api-intro"><div>{}<h2>V-Scheduler API <span>v1</span></h2><p>{}</p><p>{}</p></div><a class="quiet button" href="{}openapi.json" target="_blank" rel="noopener">{}</a></section>"#,
-            icon("code"),l("仅展示当前已实现接口；完整设计中的后续能力不在此处宣称可用。"),
+        write!(html,r#"<section class="api-intro"><div>{}<h2>V-Scheduler API <span>v1</span></h2><p>{}</p><p>{}</p><p>{}</p></div><a class="quiet button" href="{}openapi.json" target="_blank" rel="noopener">{}</a></section>"#,
+            icon("code"),l("从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。"),l("仅展示当前已实现接口；完整设计中的后续能力不在此处宣称可用。"),
             l("云端模型不预约本地资源；网关的本机/纳管远端 HTTP、SSE、WebSocket 和异步创建先准入。delegated 须核验任务、用户、节点及父预算；未知停止保留预约。系统保留 RAM、CPU 与显存余量，模型须批准输入和资源参数上限。"),
             escape(&context["base"]),l("获取 OpenAPI")).unwrap();
     }

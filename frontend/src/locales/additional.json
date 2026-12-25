@@ -1,6 +1,7 @@
 {
   "scheduler": {
     "fr": {
+      "从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。": "Dans VAI Space, ouvrez V-Scheduler et confirmez la demande VOS. Une seule demande reste en attente. Changez de page via le titre. Après annulation, réessayez. API et droits inchangés.",
       "部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。": "Pendant que le déploiement est en attente, le /ollama-nodes ou recevoir /ollama-nodes/{id} retourne deployment_progress, avec la phase actuelle, le nombre d'images prêts et n'importe quel byte connu compte. la préparation du modèle, le transfert SSH et le progrès de téléchargement proviennent de leurs réponses de tâches.",
       "等待镜像准备": "Attendre la préparation de l'image",
       "检查目标节点": "Vérifier le noyau cible",
@@ -1197,6 +1198,7 @@
       "Auto 的 Messages 请求使用可转换的字段。thinking、提示缓存和服务端工具请使用支持这些能力的原生模型。指定模型示例中的 ID 以本机模型目录为准。": "Les messages automatiques demandent l'utilisation de champs convertibles. Pour les outils de pensée, de caching rapide ou de serveur-side, sélectionnez un modèle natif avec ces capacités. Utilisez l'ID de modèle exact de votre catalogue local."
     },
     "ja": {
+      "从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。": "VAI Space で V-Scheduler を開き、VOS の権限を確認します。確認中に要求は重複しません。タイトルでページを切り替え、キャンセル後は再接続できます。API と権限に変更はありません。",
       "部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。": "開発が進んでいるときは、 /ollama-nodes あるいは、 /ollama-nodes/{id} deployment_progress は、現在の段階で、画像の数が準備され、知られているバイトが数えられます。モデルの準備、SSH転送、ダウンロードの進歩は、彼らのタスクの回答から来ます。",
       "等待镜像准备": "イメージの準備を待つ",
       "检查目标节点": "ターゲットノードチェック",
@@ -2393,6 +2395,7 @@
       "Auto 的 Messages 请求使用可转换的字段。thinking、提示缓存和服务端工具请使用支持这些能力的原生模型。指定模型示例中的 ID 以本机模型目录为准。": "自動メッセージは、変換可能なフィールドを使用することを要求します. 思考、即時キャッシング、またはサーバー側のツールのために、その機能を持つ先住民モデルを選択します. 地元のカタログから正確なモデルIDを使用します。"
     },
     "ko": {
+      "从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。": "VAI Space에서 V-Scheduler를 열고 VOS 권한을 확인하세요. 요청은 중복되지 않습니다. 제목을 눌러 페이지를 전환하고 취소 후 다시 연결하세요. API와 권한은 동일합니다.",
       "部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。": "배치가 진행 중인 동안, GET /ollama-nodes 또는 가져오기 /ollama-nodes/{id} 현재 단계, 이미지의 수가 준비되고 알려진 바이트가 계산됩니다.모델 준비, SSH 전송 및 다운로드 진행은 그들의 작업 응답에서 온다.",
       "等待镜像准备": "이미지 준비를 기다리는",
       "检查目标节点": "목표 노드 검사",
@@ -3589,6 +3592,7 @@
       "Auto 的 Messages 请求使用可转换的字段。thinking、提示缓存和服务端工具请使用支持这些能力的原生模型。指定模型示例中的 ID 以本机模型目录为准。": "자동 메시지는 변환 가능한 필드를 사용하도록 요구합니다. 생각, 즉각적인 캐싱 또는 서버 측의 도구를 위해, 이러한 기능을 가진 원주민 모델을 선택합니다."
     },
     "ru": {
+      "从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。": "В VAI Space откройте V-Scheduler и подтвердите один запрос VOS. Выберите страницу в заголовке окна. После отмены повторите подключение. API и права не изменились.",
       "部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。": "В то время как распределение продолжается, получается /ollama-nodes или получать /ollama-nodes/{id} возвращается deployment_progress, с текущей стадией, количество готовых изображений и любые известные байты рассчитываются.",
       "等待镜像准备": "В ожидании подготовки к изображению",
       "检查目标节点": "Проверка целевых узлов",
