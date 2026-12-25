@@ -980,3 +980,15 @@ GET、POST /api/v1/api-keys 和 DELETE /api/v1/api-keys/{id} 的请求与响应�
 Open API Key in the top bar, create a personal key and save the one-time secret. Use Bearer authentication with GET /v1/models to find available models. Existing keys need no replacement. Manage keys through a signed-in VOS session. Revocation invalidates the key. Local device metrics require platform:monitor:read. If the app has an explicit permission override, add this read permission to the existing grants.
 
 GET and POST /api/v1/api-keys and DELETE /api/v1/api-keys/{id} retain their request and response formats. When VOS denies user listing, the gateway pages through /v1000/user/selector to verify an active, non-deleted account by ID. This path grants no administrator privileges and cannot establish the administrator role required for dedicated Auto keys. Missing owners and revoked keys return 401. An unavailable identity service returns 503. Personal keys require no user management permission.
+
+## 按列选择部署镜像
+
+进入「推理部署 → 部署列表」，新建部署或编辑已停止的部署。选择卡片版本、执行节点和主节点，调整卡片参数。在「高级设置 → 权重、镜像与环境覆盖」点击「查看同列镜像版本」。核对镜像、权重与节点架构后保存。修改仅作用于该部署，原卡片保持不变。与原镜像一致的默认镜像参数会同步切换，手动修改的值保留。离线时可手填镜像覆盖 JSON。
+
+GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog 使用 VOS Bearer 登录，无请求参数。响应 data.items[] 的 versions 为当前列所有有效日期下去重的完整镜像引用字符串数组，顶层列表仍按列展示最新日期的标签。仅在原始镜像完整地址唯一匹配一列时提供同列候选，重复归属、无匹配、查询失败均不自动替换。查看版本不会拉取镜像。保存沿用部署的 images_override、configs 字段，选择历史版本前应确认目标节点已预置或可获得镜像。
+
+## Choose a deployment image from the same column
+
+Open Inference deployments, create a deployment or edit a stopped one. Select the card version, execution nodes and head node, then edit card parameters. Under Advanced settings → Weight, image and environment overrides, select Find image versions in the same column. Check weights and architecture before saving. Changes apply only to the deployment. Matching default image parameters follow the selection. Manual edits are retained. Offline, enter image overrides as JSON.
+
+GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog uses a VOS Bearer token and takes no parameters. Each data.items[] entry adds versions, an array of distinct full image references from valid dates in its column. The list still shows the newest date’s tags per column. Only exact, unambiguous original references offer alternatives in the same column. Missing, ambiguous or unavailable data never triggers substitution. Looking up versions does not pull images. Saving uses the existing images_override and configs fields. Check that older versions are available to the target nodes.

@@ -920,3 +920,9 @@ VOS 管理员 GET /registry/image-sources 无参数，data 为 SSH 节点数组�
 在顶部「API Key」创建个人 Key，保存只显示一次的密钥，用 Bearer 请求 GET /v1/models 选择可用模型。旧 Key 无需重建。管理操作仍使用 VOS 登录，撤销后旧 Key 失效。节点管理的本机设备指标需授予 platform:monitor:read。如设备已设置应用权限覆盖，请在原有授权中补上这项只读权限。
 
 GET、POST /api/v1/api-keys 和 DELETE /api/v1/api-keys/{id} 的请求与响应保持不变。VOS 拒绝用户列表查询时，网关分页查询 /v1000/user/selector，按用户 ID 核实账号仍启用且未删除。该路径不授予管理员权限，也不能证明 Auto 专用 Key 等要求的管理员身份。账号不存在或 Key 已撤销返回 401，身份服务不可用返回 503。无需授予用户管理权限。
+
+## 按列选择部署镜像
+
+进入「推理部署 → 部署列表」，新建部署或编辑已停止的部署。选择卡片版本、执行节点和主节点，调整卡片参数。在「高级设置 → 权重、镜像与环境覆盖」点击「查看同列镜像版本」。核对镜像、权重与节点架构后保存。修改仅作用于该部署，原卡片保持不变。与原镜像一致的默认镜像参数会同步切换，手动修改的值保留。离线时可手填镜像覆盖 JSON。
+
+GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog 使用 VOS Bearer 登录，无请求参数。响应 data.items[] 的 versions 为当前列所有有效日期下去重的完整镜像引用字符串数组，顶层列表仍按列展示最新日期的标签。仅在原始镜像完整地址唯一匹配一列时提供同列候选，重复归属、无匹配、查询失败均不自动替换。查看版本不会拉取镜像。保存沿用部署的 images_override、configs 字段，选择历史版本前应确认目标节点已预置或可获得镜像。

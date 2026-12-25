@@ -1,4 +1,5 @@
 mod render;
+mod versions;
 pub(crate) use render::{status_badges, version_badge};
 
 use crate::{encode_path_segment as enc, field};
@@ -36,6 +37,7 @@ struct State {
     pending: String,
     reading: bool,
     references: bool,
+    catalog: Value,
 }
 
 impl Default for State {
@@ -69,6 +71,7 @@ impl Default for State {
             pending: String::new(),
             reading: false,
             references: false,
+            catalog: Value::Null,
         }
     }
 }
@@ -147,6 +150,7 @@ impl State {
     }
 
     fn begin(&mut self, row: Option<Value>, effects: &mut Vec<Value>) {
+        self.catalog = Value::Null;
         self.form_version += 1;
         self.variant_version += 1;
         self.dialog = "form".into();
@@ -561,6 +565,17 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
             } else {
                 orders[field_name] = value.clone();
             }
+        }
+        "load_images" if state.catalog != "loading" => {
+            state.catalog = json!("loading");
+            effects.push(request("scheduler:inference/images/catalog","GET",None,
+                json!({"type":"image_choices","version":state.form_version})));
+        }
+        "image_choices" if event["version"] == state.form_version => {
+            state.catalog = if ok && value["items"].is_array() {value["items"].clone()} else {json!("failed")};
+        }
+        "choose_image" if state.pending.is_empty() => {
+            if let Ok(i) = field_name.parse::<usize>() {versions::choose(state,i,text);}
         }
         "config" if state.pending.is_empty() => state.form["configs"][field_name] = value.clone(),
         "save" if state.pending.is_empty() && !state.references => match state.payload() {

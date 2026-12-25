@@ -526,7 +526,7 @@ export function mountRuntime(parent,env,kind){
   const operation={settings:'inference_settings',cards:'inference_cards',plaza:'inference_cards',nodes:'inference_nodes',
    runs:id?'inference_detail':'inference_deployments'}[first]||'inference_deployments'
   return mountView(container,operation,{
-   request:namespace(registry.request,'image-hub:',inference.request),upload:inference.upload,stream:inference.stream,
+   request:(path,...args)=>path==='scheduler:inference/images/catalog'?env.request('inference/images/catalog'):namespace(registry.request,'image-hub:',inference.request)(path,...args),upload:inference.upload,stream:inference.stream,
    translate:env.translate,detailErrors:true,pollMs:4000,dateLocale:env.locale,
    context:()=>({locale:env.locale(),id,host:location.hostname,operation:first==='plaza'?'inference_plaza':operation}),
    notify(name,value){

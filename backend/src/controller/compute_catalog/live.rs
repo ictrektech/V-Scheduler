@@ -110,6 +110,7 @@ pub(super) struct Entry {
     column: String,
     pub repository: String,
     pub tag: String,
+    versions: Vec<String>,
     date: String,
 }
 
@@ -117,6 +118,7 @@ pub(super) struct Entry {
 struct LatestTags {
     date: String,
     tags: BTreeSet<String>,
+    history: BTreeSet<String>,
 }
 
 pub(super) async fn entries() -> Api<Vec<Entry>> {
@@ -223,10 +225,11 @@ async fn fetch_entries() -> Api<Vec<Entry>> {
     }
     let mut entries = Vec::new();
     for (index, repository) in repositories {
-        if let Some(LatestTags { date, tags }) = latest.remove(&index) {
+        if let Some(LatestTags { date, tags, history }) = latest.remove(&index) {
             let column = column_name((index + 1) as u64);
             entries.extend(tags.into_iter().map(|tag| Entry {
                 image_ref: format!("{repository}:{tag}"),
+                versions: history.iter().map(|t|format!("{repository}:{t}")).collect(),
                 column: column.clone(),
                 repository: repository.clone(),
                 tag,
@@ -261,6 +264,7 @@ fn collect_rows(
                 continue;
             }
             let saved = latest.entry(*index).or_default();
+            saved.history.insert(tag.clone());
             if date > saved.date {
                 saved.date.clone_from(&date);
                 saved.tags.clear();
@@ -304,6 +308,7 @@ mod tests {
         collect_rows(&rows[4..], &repositories, &mut entries);
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[&1].date, "20261204");
+        assert!(entries[&1].history.is_disjoint(&entries[&2].history));
         assert_eq!(entries[&1].tags, BTreeSet::from(["first".into(), "last".into()]));
         assert_eq!(entries[&2].date, "20261202");
         assert_eq!(entries[&2].tags, BTreeSet::from(["gb10".into()]));

@@ -786,6 +786,29 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
         &weight,
         &weights,
     );
+    if let Some(images) = super::versions::current(f, &manifest) {
+        if !images.is_empty() {
+            button(html,&l("查看同列镜像版本","Find image versions in the same column"),"load_images","",state.catalog=="loading");
+            let hint = match state.catalog.as_str() {
+                Some("loading") => l("正在读取镜像版本…","Loading image versions…"),
+                Some("failed") => l("无法读取镜像表，可保留当前版本或手动填写。","Catalog unavailable. Keep the current image or edit it manually."),
+                _ => l("仅修改本次部署。请确认所选版本已在目标节点可用。","Changes apply to this deployment only. Verify availability on target nodes."),
+            };
+            write!(html,"<p class=muted>{hint}</p>").unwrap();
+            if state.catalog.is_array() {
+                for (i, original) in values(&manifest["images"]).iter().enumerate() {
+                    let current = super::versions::reference(&images[i]);
+                    let (column, refs) = super::versions::choices(&state.catalog, original);
+                    let mut options = vec![(current.to_string(),esc(current))];
+                    for item in refs {
+                        if item != current { options.push((item.to_owned(),esc(item))); }
+                    }
+                    let label = if column.is_empty() {l("未唯一匹配镜像列","No unique image column")} else {format!("{} · {}",l("镜像版本","Image version"),esc(column))};
+                    select(html,&label,"choose_image",&i.to_string(),current,&options);
+                }
+            }
+        }
+    }
     for (id, cn, en) in [
         (
             "image_overrides_text",

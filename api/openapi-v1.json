@@ -2581,9 +2581,9 @@
           "zh-CN": "在线推理镜像目录",
           "en": "Live inference image catalog"
         },
-        "description": "Signed-in VOS users. Read infer_images live using the image-provided read-only Feishu configuration or an existing app-private override. Each column selects the latest recorded date with a valid tag and returns each distinct tag on that date, regardless of row order. Entries are ordered by column and then tag. Repeated repository columns remain independent. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
+        "description": "For new or stopped deployments, open Advanced settings and find image versions. versions lists all distinct valid references from the same column. Only exact, unambiguous matches offer alternatives. Overrides are deployment-local and do not pull images. Signed-in VOS users. Read infer_images live using the image-provided read-only Feishu configuration or an existing app-private override. Each column selects the latest recorded date with a valid tag and returns each distinct tag on that date, regardless of row order. Entries are ordered by column and then tag. Repeated repository columns remain independent. The date is YYYYMMDD. can_manage identifies an administrator eligible for node operations.",
         "x-description": {
-          "zh-CN": "登录 VOS 后，通过正式镜像内置的只读配置或原有应用私有配置实时读取 infer_images。每列独立选取有有效标签的最新日期。同列同日保留所有不同标签，按列、标签排序，保留同名列。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
+          "zh-CN": "新建或编辑已停止的部署，在高级设置中查看同列镜像版本。versions 为该列全部有效日期的去重完整镜像引用。仅精确且唯一匹配时提供候选，仅覆盖当前部署，不拉取镜像。登录 VOS 后，通过正式镜像内置的只读配置或原有应用私有配置实时读取 infer_images。每列独立选取有有效标签的最新日期。同列同日保留所有不同标签，按列、标签排序，保留同名列。date 格式为 YYYYMMDD。can_manage 表示管理员可以对节点执行镜像操作。"
         },
         "security": [
           {
@@ -2609,6 +2609,7 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "versions": {"type":"array","items":{"type":"string"},"uniqueItems":true},
                               "column": {
                                 "type": "string",
                                 "pattern": "^[A-Z]+$"
@@ -2629,6 +2630,7 @@
                               }
                             },
                             "required": [
+                              "versions",
                               "column",
                               "repository",
                               "tag",
@@ -2658,6 +2660,7 @@
                     "items": [
                       {
                         "column": "B",
+                        "versions": ["registry.example.com/inference/vllm:v1"],
                         "repository": "registry.example.com/inference/vllm",
                         "tag": "v1",
                         "image_ref": "registry.example.com/inference/vllm:v1",
