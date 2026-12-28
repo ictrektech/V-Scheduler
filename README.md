@@ -1065,3 +1065,7 @@ String fields target, name, qualified, model, service_id, host, base_url and typ
 curl -fsS "$GATEWAY/api/v1/models" -H "Authorization: Bearer $VOS_TOKEN"
 curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"REPLACE_WITH_VOS_TARGET","vos_shared":true}'
 ```
+
+在英文界面，使用 **Share via VOS → How to call**。关闭或重启后原服务密钥失效，重新启用时从 Console 服务详情获取最新密钥。管理 API 不变。
+
+In **Models & Upstreams**, select **Share via VOS → How to call**. After a restart or re-enabling sharing, retrieve the current service key from Console. Management API routes are unchanged.
