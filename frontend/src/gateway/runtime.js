@@ -1,3 +1,4 @@
+import {shareExamples} from './share-examples.js';
 import { bindSpeedTooltips } from './model-speed.js';
 import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
 import { catalogNodes, modelCatalog } from './model-catalog.js';
@@ -951,23 +952,33 @@ const app = {
       const actions=add(box,'div','','vos-share-actions');
       if(s.enabled)btn(actions,t('关闭分享','Stop sharing'),()=>this.setVosShare(s.target,false));
       if(!active){btn(actions,t('刷新状态','Refresh status'),()=>this.refresh());if(s.enabled&&binding?.can_enable)btn(actions,t('重试','Retry'),()=>this.setVosShare(s.target,true));continue;}
-      add(box,'code',s.service_id);
-      add(box,'p',t('有访问权限的在线账号可打开 Console → 服务，按上方服务 ID 查找。在配置中获取该服务的 api-key。无需在 V-Scheduler 登录 Console。','Open Console → Services with an authorized linked account. Find this service ID and get its api-key from the configuration. No Console sign-in here is needed.'));
-      if(s.type)add(box,'p',t('聚合平台 → 模型广场 → 设备模型，启用并设置别名。用聚合平台 API Key 和别名调用。','In the aggregation platform, enable the device model in the marketplace. Call its alias with your aggregation API key.'));
-      add(box,'p',t('直连代理时，用 Console 返回的 proxy-url 设置 VOS_PROXY，用户 PAT 设置 CONSOLE_PAT，服务专用 Key 设置 SERVICE_KEY。明文代理仅用于可信网络。','For proxy calls set VOS_PROXY from Console proxy-url, CONSOLE_PAT to a user PAT and SERVICE_KEY to the service api-key. Use plaintext proxies only on trusted networks.'));
-      const url='http://'+s.host+':'+s.port+s.base_url;
-      const curl='curl --noproxy "" --proxy "$VOS_PROXY" --proxy-header "Proxy-Authorization: Bearer $CONSOLE_PAT" -H "Authorization: Bearer $SERVICE_KEY" ';
-      const command=[curl+'"'+url+'/v1/models"'];
-      for(const path of s.paths){
-        const name=s.model;
-        const data=({'/v1/chat/completions':{messages:[{role:'user',content:'Hello'}]},'/v1/responses':{input:'Hello'},'/v1/messages':{max_tokens:64,messages:[{role:'user',content:'Hello'}]},'/v1/embeddings':{input:'Hello'},'/v1/rerank':{query:'Hello',documents:['Hello','World']},'/v1/images/generations':{prompt:'A blue sky'},'/v1/videos/generations':{prompt:'A blue sky'},'/v1/audio/speech':{input:'Hello',voice:'alloy'}})[path];
-        const upload=path==='/v1/images/edits'?' -F image=@image.png -F prompt=Sunset':path==='/v1/audio/transcriptions'?' -F file=@audio.wav':'';
-        const body=upload?'-F model='+name+upload:data?"-H 'Content-Type: application/json' -d '"+JSON.stringify({model:name,...data})+"'":"-H 'Content-Type: application/json' --data-binary @request.json";
-        command.push(curl+'"'+url+path+'" '+body+(path==='/v1/audio/speech'?' -o audio.mp3':''));
-      }
+      const link=(parent,text,path)=>{
+        const a=add(parent,'a',text);
+        a.href='https://console.ictrek.com/console/'+path;
+        a.target='_blank';a.rel='noopener noreferrer';
+      };
+      const step=(title,desc)=>{
+        const row=add(box,'div','','vos-share-step');
+        add(row,'strong',title);add(row,'div',desc,'hint');
+        return row;
+      };
+      step(t('1 · 公网代理','1 · Public proxy'),t('使用 https://proxy.ictrek.com:443。即使 Console 显示代理地址未配置，也可使用此地址。命令中的内部服务地址由代理解析。','Use https://proxy.ictrek.com:443 even if Console shows no proxy URL. The proxy resolves the internal service address.'));
+      link(step(t('2 · 创建个人 PAT','2 · Create a personal PAT'),t('用已绑定且有访问权的账号登录 Console → 个人访问令牌 → 新建访问令牌。名称填 v-scheduler-test，权限保持 0 项，测试选 1 天。创建后立即复制令牌。无需资产管理权限或服务令牌。','Sign in with an authorized linked account. In Console → Personal access tokens, create v-scheduler-test. Leave all permissions unchecked and choose 1 day for testing. Copy the token immediately. No asset permissions or service token needed.')),t('打开个人访问令牌 ↗','Open personal access tokens ↗'),'profile/tokens');
+      const service=step(t('3 · 获取服务 Key','3 · Get the service key'),t('在 Console → 服务中搜索下方服务 ID，点「详情」→「配置」，复制 api-key 的值，不含引号。','In Console → Services, search for this ID. Open Details → Configuration and copy the api-key value without quotes.'));
+      link(service,t('打开服务列表 ↗','Open services ↗'),'services');
+      add(service,'code',s.service_id);
+      btn(service,t('复制服务 ID','Copy service ID'),()=>this.copyText(s.service_id));
+      step(t('4 · 在终端运行','4 · Run in a terminal'),t('复制一条命令到 macOS 或 Linux 终端（Bash、支持 HTTPS 代理的 curl）。依次粘贴 PAT 和服务 Key，每次按回车，输入不回显。407 请检查 PAT，401 请重新获取服务 Key。','Paste one command into a macOS or Linux terminal with Bash and HTTPS proxy support in curl. Enter the PAT and service key in order, pressing Enter after each. Input stays hidden. For 407 check the PAT. For 401 retrieve the service key again.'));
       add(box,'p','model = '+s.model+' · '+(s.protocols.join(', ')||'HTTP'));
-      add(box,'pre',command.join('\n\n'));
-      btn(box,t('复制调用示例','Copy examples'),()=>this.copyText(command.join('\n\n')));
+      for(const {path,file,command} of shareExamples(s)){
+        const example=add(box,'details','','vos-share-example');
+        example.open=path==='/v1/models';
+        add(example,'summary',example.open?t('检查连接 · GET ','Test connection · GET ')+path:'POST '+path);
+        if(file)add(example,'p',t('在当前目录准备文件 ','Place this file in the current directory · ')+file,'hint');
+        btn(example,t('复制调用示例','Copy example'),()=>this.copyText(command));
+        add(example,'pre',command);
+      }
+      if(s.type)add(box,'p',t('也可在聚合平台 → 模型广场 → 设备模型启用并设置别名，用聚合平台 API Key 和别名调用。','Alternatively, enable the device model in the aggregation marketplace and use its alias and aggregation API key.'),'hint');
     }
   },
   async setModelDirect(upstreamId, native, direct) {

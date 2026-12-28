@@ -584,3 +584,10 @@ th { background:#f3f6fc;color:#536783;font-weight:650 }
 #vosBindingInfo{flex:1 1 260px;overflow-wrap:anywhere}
 #vosBindingNote{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.55}
 .vos-switch:disabled{opacity:.58;cursor:not-allowed}
+
+.vos-share-step{margin:16px 0;line-height:1.55}
+.vos-share-step .hint{margin:4px 0}
+.vos-share-step a{color:var(--primary);text-decoration:underline}
+.vos-share-example{border-top:1px solid var(--border);padding:10px 0}
+.vos-share-example summary{cursor:pointer;font-weight:600}
+.vos-share-example[open] summary{margin-bottom:10px}
