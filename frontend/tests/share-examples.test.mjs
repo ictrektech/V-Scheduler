@@ -1,5 +1,4 @@
-import {test} from 'node:test';
-import assert from 'node:assert/strict';
+import {test,assert} from './browser-test-support.mjs';
 import {shareExamples} from '../src/gateway/share-examples.js';
 test('share commands use independent authenticated proxy calls',()=>{
   const s={host:'a.b.svc.vos.internal',port:22888,base_url:'/vos-model',model:"voice'$(id)",paths:['/v1/audio/transcriptions','/v1/audio/translations','/v1/chat/completions']};
