@@ -178,12 +178,13 @@ impl State {
             let manual = matches!(row["local_proxy_port"].as_u64(), Some(33330..=33339));
             row["proxy_mode"] = json!(if manual { "manual" } else { "auto" });
             if !manual { row["local_proxy_port"] = Value::Null; }
+            row["register_gateway"] = json!(row["register_gateway"] != false);
             row["serve_api_key"] = Value::Null;
             row["image_overrides_text"] = pretty(&row["images_override"], "[]");
             row["extra_environment_text"] = pretty(&row["extra_env"], "{}");
             row
         } else {
-            json!({"node_ids":[],"configs":{},"local_proxy_enabled":false,"auto_restart_policy":"never",
+            json!({"node_ids":[],"configs":{},"register_gateway":true,"local_proxy_enabled":false,"auto_restart_policy":"never",
                 "auto_restart_fail_count":10,"image_overrides_text":"[]","extra_environment_text":"{}"})
         };
         if self.form["proxy_mode"] != "manual" {
@@ -316,6 +317,7 @@ impl State {
         let mut body = json!({"name":name,"plaza_model_id":format!("{card}@{version}"),"hub_source":source,"node_ids":nodes,
             "lifecycle_order":self.form["lifecycle_order"].as_object().cloned().unwrap_or_default(),
             "configs":self.form["configs"],"weight_override":weight,"images_override":images,"extra_env":env,
+            "register_gateway":self.form["register_gateway"]!=false,
             "local_proxy_enabled":self.form["local_proxy_enabled"]==true,
             "local_proxy_port":proxy_port,
             "auto_restart_policy":self.form["auto_restart_policy"].as_str().unwrap_or("never"),
@@ -807,6 +809,15 @@ fn cleanup_retains_start_failure_only_until_retry() {
 }
 
 #[test]
+fn registration_defaults_on_and_respects_saved_opt_out() {
+    let mut state = State::default();
+    for (row, expected) in [(None, true), (Some(json!({})), true), (Some(json!({"register_gateway":false})), false)] {
+        state.begin(row, &mut Vec::new());
+        assert_eq!(state.form["register_gateway"], expected);
+    }
+}
+
+#[test]
 fn deployment_stage_order_overrides_round_trip() {
     let mut state = State::default();
     state.dialog = "form".into();
@@ -819,7 +830,9 @@ fn deployment_stage_order_overrides_round_trip() {
     for order in ["parallel", ""] {
         change(&mut state, &json!({"type":"stage-order","action":"pre-start","value":order}),
             &Value::Null, &mut effects);
+        state.form["register_gateway"] = json!(order.is_empty());
         let body = state.payload().unwrap();
+        assert_eq!(body["register_gateway"], order.is_empty());
         let html = render::page(&state, &json!({"locale":"en"}));
         assert!(html.contains("pre-start") && html.contains("parallel"));
         assert!(!html.contains("data-operation=\"teardown-env\""));

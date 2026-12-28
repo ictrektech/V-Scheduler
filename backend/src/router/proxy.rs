@@ -568,6 +568,13 @@ async fn handle_inner(g: Arc<Gateway>, id: Identity, request: Request, classifie
             (Some(buffer), bytes, vec![], value, model)
         }
     };
+    let requested = if let Some(scope) = request_parts.extensions.get::<sharing::Scope>() {
+        if requested != scope.external {
+            return Err(Failure::new(403,"Model not shared by this service"));
+        }
+        if value.is_object() {value["model"] = json!(scope.qualified);}
+        scope.qualified.clone()
+    } else {requested};
     let image_path = path.strip_prefix("/v1").filter(|path| image_catalog::supports(path));
     let image_deployment = image_catalog::parse_alias(&requested).is_some();
     let voice_deployment = voice_catalog::is_alias(&requested);

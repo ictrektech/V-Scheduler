@@ -66,6 +66,8 @@ pub struct Model {
     /// 标准接入参数：API URL 前缀（默认 /v1）
     #[sea_orm(default_value = "/v1")]
     pub serve_url_prefix: String,
+    #[sea_orm(default_value = true)]
+    pub register_gateway: bool,
     /// 统一网关注册状态：disabled / unregistered / registered / error
     #[sea_orm(default_value = "unregistered")]
     pub vrouter_state: String,

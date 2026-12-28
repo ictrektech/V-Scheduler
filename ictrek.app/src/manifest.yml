@@ -23,6 +23,7 @@ frontend:
 permissions:
   requires:
     - platform:monitor:read
+    - platform:service:manage
 oauth2:
   client: {}
 platform:

@@ -68,16 +68,18 @@ test('managed backends share a group and show configured node names on model row
     {endpoint: 'http://example.invalid:42050', state: 'running', app_id: 'com.ictrek.v-voice', target_id: 'branch-1'},
   ], [], [
     {id: 'deploy-1', engine: 'vllm', node_ids: ['main', 'branch-1']},
-    {id: 'deploy-2', engine: 'vllm', node_ids: ['branch-1']},
+    {id: 'deploy-2', engine: 'sglang', node_ids: ['branch-1']},
   ]);
   const sources = [
     {id: 'app-v-voice', name: 'Voice primary', source: 'v-voice'},
     {id: 'voice-branch', name: 'Voice worker', source: 'api', base_url: 'http://example.invalid:42050/v1'},
-    {id: 'modelinfer-deploy-1', source: 'modelinfer'}, {id: 'modelinfer-deploy-2', source: 'modelinfer'},
+    {id: 'modelinfer-deploy-1', source: 'modelinfer'}, {id: 'registered-modelinfer-deploy-2', source: 'registered'},
   ];
   const items = sources.map(({id}) => ({id: 'model', upstream_id: id}));
   const groups = groupCatalog(sources, items, 'upstream', '', undefined, context);
-  assert.deepEqual(groups.map(group => [group.name, group.count]), [['V-Voice', 2], ['vLLM', 2]]);
+  assert.deepEqual(groups.map(group => [group.name, group.count]), [['V-Voice', 2], ['modelinfer', 2]]);
+  assert.equal(groupCatalog(sources, items, 'application', '', undefined, context).find(g=>g.name==='modelinfer').count, 2);
+  assert.equal(catalogNodeName(items[3], sources[3], context), 'Configured Jetson');
   assert.equal(catalogNodeName(items[0], sources[0], context), 'Configured primary');
   assert.equal(catalogNodeName(items[1], sources[1], context), 'Configured Jetson');
   assert.equal(catalogNodeName(items[0], sources[0], context, {node_id: 'cluster-member', node_name: 'Old name'}), 'Configured Jetson');

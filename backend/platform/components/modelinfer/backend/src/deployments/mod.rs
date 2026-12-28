@@ -26,6 +26,7 @@ pub const NODE_STATUS_MISSING: &str = "missing";
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct DeploymentCreate {
     pub name: String,
+    pub register_gateway: Option<bool>,
     pub plaza_model_id: String,
     #[serde(default = "default_source")]
     pub hub_source: String,
@@ -96,6 +97,7 @@ where
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct DeploymentUpdate {
+    pub register_gateway: Option<bool>,
     pub name: Option<String>,
     pub plaza_model_id: Option<String>,
     pub hub_source: Option<String>,
@@ -230,6 +232,7 @@ pub struct DeploymentView {
     pub serve_port: u16,
     pub serve_url_prefix: String,
     /// 统一网关注册状态
+    pub register_gateway: bool,
     pub vrouter_state: String,
     pub vrouter_upstream_id: String,
     pub vrouter_model: String,
@@ -458,6 +461,7 @@ async fn to_view(db: &DatabaseConnection, m: deployment::Model) -> Result<Deploy
         serve_model_name: m.serve_model_name,
         serve_port: access::normalize_serve_port(Some(m.serve_port.max(0) as u64)),
         serve_url_prefix: access::normalize_url_prefix(&m.serve_url_prefix),
+        register_gateway: m.register_gateway,
         vrouter_state: m.vrouter_state,
         vrouter_upstream_id: m.vrouter_upstream_id,
         vrouter_model: m.vrouter_model,
@@ -954,6 +958,7 @@ pub async fn create_deployment(
         serve_api_key: Set(r.serve_api_key),
         serve_port: Set(r.serve_port),
         serve_url_prefix: Set(r.serve_url_prefix),
+        register_gateway: Set(req.register_gateway.unwrap_or(true)),
         vrouter_state: Set("unregistered".to_string()),
         vrouter_upstream_id: Set(String::new()),
         vrouter_model: Set(String::new()),
@@ -1110,6 +1115,9 @@ pub async fn update_deployment(
     am.serve_port = Set(r.serve_port);
     am.serve_url_prefix = Set(r.serve_url_prefix);
     // 本地反代：仅在请求提供时更新（运行态由反代生命周期回写）
+    if let Some(enabled) = req.register_gateway {
+        am.register_gateway = Set(enabled);
+    }
     if let Some(enabled) = req.local_proxy_enabled {
         am.local_proxy_enabled = Set(enabled);
     }
@@ -1956,6 +1964,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert!(created.register_gateway);
         assert!(!created.local_proxy_enabled);
         assert_eq!(created.local_proxy_port, 0);
         assert_eq!(created.local_proxy_active_port, 0);
@@ -1969,6 +1978,7 @@ mod tests {
                 plaza_model_id: card.clone(),
                 hub_source: "hf".into(),
                 node_ids: vec![n1.clone()],
+                register_gateway: Some(false),
                 local_proxy_enabled: true,
                 local_proxy_port: Some(31050),
                 ..Default::default()
@@ -1976,6 +1986,7 @@ mod tests {
         )
         .await
         .unwrap();
+        assert!(!created2.register_gateway);
         assert!(created2.local_proxy_enabled);
         assert_eq!(created2.local_proxy_port, 31050);
 

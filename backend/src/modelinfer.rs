@@ -304,6 +304,11 @@ async fn service_ready(client: &Client, service: &crate::router::ModelinferServi
         .is_ok_and(|response| response.status().is_success())
 }
 
+fn discoverable(row: &Value) -> bool {
+    row["register_gateway"] != false && row["desired_state"] != "stopping"
+        && matches!(row["state"].as_str(), Some("running" | "degraded"))
+}
+
 /// 只发布部署记录存在且实际能访问的模型。
 async fn services(
     client: &Client,
@@ -330,7 +335,7 @@ async fn services(
     let mut result = Vec::new();
     for row in rows
         .iter()
-        .filter(|row| matches!(row["state"].as_str(), Some("running" | "degraded")))
+        .filter(|row| discoverable(row))
         .take(100)
     {
         let id = text(&row["id"], 96).context("missing deployment ID")?;
@@ -340,7 +345,7 @@ async fn services(
         else {
             continue;
         };
-        if access["available"] != true {
+        if access["available"] != true || access["vrouter"]["enabled"] == false {
             continue;
         }
         let Some(base_url) = service_url(access["base_url"].as_str().unwrap_or_default()) else {
@@ -448,6 +453,14 @@ pub async fn decorate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discovery_respects_opt_out_and_old_deployments() {
+        for state in ["running", "degraded"] {
+            assert!(discoverable(&serde_json::json!({"state":state})));
+            assert!(!discoverable(&serde_json::json!({"state":state,"register_gateway":false})));
+            assert!(!discoverable(&serde_json::json!({"state":state,"desired_state":"stopping"})));
+        }
+    }
     #[test]
     fn service_urls_reject_credentials_queries_and_traversal() {
         assert_eq!(

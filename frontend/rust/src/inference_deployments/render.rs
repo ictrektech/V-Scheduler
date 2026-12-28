@@ -626,6 +626,13 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
             r#"inputmode="numeric" pattern="[0-9]{1,5}""#,
         ),
         (
+            "register_gateway",
+            "注册到「模型与上游」的 modelinfer 分组",
+            "Register in Models & Upstreams under modelinfer",
+            "checkbox",
+            "",
+        ),
+        (
             "local_proxy_enabled",
             "开启本地反代",
             "Enable local reverse proxy",

@@ -57,6 +57,11 @@ impl Upstream {
         self.protocol == "anthropic" && !self.api_key.is_empty() && self.auth_mode == UpstreamAuth::Auto
     }
 
+    pub fn is_modelinfer(&self) -> bool {
+        self.source == "modelinfer"
+            || (self.source == "registered" && self.id.starts_with("registered-modelinfer-"))
+    }
+
     pub fn display_prefix(&self) -> String {
         if self.kind == "cloud" {
             if let Ok(url) = reqwest::Url::parse(&self.base_url) {
@@ -266,6 +271,7 @@ impl Default for Routing {
 pub(super) struct Disk {
     pub auto: auto::Config,
     pub version: u32,
+    pub shares: sharing::Shares,
     pub registration_owners: BTreeMap<String,String>,
     #[serde(deserialize_with = "null_default")]
     pub upstreams: Vec<Upstream>,
@@ -298,6 +304,7 @@ pub(super) struct Registry {
     pub resources: Vec<Value>,
     pub services: BTreeMap<String, String>,
     pub builtin_unavailable: std::collections::BTreeSet<String>,
+    pub shares: sharing::Shares,
     pub registration_owners: BTreeMap<String,String>,
 }
 impl Registry {
@@ -309,6 +316,7 @@ impl Registry {
         };
         let mut result = Self {
             auto: disk.auto,
+            shares: disk.shares,
             registration_owners: disk.registration_owners,
             models: disk.models,
             routing: disk.routing,
@@ -351,6 +359,7 @@ impl Registry {
             .collect();
         let disk = Disk {
             version: 2,
+            shares: self.shares.clone(),
             registration_owners: self.registration_owners.clone(),
             auto: self.auto.clone(),
             models: self
@@ -404,6 +413,35 @@ impl Registry {
         }
     }
     pub fn put(&mut self, mut u: Upstream, mut models: Vec<Model>) {
+        // Keep the leased upstream ID (keys, ownership and routing use it).
+        // Both writers hold the registry lock, so either arrival order is safe.
+        if u.is_modelinfer() {
+            // Discovery already sets modelinfer. Keep explicitly named legacy
+            // discovery sources addressable by their existing keys.
+            if u.source == "registered" || u.id.starts_with("modelinfer-") {
+                u.model_prefix = "modelinfer".into();
+            }
+            if u.source == "modelinfer" && self.upstreams.values().any(|old| {
+                old.id != u.id && old.live() && matches!(old.source.as_str(), "registered" | "api")
+                    && (old.id == format!("registered-{}", u.id)
+                        || old.base_url.trim_end_matches('/') == u.base_url.trim_end_matches('/'))
+            }) {
+                self.upstreams.remove(&u.id);
+                self.models.remove(&u.id);
+                return;
+            }
+        }
+        if matches!(u.source.as_str(), "registered" | "api") {
+            let stale: Vec<_> = self.upstreams.values().filter(|old| {
+                old.source == "modelinfer" && (u.id.strip_prefix("registered-") == Some(old.id.as_str())
+                    || old.base_url.trim_end_matches('/') == u.base_url.trim_end_matches('/'))
+            }).map(|old| old.id.clone()).collect();
+            for id in stale {
+                self.upstreams.remove(&id);
+                self.models.remove(&id);
+                self.registered_metadata_defaults.remove(&id);
+            }
+        }
         self.canonicalize_registration_direct(&mut u);
         if u.healthy {self.builtin_unavailable.remove(&u.id);}
         if u.source=="registered" {self.registration_owners.insert(u.id.clone(),u.owner.clone());}
@@ -501,7 +539,12 @@ impl Registry {
     pub fn model_by_id(&self, upstream: &Upstream, requested: &str, identity: &Identity) -> Option<&Model> {
         self.models.get(&upstream.id)?.iter().find(|model| {
             model.visible(upstream, identity)
-                && (model.qualified == requested || self.catalog_id(model, upstream, identity) == requested)
+                && (model.qualified == requested || self.catalog_id(model, upstream, identity) == requested
+                    || (upstream.is_modelinfer()
+                        && requested.strip_prefix("registered/") == Some(model.id.as_str())
+                        && !self.models.iter().any(|(id, rows)| {
+                            id != &upstream.id && rows.iter().any(|m| m.qualified == requested)
+                        })))
         })
     }
     pub fn catalog_ref(&self, upstream_id: &str, requested: &str, identity: &Identity) -> String {

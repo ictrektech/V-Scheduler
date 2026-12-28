@@ -119,7 +119,7 @@ pub(super) fn model_view(r: &Registry, m: &Model, id: &Identity) -> Value {
 
     v
 }
-fn model_views(g: &Gateway, r: &Registry, id: &Identity) -> Vec<Value> {
+pub(super) fn model_views(g: &Gateway, r: &Registry, id: &Identity) -> Vec<Value> {
     let voice_binding = lease::voice_placement_config(g);
     // Management needs every source's own model/settings. Only inference discovery
     // collapses identical qualified IDs into one routable catalog entry.
@@ -940,7 +940,10 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         let r = g.registry.lock().unwrap();
         let mut models = if image_catalog::deployment_only(id) { vec![] } else { model_views(g, &r, id) };
         models.extend(voice.into_iter().chain(image).map(|row| voice_catalog::metadata(&r, id, row)));
-        return Ok(Json(json!({"models":models,"domain_catalog":domains::catalog(&r)})).into_response());
+        let shares = if id.admin && id.vos_user && id.api_key_id.is_none() {
+            sharing::decorate(&r, &mut models)
+        } else { Vec::new() };
+        return Ok(Json(json!({"models":models,"vos_shares":shares,"domain_catalog":domains::catalog(&r)})).into_response());
     }
     if method == "GET" {
         let catalog_readiness = readiness::snapshot(g);
@@ -1010,6 +1013,10 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
         return update_model(g, id, payload);
     }
     if path == "/api/v1/model-routing" && method == "PUT" {
+        if payload.get("vos_shared").is_some() {
+            if payload.get("direct").is_some(){return Err(Failure::new(400,"Choose either vos_shared or direct"));}
+            return sharing::change(g,id,&auto_headers,&payload).await;
+        }
         return model_routing(g, id, &auto_headers, payload).await;
     }
     if path == "/api/v1/registrations" && method == "POST" {

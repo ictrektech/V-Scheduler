@@ -149,7 +149,7 @@ impl<'a> Context<'a> {
                 .unwrap_or_default()
                 .to_owned();
         }
-        if let Some(runtime) = self.runtime.get(id) {
+        if let Some(runtime) = self.runtime.get(id.strip_prefix("registered-").unwrap_or(id)) {
             let node_ids = rows(&runtime["node_ids"]);
             if !node_ids.is_empty() {
                 let mut seen = HashSet::new();
@@ -200,22 +200,8 @@ impl<'a> Context<'a> {
         {
             return Some(("family:ollama".into(), "Ollama".into()));
         }
-        if let Some(engine) = self
-            .runtime
-            .get(id)
-            .and_then(|row| nonempty(&row["engine"]))
-        {
-            let engine = engine.trim();
-            if !engine.is_empty() {
-                let key = engine.to_lowercase();
-                let name = match key.as_str() {
-                    "ollama" => "Ollama",
-                    "vllm" => "vLLM",
-                    "sglang" => "SGLang",
-                    _ => engine,
-                };
-                return Some((format!("family:{key}"), name.into()));
-            }
+        if source == "modelinfer" || (source == "registered" && id.starts_with("registered-modelinfer-")) {
+            return Some(("family:modelinfer".into(), "modelinfer".into()));
         }
         let name = field(&upstream["name"]);
         let legacy_lens = matches!(source, "api" | "registered")

@@ -43,7 +43,7 @@ pub const VISIBILITY_PUBLIC: &str = "public";
 /// 上游 ID 前缀（统一网关生成 `registered-<service_id>`）
 pub const UPSTREAM_ID_PREFIX: &str = "registered-";
 /// 统一网关模型 ID 前缀（主动注册来源）
-pub const MODEL_ID_PREFIX: &str = "registered/";
+pub const MODEL_ID_PREFIX: &str = "modelinfer/";
 /// 认证失败标记（自动重试抑制：`vrouter_last_error` 以该前缀开头时不再自动重试）
 pub const AUTH_ERROR_PREFIX: &str = "认证失败";
 
@@ -325,7 +325,7 @@ impl VrouterClient for RealVrouterClient {
             .and_then(Value::as_array)
             .and_then(|a| a.iter().find_map(Value::as_str))
             .map(|raw| {
-                // 统一网关返回原始模型 id；主动注册来源的对外模型 id 为 `registered/<model>`
+                // 统一网关返回原始模型 id；主动注册来源的对外模型 id 为 `modelinfer/<model>`
                 if raw.starts_with(MODEL_ID_PREFIX) {
                     raw.to_string()
                 } else {
@@ -762,6 +762,9 @@ async fn ensure_registered_with(
     if d.state != "running" || d.desired_state == "stopping" {
         return Ok(d);
     }
+    if !d.register_gateway {
+        return Ok(d);
+    }
     // 认证失败抑制：上次为 401 时不再自动重试（手动注册可清除）
     if d.vrouter_state == state::ERROR && d.vrouter_last_error.starts_with(AUTH_ERROR_PREFIX) {
         return Ok(d);
@@ -798,12 +801,13 @@ async fn ensure_registered_with(
     {
         match client.heartbeat(target, &d.vrouter_upstream_id, ttl).await {
             Ok(HeartbeatOutcome::Ok { .. }) => {
+                let canonical = model_id_of(&model);
                 return set_state(
                     db,
                     d,
                     state::REGISTERED,
                     None,
-                    None,
+                    Some(canonical),
                     Some(time::now_iso()),
                     Some(String::new()),
                 )
@@ -997,7 +1001,7 @@ mod tests {
     fn service_and_model_ids() {
         assert_eq!(service_id_of("abc"), "modelinfer-abc");
         assert_eq!(upstream_id_of("modelinfer-abc"), "registered-modelinfer-abc");
-        assert_eq!(model_id_of("Qwen3.8-27B"), "registered/Qwen3.8-27B");
+        assert_eq!(model_id_of("Qwen3.8-27B"), "modelinfer/Qwen3.8-27B");
     }
 
     #[test]
@@ -1281,6 +1285,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn opt_out_blocks_start_and_renewal() {
+        let db = crate::db::connect("sqlite::memory:").await.unwrap();
+        let id = seed_running(&db).await;
+        let mut row: deployment::ActiveModel = crate::deployments::get_deployment(&db, &id).await.unwrap().into();
+        row.register_gateway = sea_orm::Set(false);
+        sea_orm::ActiveModelTrait::update(row, &db).await.unwrap();
+        let client = MockVrouterClient::new().with_healthz(true);
+        let p = platform_installed();
+        let (_td, cfg) = cfg_with_token();
+        ensure_registered(&db, &p, &client, &cfg, &id).await.unwrap();
+        renew_active(&db, &p, &client, &cfg).await.unwrap();
+        assert!(client.recorded_calls().is_empty());
+    }
+
+    #[tokio::test]
     async fn registers_when_running_public() {
         let db = crate::db::connect("sqlite::memory:").await.unwrap();
         let id = seed_running(&db).await;
@@ -1290,7 +1309,7 @@ mod tests {
         let d = ensure_registered(&db, &p, &client, &cfg, &id).await.unwrap();
         assert_eq!(d.vrouter_state, state::REGISTERED);
         assert_eq!(d.vrouter_upstream_id, format!("registered-modelinfer-{id}"));
-        assert_eq!(d.vrouter_model, "registered/Qwen3.8-27B");
+        assert_eq!(d.vrouter_model, "modelinfer/Qwen3.8-27B");
         assert!(d.vrouter_registered_at.is_some());
         let calls = client.recorded_calls();
         assert!(calls.iter().any(|c| c.contains("register") && c.contains("Qwen3.8-27B")));

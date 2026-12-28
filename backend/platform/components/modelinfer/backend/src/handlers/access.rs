@@ -19,6 +19,7 @@ use crate::vrouter;
 /// 统一网关注册信息（接入配置面板）
 #[derive(Debug, Clone, Serialize)]
 pub struct VrouterInfoVo {
+    pub enabled: bool,
     pub state: String,
     pub upstream_id: String,
     pub model_id: String,
@@ -136,6 +137,7 @@ pub async fn resolve_access_vo(
         web_url: resolved.web_url(),
         sources: resolved.sources.clone(),
         vrouter: VrouterInfoVo {
+            enabled: d.register_gateway,
             state: d.vrouter_state.clone(),
             upstream_id: d.vrouter_upstream_id.clone(),
             model_id: d.vrouter_model.clone(),
@@ -196,6 +198,9 @@ pub async fn register_vrouter(
     Path(id): Path<String>,
 ) -> Result<Json<ResultBody<DeploymentAccessVo>>, ModelinferError> {
     let d = deployments::get_deployment(&state.db, &id).await?;
+    if !d.register_gateway {
+        return Err(ModelinferError::new(crate::error::codes::DEPLOYMENT_STATE_INVALID, "请先编辑部署并启用网关注册"));
+    }
     // 手动注册：清除认证失败抑制标记，允许重试
     if d.vrouter_state == vrouter::state::ERROR
         && d.vrouter_last_error.starts_with(vrouter::AUTH_ERROR_PREFIX)

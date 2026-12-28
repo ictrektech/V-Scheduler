@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::fmt::Write;
 
 const LABELS: &[&str] = &[
+    "分享到 VOS", "如何调用", "自定义协议",
     "配置候选与策略",
     "由所属应用管理",
     "只读",
@@ -396,6 +397,14 @@ fn row(
         .collect::<Vec<_>>()
         .join(" · ");
     write!(name, r#"</div><div class="hint">{domain_names}</div>"#).unwrap();
+    if let Some(target) = model["vos_target"].as_str() {
+        let shared = model["vos_shared"] == true;
+        write!(name, r#"<div class="vos-share-actions"><button type="button" role="switch" aria-checked="{shared}" class="vos-switch" data-gateway-action="setVosShare" data-gateway-args="{}"><span></span>{}</button>"#,
+            esc(&json!([target,!shared]).to_string()),l("分享到 VOS")).unwrap();
+        if shared { name.push_str(&action("openVosShare",&l("如何调用"),json!([target]),"")); }
+        if model["vos_standard"] == false {name.push_str(&pill("warn",&l("自定义协议")));}
+        name.push_str("</div>");
+    }
     if short {
         write!(name, " {}", pill("kind", &l("短名"))).unwrap();
     }

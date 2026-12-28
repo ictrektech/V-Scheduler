@@ -591,8 +591,8 @@
           "method": "PUT",
           "path": "/api/v1/model-routing",
           "auth": "admin",
-          "summary": "设置单个模型直接放行",
-          "desc": "需要 VOS 管理员身份。主节点及其他常规模型使用内部上游 ID、斜线及原生模型 ID。V-Voice 分节点使用目录中的完整 v-voice/<model>@deployment-<id>。direct=true 开启，direct=false 取消。分节点开关仅作用于该部署尚未分配的转写任务，继续校验节点状态、执行器预算及硬资源上限。HTTP 400 为字段无效，403 为权限不足，404 为目标不可用或不存在，500 为保存失败。",
+          "summary": "单模型直接放行或 VOS 分享",
+          "desc": "VOS 管理员使用 Bearer 用户令牌。GET /api/v1/models 返回 models[].vos_target（原样传给 model_id）、vos_shared 和 vos_standard。PUT /api/v1/model-routing 提交 JSON，必填字符串 model_id 和布尔值 vos_shared，不能与 direct 同传。true 开启，false 立即阻止新请求并异步注销。200 仅表示保存成功。轮询 GET 的 vos_shares 数组，按 target 匹配。status 为 pending 等待、active 已注册、offline 模型离线、error:数字 同步失败或 removing 注销中，注销成功后移除。失败时检查 VOS 版本、服务权限和网络。400 参数或端点错误，401 未登录，403 权限不足或模型私有，404 模型不存在，500 保存失败。target、name、qualified、model、service_id、host、base_url、type 为字符串，依次表示目标、上游、限定名、外部模型名、服务 ID、逻辑主机、路径前缀、标准类型（空表示自定义）。enabled 为布尔值，port 为端口整数，paths 和 protocols 为路径和协议字符串数组。console 对象给出 discovery、proxy_field、proxy_auth、service_auth、key_field 和 probe 字符串模板。注册前主机和服务 ID 为空。用专用 Key 请求 GET /vos-model/v1/models 或 POST /vos-model 加 paths 中的路径，按对应推理接口传 model 和输入。401 表示密钥失效，403 表示目标或端点不符，503 表示离线。 需要 VOS 管理员身份。主节点及其他常规模型使用内部上游 ID、斜线及原生模型 ID。V-Voice 分节点使用目录中的完整 v-voice/<model>@deployment-<id>。direct=true 开启，direct=false 取消。分节点开关仅作用于该部署尚未分配的转写任务，继续校验节点状态、执行器预算及硬资源上限。HTTP 400 为字段无效，403 为权限不足，404 为目标不可用或不存在，500 为保存失败。",
           "example": "curl -X PUT \"$GATEWAY/api/v1/model-routing\" -H \"Authorization: Bearer $VOS_TOKEN\" -H \"Content-Type: application/json\" -d '{\"model_id\":\"registered-my-infer/chat-a\",\"direct\":true}'"
         }
       ],

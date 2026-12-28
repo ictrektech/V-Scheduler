@@ -571,3 +571,11 @@ th { background:#f3f6fc;color:#536783;font-weight:650 }
 #modelCallExamples .call-setup { margin:0 0 8px; padding:9px 12px; background:#eef2ff; border-left:3px solid var(--ws-blue,#4054cc); color:#283f78; line-height:1.6; overflow-wrap:anywhere }
 #modelCallExamples pre { margin:0; line-height:1.55; font-size:13px; background:#f3f6fc; color:#1e3256 }
 #modelCallHostHint { color:#905414 }
+.vos-share-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.vos-switch{display:inline-flex;gap:7px;align-items:center;font:inherit;font-size:13px;color:var(--text);background:transparent;border:0;padding:5px 0;cursor:pointer}
+.vos-switch span{width:31px;height:18px;border-radius:12px;background:var(--muted);display:flex;align-items:center;padding:0 3px;box-sizing:border-box}
+.vos-switch span:before{content:"";width:12px;height:12px;border-radius:50%;background:white}
+.vos-switch[aria-checked=true] span{justify-content:flex-end;background:var(--primary)}
+#vosShareDialog{width:min(680px,92vw);max-height:82vh;overflow:auto}
+.vos-share-item{border-top:1px solid var(--border);padding:16px 0;overflow-wrap:anywhere}
+.vos-share-item code,.vos-share-item pre{display:block;white-space:pre-wrap;background:var(--bg);color:var(--text);padding:12px;border-radius:8px;margin:12px 0;font-size:13px;word-break:break-all}

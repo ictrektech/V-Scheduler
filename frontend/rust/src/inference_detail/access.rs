@@ -205,7 +205,7 @@ pub(super) fn render(html: &mut String, state: &State, context: &Value, l: Label
             );
             html.push_str("</dd></div>");
         }
-        let status = field(&access["vrouter"]["state"]);
+        let status = if access["vrouter"]["enabled"] == false { "disabled" } else { field(&access["vrouter"]["state"]) };
         let status_label = match status {
             "registered" => l("已注册", "Registered"),
             "unregistered" => l("未注册", "Unregistered"),
@@ -247,7 +247,7 @@ pub(super) fn render(html: &mut String, state: &State, context: &Value, l: Label
             false,
         );
     }
-    if !comfy {
+    if !comfy && access["vrouter"]["enabled"] != false {
         button(
             html,
             &l("注册到统一网关", "Register with unified gateway"),

@@ -441,6 +441,7 @@ mod tests {
             serve_api_key: Set(String::new()),
             serve_port: Set(8000),
             serve_url_prefix: Set("/v1".into()),
+            register_gateway: Set(true),
             vrouter_state: Set("unregistered".into()),
             vrouter_upstream_id: Set(String::new()),
             vrouter_model: Set(String::new()),

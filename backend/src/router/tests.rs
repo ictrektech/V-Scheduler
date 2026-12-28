@@ -3372,3 +3372,28 @@ async fn token_plan_image_gateway_roundtrip() {
     task.abort();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn modelinfer_registration_keeps_legacy_routes_and_replaces_discovery() {
+    let mut r = Registry::default();
+    let user = principal("alice");
+    let mut discovered = upstream("modelinfer-d1");
+    discovered.source = "modelinfer".into();
+    let mut active = upstream("registered-modelinfer-d1");
+    active.source = "registered".into();
+    active.model_prefix = "registered".into();
+    active.base_url = "http://new-host/v1".into();
+    r.put(discovered.clone(), vec![model("echo")]);
+    r.put(active.clone(), vec![model("echo")]);
+    r.put(discovered, vec![model("echo")]);
+    assert_eq!(r.upstreams.len(), 1);
+    assert_eq!(r.list_models(&user)[0].qualified, "modelinfer/echo");
+    for name in ["registered/echo", "modelinfer/echo"] {
+        assert_eq!(r.acquire(name, "/chat/completions", "", &user).unwrap().0.id, active.id);
+    }
+    let mut other = upstream("registered-other");
+    other.source = "registered".into();
+    other.model_prefix = "registered".into();
+    r.put(other.clone(), vec![model("echo")]);
+    assert_eq!(r.acquire("registered/echo", "/chat/completions", "", &user).unwrap().0.id, other.id);
+}

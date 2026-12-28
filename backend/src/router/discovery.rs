@@ -117,19 +117,7 @@ pub(crate) fn sync_modelinfer(services: Vec<ModelinferService>) {
             source: "modelinfer".into(),
             ..Default::default()
         };
-        // An explicit registration or administrator upstream for the same
-        // service keeps precedence; discovery only fills the gap.
-        let duplicate = r.upstreams.values().any(|old| {
-            old.id != id
-                && ["api", "registered"].contains(&old.source.as_str())
-                && old.base_url.trim_end_matches('/')
-                    == upstream.base_url.trim_end_matches('/')
-        });
-        if duplicate {
-            r.upstreams.remove(&id);
-            r.models.remove(&id);
-            continue;
-        }
+        // Registry::put handles both discovery-first and registration-first ordering.
         let model = Model {
             id: service.model,
             kind: "chat".into(),

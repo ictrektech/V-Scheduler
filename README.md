@@ -1040,3 +1040,28 @@ The 90-day VOS consent option remembers approval for this browser, account and a
 从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。
 
 Open V-Scheduler in VAI Space and review the VOS consent prompt. Only one request stays pending. Use the window title to switch pages. After cancellation, choose Retry connection. APIs and permissions are unchanged.
+
+## 模型卡片部署注册
+
+在「推理部署 → 新建部署 → 服务接入」默认勾选注册。启动后到「模型与上游」查看 modelinfer 分组。所有推理引擎共用该组，每个部署保留独立上游。模型名使用 modelinfer/接入模型名，旧调用仍可用 registered/接入模型名。若另有同名普通注册服务，旧名称优先指向该服务。停止部署后可编辑并取消勾选，再启动时不会注册或被自动发现。注册失败不影响推理启动，请在详情核对节点和服务地址后重试。
+
+管理员使用 VOS Bearer 令牌，在 /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime 下以 JSON 提交 POST /deployments 或 PUT /deployments/{id}。可选布尔字段 register_gateway 省略或为 null 时，创建默认 true，编辑保留原值。列表和详情返回该字段，GET /deployments/{id}/access 返回 vrouter.enabled。关闭时 POST /deployments/{id}/vrouter/register 返回 20720，请先编辑启用。重复发现按部署 ID 或服务地址去重。
+
+## VOS 模型分享 / Sharing models through VOS
+
+在「模型与上游」对单个模型开启「分享到 VOS」，点「如何调用」查看状态及命令。分享默认关闭，会消耗设备资源或上游额度。设备全部绑定账户默认可见，可在 VOS 服务限制用户和组。V-Scheduler 使用应用身份注册，无需另登录 Console。用绑定账户请求 Console GET /api/services，按 service_id 查找服务，使用 proxy-url 和用户 PAT 访问代理，使用 config.api-key 访问该模型。仅在可信网络使用明文代理。标准模型也可在聚合平台启用后使用别名和平台 Key。自定义类型走代理。
+
+VOS 管理员使用 Bearer 用户令牌。GET /api/v1/models 返回 models[].vos_target（原样传给 model_id）、vos_shared 和 vos_standard。PUT /api/v1/model-routing 提交 JSON，必填字符串 model_id 和布尔值 vos_shared，不能与 direct 同传。true 开启，false 立即阻止新请求并异步注销。200 仅表示保存成功。轮询 GET 的 vos_shares 数组，按 target 匹配。status 为 pending 等待、active 已注册、offline 模型离线、error:数字 同步失败或 removing 注销中，注销成功后移除。失败时检查 VOS 版本、服务权限和网络。400 参数或端点错误，401 未登录，403 权限不足或模型私有，404 模型不存在，500 保存失败。
+
+target、name、qualified、model、service_id、host、base_url、type 为字符串，依次表示目标、上游、限定名、外部模型名、服务 ID、逻辑主机、路径前缀、标准类型（空表示自定义）。enabled 为布尔值，port 为端口整数，paths 和 protocols 为路径和协议字符串数组。console 对象给出 discovery、proxy_field、proxy_auth、service_auth、key_field 和 probe 字符串模板。注册前主机和服务 ID 为空。用专用 Key 请求 GET /vos-model/v1/models 或 POST /vos-model 加 paths 中的路径，按对应推理接口传 model 和输入。401 表示密钥失效，403 表示目标或端点不符，503 表示离线。
+
+In Models & Upstreams, turn on Share via VOS for one model and select How to call for status and commands. Sharing is off by default and consumes device resources or upstream quota. All linked device accounts have access by default. Restrict users and groups in VOS Services. Registration uses the app identity. No Console login in V-Scheduler is required. With a linked account use Console GET /api/services, match service_id, use proxy-url and your user PAT for the proxy and config.api-key for the model. Use plaintext proxies only on trusted networks. For standard models you may enable the aggregation platform alias and use its key. Use the proxy for custom types.
+
+Use a VOS administrator user Bearer token. GET /api/v1/models returns models[].vos_target (pass unchanged as model_id), vos_shared and vos_standard. PUT /api/v1/model-routing takes JSON with required string model_id and boolean vos_shared instead of direct. true enables sharing. false immediately blocks new calls and queues removal. HTTP 200 confirms the saved choice. Poll vos_shares in GET by target. status is pending, active (registered), offline (model unavailable), error:number (check VOS version, service permission and network) or removing until removed. Errors include 400 invalid parameters or endpoint, 401 unauthenticated, 403 forbidden or private model, 404 missing model and 500 save failed.
+
+String fields target, name, qualified, model, service_id, host, base_url and type identify the route, upstream, qualified name, external model ID, service, logical host, path prefix and standard type (empty for custom). enabled is boolean, port is an integer and paths and protocols are string arrays. console contains string templates discovery, proxy_field, proxy_auth, service_auth, key_field and probe. Host and service ID start empty. With the service key use GET /vos-model/v1/models or POST /vos-model plus an advertised path with model and its normal inference inputs. 401 means invalid key, 403 wrong model or path and 503 offline.
+
+```sh
+curl -fsS "$GATEWAY/api/v1/models" -H "Authorization: Bearer $VOS_TOKEN"
+curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"REPLACE_WITH_VOS_TARGET","vos_shared":true}'
+```

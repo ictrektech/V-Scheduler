@@ -12,6 +12,7 @@ mod anthropic_bridge;
 mod bridge;
 mod browser_session;
 mod discovery;
+mod sharing;
 pub(crate) use discovery::ml_model_ids;
 mod domains;
 mod jobs;
@@ -356,6 +357,7 @@ pub(crate) async fn start(
     let router = Router::new().fallback(handle).with_state(state.clone());
     let socket = tokio::net::TcpListener::bind(&listen).await?;
     let mut background = discovery::start(state.clone());
+    background.push(sharing::start(state.clone()));
     background.push(models_dev::start(state.clone()));
     background.push(residency::start(state.clone()));
     background.extend(preload::start(state.clone()));
@@ -421,6 +423,7 @@ fn matches_path(pattern: &str, path: &str) -> bool {
 }
 async fn dispatch(g: Arc<Gateway>, mut request: Request) -> Api<Response> {
     let path = request.uri().path().to_string();
+    if path.starts_with("/vos-model/") { return sharing::forward(g,request).await; }
     if path == "/healthz" {
         return Ok((StatusCode::OK, "ok").into_response());
     }

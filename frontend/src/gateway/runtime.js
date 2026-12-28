@@ -37,7 +37,7 @@ const catalogOperation=browserOperation(options.browserRust,'gateway_catalog_vie
 const catalogLabels=catalogOperation(JSON.stringify({operation:'labels'}));
 const circuitTime=upstream=>upstream.status?.circuit_open_until?new Date(upstream.status.circuit_open_until).toLocaleTimeString():'';
 const catalogActions=new Set(['deploymentSpeed','deploymentBudget','deploymentRestore','deploymentDirect','openModelDialog','openModelDomains','openModelKey','openRouting','setDeploymentDirect',
- 'setModelDirect','openBudgetDialog','restoreBudget','tryModel','openModelCall','openModelSpeed','openAutoRouting',
+ 'setModelDirect','setVosShare','openVosShare','openBudgetDialog','restoreBudget','tryModel','openModelCall','openModelSpeed','openAutoRouting',
  'openUpstreamDialog','refreshUpstream','deleteUpstream','unregisterService','openWeightManagement']);
 
 const {groupCatalog, sourceLabel, catalogNodeNames} = modelCatalog(options.browserRust);
@@ -235,6 +235,7 @@ const app = {
         ...this.state,
         status,
         models: models.models,
+        vosShares: models.vos_shares || [],
         domainCatalog: models.domain_catalog || [],
         upstreams: upstreams.upstreams,
         playgroundRoutes: playground({operation:'catalog',models:models.models,upstreams:upstreams.upstreams}),
@@ -580,6 +581,9 @@ const app = {
       admin:this.state.status?.is_admin===true,open_groups:[...this.catalogOpen],open_actions:[...this.catalogActionOpen],
     }));
     $('catalogCount').textContent=view.count;
+    const shares=$('vosShareList');
+    if(shares){shares.hidden=!this.state.vosShares?.length;shares.onclick=()=>this.openVosShare('');}
+    if($('vosShareDialog')?.open)this.renderVosShare();
     if(this.lastCatalogMarkup!==view.html){
       $('modelsTable').innerHTML=view.html;
       this.lastCatalogMarkup=view.html;
@@ -870,6 +874,78 @@ const app = {
     }
   },
 
+  async setVosShare(target, enabled) {
+    const zh=VRouterI18n.locale.startsWith("zh");
+    if(enabled&&!this.state.vosShares.some(s=>s.target===target&&s.enabled)&&!confirm(zh?
+      "允许此设备有权限的绑定账户通过 Console 调用此模型？调用会消耗设备资源或上游额度。VOS 默认允许设备上的所有绑定账户，可在 VOS 服务中限制用户和组。":
+      "Allow linked accounts to call this model through Console? Calls use device or provider quota. VOS allows all linked device accounts by default. Restrict users or groups in VOS Services."))return;
+    try{
+      this.shareSequence=(this.shareSequence||0)+1;
+      await this.api("PUT","/api/v1/model-routing",{model_id:target,vos_shared:enabled});
+      await this.refresh();
+      this.openVosShare(target);
+    }catch(e){this.toast(e.message);}
+  },
+  openVosShare(target) {
+    const dialog=$('vosShareDialog');
+    dialog.dataset.target=target||'';
+    this.renderVosShare();
+    if(!dialog.open)dialog.showModal();
+    clearTimeout(this.shareTimer);
+    const poll=async (left)=>{
+      if(!dialog.open||!left||!this.state.vosShares.some(s=> (!target||s.target===target)&&['pending','removing'].includes(s.status)))return;
+      const seq=this.shareSequence;
+      try{
+        const result=await this.api('GET','/api/v1/models');
+        if(seq!==this.shareSequence||!dialog.open)return;
+        this.state.vosShares=result.vos_shares||[];
+        this.renderVosShare();
+      }catch{ /* Keep the retry controls available during reconnect. */ }
+      if(seq===this.shareSequence)this.shareTimer=setTimeout(()=>poll(left-1),3000);
+    };
+    this.shareSequence=(this.shareSequence||0)+1;
+    this.shareTimer=setTimeout(()=>poll(20),1500);
+  },
+  renderVosShare(){
+    const zh=VRouterI18n.locale.startsWith('zh'), t=(cn,en)=>zh?cn:en;
+    const dialog=$('vosShareDialog'), target=dialog.dataset.target;
+    const list=(this.state.vosShares||[]).filter(s=>!target||s.target===target);
+    const key=JSON.stringify([target,zh,list]);
+    if(dialog.dataset.rendered===key)return;
+    dialog.dataset.rendered=key;
+    const body=$('vosShareBody');body.replaceChildren();
+    const add=(parent,tag,label,css='')=>{const el=document.createElement(tag);el.textContent=label;el.className=css;parent.append(el);return el;};
+    const btn=(p,label,click)=>{const b=add(p,'button',label,'btn');b.type='button';b.onclick=click;};
+    if(!list.length)add(body,'p',t('没有已分享的模型。','No shared models.'));
+    for(const s of list){
+      const box=add(body,'section','','vos-share-item');
+      add(box,'strong',s.qualified);
+      const active=s.status==='active';
+      const status=s.status==='offline'?t('模型离线，恢复后自动重连','Offline. Sharing resumes when the model returns.'):active?t('已向 VOS 注册','Registered with VOS'):s.status==='pending'?t('等待 VOS 确认','Waiting for VOS'):s.status==='removing'?t('本机已关闭，正在注销','Blocked locally, unregistering'):t('注册失败，请核对 VOS 版本、权限及网络 ','Registration failed. Check VOS version, permissions and network ')+s.status;
+      add(box,'div',s.name+' · '+status,'hint');
+      if(!s.type)add(box,'p',t('自定义协议，可通过 Console 代理调用，聚合平台暂无对应类型。','Custom protocol. Use the Console proxy. No matching aggregation profile.'));
+      const actions=add(box,'div','','vos-share-actions');
+      if(s.enabled)btn(actions,t('关闭分享','Stop sharing'),()=>this.setVosShare(s.target,false));
+      if(!active){btn(actions,t('刷新状态','Refresh status'),()=>this.refresh());if(s.enabled)btn(actions,t('重试','Retry'),()=>this.setVosShare(s.target,true));continue;}
+      add(box,'code',s.service_id);
+      add(box,'p',t('使用已绑定的账户打开 Console → 服务，按上方服务 ID 查找。在配置中获取该服务的 api-key。无需在 V-Scheduler 登录 Console。','Open Console → Services with your linked account. Find this service ID and get its api-key from the configuration. No Console sign-in here is needed.'));
+      if(s.type)add(box,'p',t('聚合平台 → 模型广场 → 设备模型，启用并设置别名。用聚合平台 API Key 和别名调用。','In the aggregation platform, enable the device model in the marketplace. Call its alias with your aggregation API key.'));
+      add(box,'p',t('直连代理时，用 Console 返回的 proxy-url 设置 VOS_PROXY，用户 PAT 设置 CONSOLE_PAT，服务专用 Key 设置 SERVICE_KEY。明文代理仅用于可信网络。','For proxy calls set VOS_PROXY from Console proxy-url, CONSOLE_PAT to a user PAT and SERVICE_KEY to the service api-key. Use plaintext proxies only on trusted networks.'));
+      const url='http://'+s.host+':'+s.port+s.base_url;
+      const curl='curl --noproxy "" --proxy "$VOS_PROXY" --proxy-header "Proxy-Authorization: Bearer $CONSOLE_PAT" -H "Authorization: Bearer $SERVICE_KEY" ';
+      const command=[curl+'"'+url+'/v1/models"'];
+      for(const path of s.paths){
+        const name=s.model;
+        const data=({'/v1/chat/completions':{messages:[{role:'user',content:'Hello'}]},'/v1/responses':{input:'Hello'},'/v1/messages':{max_tokens:64,messages:[{role:'user',content:'Hello'}]},'/v1/embeddings':{input:'Hello'},'/v1/rerank':{query:'Hello',documents:['Hello','World']},'/v1/images/generations':{prompt:'A blue sky'},'/v1/videos/generations':{prompt:'A blue sky'},'/v1/audio/speech':{input:'Hello',voice:'alloy'}})[path];
+        const upload=path==='/v1/images/edits'?' -F image=@image.png -F prompt=Sunset':path==='/v1/audio/transcriptions'?' -F file=@audio.wav':'';
+        const body=upload?'-F model='+name+upload:data?"-H 'Content-Type: application/json' -d '"+JSON.stringify({model:name,...data})+"'":"-H 'Content-Type: application/json' --data-binary @request.json";
+        command.push(curl+'"'+url+path+'" '+body+(path==='/v1/audio/speech'?' -o audio.mp3':''));
+      }
+      add(box,'p','model = '+s.model+' · '+(s.protocols.join(', ')||'HTTP'));
+      add(box,'pre',command.join('\n\n'));
+      btn(box,t('复制调用示例','Copy examples'),()=>this.copyText(command.join('\n\n')));
+    }
+  },
   async setModelDirect(upstreamId, native, direct) {
     try {
       const saved = await this.api("PUT", "/api/v1/model-routing", { model_id: `${upstreamId}/${native}`, direct });
