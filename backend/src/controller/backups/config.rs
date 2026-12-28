@@ -62,7 +62,7 @@ const DIRS: &[&str] = &[
     "/var/lib/vos-cluster-manager",
 ];
 fn allowed(p: &FsPath) -> bool {
-    FILES.iter().any(|s| p == FsPath::new(s))
+    p == FsPath::new("/gateway-data/speed-history.json") || FILES.iter().any(|s| p == FsPath::new(s))
         || DIRS.iter().any(|s| {
             p.strip_prefix(s).is_ok_and(|r| {
                 r.components().next().is_some()
@@ -186,6 +186,12 @@ pub(super) async fn collect(db: &PgPool, o: &Options, j: &Job) -> Result<Value> 
         }
         use base64::Engine;
         snapshot["files"][name] = json!(base64::engine::general_purpose::STANDARD.encode(data));
+        j.done();
+    }
+    if let Some(history) = crate::router::gateway_speed_snapshot() {
+        use base64::Engine;
+        j.begin("speed-history");
+        snapshot["files"]["/gateway-data/speed-history.json"] = json!(base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&history)?));
         j.done();
     }
     Ok(snapshot)

@@ -579,3 +579,8 @@ th { background:#f3f6fc;color:#536783;font-weight:650 }
 #vosShareDialog{width:min(680px,92vw);max-height:82vh;overflow:auto}
 .vos-share-item{border-top:1px solid var(--border);padding:16px 0;overflow-wrap:anywhere}
 .vos-share-item code,.vos-share-item pre{display:block;white-space:pre-wrap;background:var(--bg);color:var(--text);padding:12px;border-radius:8px;margin:12px 0;font-size:13px;word-break:break-all}
+
+.vos-binding:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;margin:12px 0;border:1px solid var(--border);border-radius:12px;background:var(--bg)}
+#vosBindingInfo{flex:1 1 260px;overflow-wrap:anywhere}
+#vosBindingNote{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.55}
+.vos-switch:disabled{opacity:.58;cursor:not-allowed}

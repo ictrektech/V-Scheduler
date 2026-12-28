@@ -236,6 +236,7 @@ const app = {
         status,
         models: models.models,
         vosShares: models.vos_shares || [],
+        vosBinding: models.vos_binding,
         domainCatalog: models.domain_catalog || [],
         upstreams: upstreams.upstreams,
         playgroundRoutes: playground({operation:'catalog',models:models.models,upstreams:upstreams.upstreams}),
@@ -581,6 +582,11 @@ const app = {
       admin:this.state.status?.is_admin===true,open_groups:[...this.catalogOpen],open_actions:[...this.catalogActionOpen],
     }));
     $('catalogCount').textContent=view.count;
+    const binding=this.state.vosBinding;
+    $('vosBinding').hidden=!binding;
+    $('vosBindingTitle').textContent=binding?'VOS · '+binding.username+'  /  Console · '+(binding.account||'—'):'';
+    $('vosBindingNote').textContent=this.bindingNote();
+    $('vosBindingRefresh').onclick=()=>this.refresh();
     const shares=$('vosShareList');
     if(shares){shares.hidden=!this.state.vosShares?.length;shares.onclick=()=>this.openVosShare('');}
     if($('vosShareDialog')?.open)this.renderVosShare();
@@ -874,7 +880,20 @@ const app = {
     }
   },
 
+  bindingNote(){
+    const zh=VRouterI18n.locale.startsWith('zh');
+    const notes={
+      builtin_admin:['内置 admin 不能绑定 Console，也不能开启分享。请在 VOS 用户管理中为其他管理员绑定在线账号，再用该用户登录。已有分享仍可关闭。','The built-in admin cannot link Console or start sharing. Link a different administrator in VOS user management, then sign in as that user. You can still stop existing shares.'],
+      unbound:['当前用户未绑定 Console。请在 VOS 用户管理中绑定在线账号，再刷新绑定。开启分享需要管理员权限。','No Console account linked. Link an online account in VOS user management, then refresh. Sharing requires administrator access.'],
+      expired:['在线账号授权已过期。请在 VOS 重新登录在线账号，再刷新绑定。','Online authorization expired. Sign in again in VOS and refresh.'],
+      admin_required:['已绑定。开启分享需要 VOS 管理员权限。','Account linked. Sharing requires VOS administrator access.'],
+      bound:['已绑定。分享默认对设备的所有已绑定用户开放，可在 VOS 服务中限制访问范围。','Linked. All linked device users have access by default. Restrict access in VOS Services.'],
+      unavailable:['无法核实当前用户的绑定，暂不能开启分享。请检查 VOS 登录状态并刷新绑定。','Unable to verify the account. Check your VOS session and refresh before sharing.']
+    };
+    return (notes[this.state.vosBinding?.status]||notes.unavailable)[zh?0:1];
+  },
   async setVosShare(target, enabled) {
+    if(enabled&&!this.state.vosBinding?.can_enable){this.toast(this.bindingNote());return;}
     const zh=VRouterI18n.locale.startsWith("zh");
     if(enabled&&!this.state.vosShares.some(s=>s.target===target&&s.enabled)&&!confirm(zh?
       "允许此设备有权限的绑定账户通过 Console 调用此模型？调用会消耗设备资源或上游额度。VOS 默认允许设备上的所有绑定账户，可在 VOS 服务中限制用户和组。":
@@ -884,7 +903,7 @@ const app = {
       await this.api("PUT","/api/v1/model-routing",{model_id:target,vos_shared:enabled});
       await this.refresh();
       this.openVosShare(target);
-    }catch(e){this.toast(e.message);}
+    }catch(e){this.toast(e.message);if(enabled)await this.refresh();}
   },
   openVosShare(target) {
     const dialog=$('vosShareDialog');
@@ -910,12 +929,17 @@ const app = {
     const zh=VRouterI18n.locale.startsWith('zh'), t=(cn,en)=>zh?cn:en;
     const dialog=$('vosShareDialog'), target=dialog.dataset.target;
     const list=(this.state.vosShares||[]).filter(s=>!target||s.target===target);
-    const key=JSON.stringify([target,zh,list]);
+    const binding=this.state.vosBinding;
+    const key=JSON.stringify([target,zh,list,binding]);
     if(dialog.dataset.rendered===key)return;
     dialog.dataset.rendered=key;
     const body=$('vosShareBody');body.replaceChildren();
     const add=(parent,tag,label,css='')=>{const el=document.createElement(tag);el.textContent=label;el.className=css;parent.append(el);return el;};
     const btn=(p,label,click)=>{const b=add(p,'button',label,'btn');b.type='button';b.onclick=click;};
+    if(binding){
+      add(body,'strong','VOS · '+binding.username+'  /  Console · '+(binding.account||'—'));
+      add(body,'p',this.bindingNote(),'hint');
+    }
     if(!list.length)add(body,'p',t('没有已分享的模型。','No shared models.'));
     for(const s of list){
       const box=add(body,'section','','vos-share-item');
@@ -926,9 +950,9 @@ const app = {
       if(!s.type)add(box,'p',t('自定义协议，可通过 Console 代理调用，聚合平台暂无对应类型。','Custom protocol. Use the Console proxy. No matching aggregation profile.'));
       const actions=add(box,'div','','vos-share-actions');
       if(s.enabled)btn(actions,t('关闭分享','Stop sharing'),()=>this.setVosShare(s.target,false));
-      if(!active){btn(actions,t('刷新状态','Refresh status'),()=>this.refresh());if(s.enabled)btn(actions,t('重试','Retry'),()=>this.setVosShare(s.target,true));continue;}
+      if(!active){btn(actions,t('刷新状态','Refresh status'),()=>this.refresh());if(s.enabled&&binding?.can_enable)btn(actions,t('重试','Retry'),()=>this.setVosShare(s.target,true));continue;}
       add(box,'code',s.service_id);
-      add(box,'p',t('使用已绑定的账户打开 Console → 服务，按上方服务 ID 查找。在配置中获取该服务的 api-key。无需在 V-Scheduler 登录 Console。','Open Console → Services with your linked account. Find this service ID and get its api-key from the configuration. No Console sign-in here is needed.'));
+      add(box,'p',t('有访问权限的在线账号可打开 Console → 服务，按上方服务 ID 查找。在配置中获取该服务的 api-key。无需在 V-Scheduler 登录 Console。','Open Console → Services with an authorized linked account. Find this service ID and get its api-key from the configuration. No Console sign-in here is needed.'));
       if(s.type)add(box,'p',t('聚合平台 → 模型广场 → 设备模型，启用并设置别名。用聚合平台 API Key 和别名调用。','In the aggregation platform, enable the device model in the marketplace. Call its alias with your aggregation API key.'));
       add(box,'p',t('直连代理时，用 Console 返回的 proxy-url 设置 VOS_PROXY，用户 PAT 设置 CONSOLE_PAT，服务专用 Key 设置 SERVICE_KEY。明文代理仅用于可信网络。','For proxy calls set VOS_PROXY from Console proxy-url, CONSOLE_PAT to a user PAT and SERVICE_KEY to the service api-key. Use plaintext proxies only on trusted networks.'));
       const url='http://'+s.host+':'+s.port+s.base_url;

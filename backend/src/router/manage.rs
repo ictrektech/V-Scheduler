@@ -935,15 +935,16 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
     }
     if path=="/api/v1/auto-routing" && method=="GET" { return Ok(Json(auto::configuration(g,id)?).into_response()); }
     if path == "/api/v1/models" && method == "GET" {
-        let (voice, image) = tokio::join!(voice_catalog::models(g, id, request.headers()),
-            image_catalog::models(g, id, request.headers()));
+        let (voice, image, binding) = tokio::join!(voice_catalog::models(g, id, request.headers()),
+            image_catalog::models(g, id, request.headers()), sharing::binding(g,id,request.headers()));
         let r = g.registry.lock().unwrap();
         let mut models = if image_catalog::deployment_only(id) { vec![] } else { model_views(g, &r, id) };
         models.extend(voice.into_iter().chain(image).map(|row| voice_catalog::metadata(&r, id, row)));
         let shares = if id.admin && id.vos_user && id.api_key_id.is_none() {
+            for m in &mut models {m["vos_can_enable"]=json!(binding["can_enable"]==true);}
             sharing::decorate(&r, &mut models)
         } else { Vec::new() };
-        return Ok(Json(json!({"models":models,"vos_shares":shares,"domain_catalog":domains::catalog(&r)})).into_response());
+        return Ok(Json(json!({"models":models,"vos_shares":shares,"vos_binding":binding,"domain_catalog":domains::catalog(&r)})).into_response());
     }
     if method == "GET" {
         let catalog_readiness = readiness::snapshot(g);
@@ -969,9 +970,18 @@ pub(super) async fn handle(g: &Arc<Gateway>, id: &Identity, request: Request) ->
                 } else {
                     &find(&upstream, &model).ok_or_else(|| Failure::new(404, "model not found"))?.id
                 };
-                let mut response = Json(g.usage.lock().unwrap().speed(&upstream, native, |p|
-                    find(text(p, "upstream_id"), text(p, "model")).is_some()
-                )).into_response();
+                let alias = |key: &str| {
+                    if key.starts_with("registered-modelinfer-") { Some(key[11..].to_owned()) }
+                    else if key.starts_with("modelinfer-") { Some(format!("registered-{key}")) }
+                    else { None }
+                };
+                let usage = g.usage.lock().unwrap();
+                let result = if upstream=="auto" && native=="auto" { usage.speed(&upstream, native, |p| {
+                    let u=text(p,"upstream_id");
+                    let m=text(p,"model");
+                    find(u,m).is_some() || alias(u).is_some_and(|a|r.upstreams.get(&a).is_some_and(|x|x.is_modelinfer()) && find(&a,m).is_some())
+                }) } else { usage.upstream_speed(&r.upstreams[&upstream],native) };
+                let mut response = Json(result).into_response();
                 response.headers_mut().insert("cache-control", "private, no-store".parse().unwrap());
                 return Ok(response);
             },

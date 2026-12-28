@@ -170,6 +170,81 @@ impl Share {
         "config":self.config(),"endpoints":[{"name":"api","protocol":"tcp","port":port(),"target-host":"127.0.0.1"}],"lease":{"ttl-seconds":120}})
     }
 }
+// Inspect only the authenticated user's binding. Never request the device-wide
+// account list, expose the token pool, or trust account names in a PUT body.
+fn binding_view(id: &Identity, detail: &Value) -> Value {
+    let username = id.username.trim();
+    let builtin = username.eq_ignore_ascii_case("admin") || id.owner.eq_ignore_ascii_case("admin");
+    let verified = detail["code"] == 0
+        && !username.is_empty()
+        && (detail["data"]["username"] == username
+            || (detail["data"]["username"].is_null() && detail["data"]["user_id"] == id.owner))
+        && (detail["data"]["user_id"] == id.owner || id.owner == username);
+    let d = &detail["data"];
+    let bound = verified && d["bound"] == true;
+    let account = if bound {
+        ["casdoor_name", "casdoor_email"]
+            .iter()
+            .map(|k| text(d, k).trim())
+            .find(|v| !v.is_empty())
+            .unwrap_or("")
+    } else {
+        ""
+    };
+    let status = if builtin || (verified && d["username"] == "admin") {
+        "builtin_admin"
+    } else if !verified {
+        "unavailable"
+    } else if d["bound"] == false {
+        "unbound"
+    } else if account.is_empty() {
+        "unavailable"
+    } else if d["token_state"] == "expired" {
+        "expired"
+    } else if !matches!(d["token_state"].as_str(), Some("ok" | "degraded")) {
+        "unavailable"
+    } else if !id.admin {
+        "admin_required"
+    } else {
+        "bound"
+    };
+    json!({"username":username,"account":account,"status":status,"can_enable":status=="bound" && id.admin && id.vos_user && id.api_key_id.is_none()})
+}
+pub(super) async fn binding(g: &Gateway, id: &Identity, h: &HeaderMap) -> Value {
+    if !id.vos_user || id.api_key_id.is_some() {
+        return Value::Null;
+    }
+    let fallback = binding_view(id, &Value::Null);
+    if fallback["status"] == "builtin_admin" {
+        return fallback;
+    }
+    let Some(token) = crate::identity::bearer(h) else {
+        return fallback;
+    };
+    let Some(url) = auth::userinfo()
+        .and_then(|s| reqwest::Url::parse(&s).ok())
+        .and_then(|u| u.join("/v1000/me/detail").ok())
+    else {
+        return fallback;
+    };
+    let Ok(response) = g
+        .client
+        .get(url)
+        .bearer_auth(token)
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+    else {
+        return fallback;
+    };
+    if !response.status().is_success() {
+        return fallback;
+    }
+    match read_json(response, 1 << 20).await {
+        Ok(v) => binding_view(id, &v),
+        Err(_) => fallback,
+    }
+}
 pub(super) fn decorate(r: &Registry, rows: &mut [Value]) -> Vec<Value> {
     for row in rows.iter_mut().filter(|m| m["kind"] != "service") {
         let key = target(row);
@@ -192,6 +267,16 @@ pub(super) async fn change(
         .as_bool()
         .ok_or_else(|| Failure::new(400, "vos_shared must be boolean"))?;
     let key = text(p, "model_id");
+    if enabled {
+        let b = binding(g, id, h).await;
+        if b["can_enable"] != true {
+            let reason = text(&b, "status");
+            return Err(Failure::new(
+                if reason == "unavailable" { 503 } else { 403 },
+                format!("VOS sharing blocked: {reason}"),
+            ));
+        }
+    }
     let extra = if enabled {
         let (mut a, b) = tokio::join!(
             voice_catalog::models(g, id, h),
@@ -485,6 +570,33 @@ pub(super) async fn forward(g: Arc<Gateway>, mut req: Request) -> Api<Response> 
 mod tests {
     use super::*;
     #[test]
+    fn only_bound_non_builtin_administrators_can_share() {
+        let mut id = Identity {
+            username: "alice".into(),
+            owner: "42".into(),
+            admin: true,
+            vos_user: true,
+            ..Default::default()
+        };
+        let mut d = json!({"code":0,"data":{"user_id":"42","username":"alice","bound":true,"casdoor_name":"console-alice","token_state":"ok","extra":"sensitive"}});
+        let v = binding_view(&id, &d);
+        assert_eq!(v["can_enable"], true);
+        assert_eq!(v["account"], "console-alice");
+        assert!(!v.to_string().contains("sensitive"));
+        id.admin = false;
+        assert_eq!(binding_view(&id, &d)["status"], "admin_required");
+        id.admin = true;
+        d["data"]["token_state"] = json!("expired");
+        assert_eq!(binding_view(&id, &d)["status"], "expired");
+        d["data"]["bound"] = json!(false);
+        assert_eq!(binding_view(&id, &d)["status"], "unbound");
+        assert_eq!(binding_view(&id, &d)["account"], "");
+        d["data"]["user_id"] = json!("other");
+        assert_eq!(binding_view(&id, &d)["status"], "unavailable");
+        id.username = "admin".into();
+        assert_eq!(binding_view(&id, &d)["status"], "builtin_admin");
+    }
+    #[test]
     fn protocol_map_and_isolation() {
         for (path, kind) in [
             ("chat_completions", "chat_text"),
@@ -587,6 +699,20 @@ mod tests {
         let response = forward(g.clone(), valid).await.unwrap();
         assert_eq!(response.status(), 200);
         server.abort();
+        let builtin = Identity {
+            admin: true,
+            vos_user: true,
+            username: "admin".into(),
+            ..Default::default()
+        };
+        let forged = json!({"model_id":key,"vos_shared":true,"can_enable":true,"account":"alice"});
+        assert_eq!(
+            change(&g, &builtin, &HeaderMap::new(), &forged)
+                .await
+                .unwrap_err()
+                .status,
+            403
+        );
         let off = json!({"model_id":key,"vos_shared":false});
         assert_eq!(
             change(&g, &Identity::default(), &HeaderMap::new(), &off)

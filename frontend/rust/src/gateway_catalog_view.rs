@@ -399,7 +399,10 @@ fn row(
     write!(name, r#"</div><div class="hint">{domain_names}</div>"#).unwrap();
     if let Some(target) = model["vos_target"].as_str() {
         let shared = model["vos_shared"] == true;
-        write!(name, r#"<div class="vos-share-actions"><button type="button" role="switch" aria-checked="{shared}" class="vos-switch" data-gateway-action="setVosShare" data-gateway-args="{}"><span></span>{}</button>"#,
+        let disabled = if !shared && model["vos_can_enable"] != true {
+            r#" disabled aria-describedby="vosBindingInfo""#
+        } else { "" };
+        write!(name, r#"<div class="vos-share-actions"><button type="button" role="switch" aria-checked="{shared}" class="vos-switch"{disabled} data-gateway-action="setVosShare" data-gateway-args="{}"><span></span>{}</button>"#,
             esc(&json!([target,!shared]).to_string()),l("分享到 VOS")).unwrap();
         if shared { name.push_str(&action("openVosShare",&l("如何调用"),json!([target]),"")); }
         if model["vos_standard"] == false {name.push_str(&pill("warn",&l("自定义协议")));}
@@ -915,6 +918,15 @@ pub(crate) fn render(input: &[u8]) -> Value {
 #[cfg(test)]
 mod policy_tests {
     use super::*;
+    #[test]
+    fn sharing_requires_permission_only_when_enabling() {
+        for (shared, allowed, disabled) in [(false,false,true),(false,true,false),(true,false,false)] {
+            let model = json!({"id":"demo","qualified":"group/demo","vos_target":"demo","vos_shared":shared,"vos_can_enable":allowed});
+            let html = row(&model,&Value::Null,&Value::Null,"worker",&json!({"admin":true}),&|s| s.to_owned()).join("");
+            assert!(html.contains("vos-switch"));
+            assert_eq!(html.contains(r#"class="vos-switch" disabled"#), disabled);
+        }
+    }
     #[test]
     fn placement_actions_are_scoped_even_for_new_backends() {
         let model = json!({"upstream_id":"registered-new","upstream_source":"registered","upstream_manageable":true,"visibility_manageable":true,"qualified":"new/demo","id":"demo"});

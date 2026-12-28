@@ -3397,3 +3397,48 @@ fn modelinfer_registration_keeps_legacy_routes_and_replaces_discovery() {
     r.put(other.clone(), vec![model("echo")]);
     assert_eq!(r.acquire("registered/echo", "/chat/completions", "", &user).unwrap().0.id, other.id);
 }
+
+#[test]
+fn speed_survives_clean_restore_and_modelinfer_registration_without_rebilling() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let path = root.join("usage.jsonl");
+    let mut original = usage::Usage::default();
+    for (i, upstream) in ["modelinfer-abc", "registered-modelinfer-abc", "modelinfer-other"].iter().enumerate() {
+        original.record(json!({"time":format!("2026-12-01T10:00:0{i}Z"),"user":"private","native_id":"demo",
+            "upstream_id":upstream,"ttft_ms":i+11,"generation_ms":1000,"output_tokens":21,
+            "stream":true,"status":200,"usage_reported":true,"auto_routing":{"requested_model":"auto"}}));
+    }
+    let snapshot=original.speed_snapshot();
+    assert!(!snapshot.to_string().contains("private"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("speed-history.json"),serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    let mut restored=usage::Usage::open(&path).unwrap();
+    restored.merge_speed(&snapshot).unwrap();
+    for u in ["modelinfer-abc","registered-modelinfer-abc"] {
+        let result=restored.upstream_speed(&Upstream{id:u.into(),source:"modelinfer".into(),..Default::default()},"demo");
+        let points=result["points"].as_array().unwrap();
+        assert_eq!(points.len(),2);
+        assert_eq!(points[0]["ttft_ms"],11.0);
+        assert_eq!(points[1]["tokens_per_second"],20.0);
+    }
+    assert_eq!(restored.len(),0);
+    assert_eq!(restored.speed("auto","auto",|_|true)["points"].as_array().unwrap().len(),3);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn re_registered_same_endpoint_keeps_speed_within_owner_and_model() {
+    let mut usage=usage::Usage::default();
+    let mut u=Upstream{id:"new".into(),owner:"a".into(),base_url:"http://worker:8080/v1/".into(),..Default::default()};
+    usage.record(json!({"time":"2026-12-01T10:00:00Z","native_id":"demo","upstream_id":"old",
+        "speed_origin":usage::speed_origin(&u),"stream":true,"status":200,"ttft_ms":42}));
+    u.base_url.pop();
+    let count=|u:&Upstream,m:&str|usage.upstream_speed(u,m)["points"].as_array().unwrap().len();
+    assert_eq!(count(&u,"demo"),1);
+    assert_eq!(count(&u,"other"),0);
+    u.owner="b".into();
+    assert_eq!(count(&u,"demo"),0);
+    u.owner="a".into();
+    u.base_url="http://worker:8081/v1".into();
+    assert_eq!(count(&u,"demo"),0);
+}

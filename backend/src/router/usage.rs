@@ -97,6 +97,7 @@ mod throughput_tests {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Usage {
     root: PathBuf,
     since: DateTime<Utc>,
@@ -178,6 +179,16 @@ fn add_stat(stats: &mut Value, record: &Value) {
     stats["latency_ms_avg"] =
         json!(stats["latency_sum"].as_i64().unwrap_or(0) / stats["requests"].as_i64().unwrap_or(1));
 }
+// Route IDs can change on re-registration. Keep endpoint identity private.
+pub(super) fn speed_origin(u:&Upstream) -> String {
+    let Ok(mut url)=reqwest::Url::parse(&u.base_url) else {return String::new()};
+    url.set_query(None);
+    url.set_fragment(None);
+    let _=url.set_username("");
+    let _=url.set_password(None);
+    format!("{:x}",Sha256::digest(format!("{}\0{}",u.owner,url.as_str().trim_end_matches('/'))))
+}
+
 impl Usage {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         if path.as_os_str().is_empty() {
@@ -244,7 +255,32 @@ impl Usage {
         for record in records {
             result.add(record);
         }
+        let archive = path.with_file_name("speed-history.json");
+        if archive.try_exists()? {
+            result.merge_speed(&serde_json::from_slice(&std::fs::read(archive)?)?)?;
+        }
         Ok(result)
+    }
+    pub(super) fn speed_snapshot(&self) -> Value {
+        json!({"points": self.speed.values().flatten().collect::<Vec<_>>(), "auto":self.auto_speed})
+    }
+    pub(super) fn merge_speed(&mut self, snapshot: &Value) -> anyhow::Result<()> {
+        for key in ["points", "auto"] {
+            for p in snapshot[key].as_array().ok_or_else(|| anyhow::anyhow!("invalid speed archive"))? {
+                let at = DateTime::parse_from_rfc3339(text(p,"time"))?;
+                let model = text(p,"model");
+                let upstream = text(p,"upstream_id");
+                anyhow::ensure!(!model.is_empty() && !upstream.is_empty() && p["ttft_ms"].as_f64().is_some_and(|v|v>=0.),"invalid speed sample");
+                let series = if key=="auto" { &mut self.auto_speed } else {
+                    self.speed.entry((upstream.into(),model.into())).or_default()
+                };
+                let index = series.partition_point(|prev| DateTime::parse_from_rfc3339(text(prev,"time")).is_ok_and(|t| t<at));
+                if series.iter().skip(index).take_while(|prev|prev["time"]==p["time"]).any(|prev|prev["model"]==model && prev["upstream_id"]==upstream) { continue; }
+                series.insert(index,p.clone());
+                if series.len()>SPEED_LIMIT {series.pop_front();}
+            }
+        }
+        Ok(())
     }
     fn add(&mut self, record: Value) {
         let Ok(at) = DateTime::parse_from_rfc3339(text(&record, "time")) else {
@@ -304,7 +340,7 @@ impl Usage {
         let at = DateTime::parse_from_rfc3339(text(record, "speed_completed_at")).map(|v| v.with_timezone(&Utc)).unwrap_or(at);
         let point = json!({"time":at,"model":model,"upstream_id":upstream,
             "output_tokens":tokens,"generation_ms":elapsed,"tokens_per_second":rate,"ttft_ms":ttft,
-            "last_output_at":record["speed_last_output_at"]});
+            "origin":record["speed_origin"],"last_output_at":record["speed_last_output_at"]});
         let insert = |series: &mut VecDeque<Value>, point| {
             let index = series.partition_point(|previous|
                 DateTime::parse_from_rfc3339(text(previous, "time")).is_ok_and(|v| v <= at));
@@ -316,13 +352,37 @@ impl Usage {
             insert(&mut self.auto_speed, point);
         }
     }
+    pub(super) fn upstream_speed(&self, upstream:&Upstream, model:&str) -> Value {
+        let origin=speed_origin(upstream);
+        let canonical=|id: &str| id.strip_prefix("registered-modelinfer-").or_else(||id.strip_prefix("modelinfer-")).map(str::to_owned);
+        let deployment=canonical(&upstream.id).filter(|_|upstream.is_modelinfer());
+        let mut points:Vec<_>=self.speed.iter().filter(|((_,m),_)|m==model)
+            .flat_map(|((id,_),series)| {
+                let same=id==&upstream.id || (deployment.is_some() && deployment==canonical(id));
+                let key=origin.as_str();
+                series.iter().filter(move |p| {
+                    let stored=text(p,"origin");
+                    if stored.is_empty() || upstream.is_modelinfer() && same {same}
+                    else {stored==key}
+                })
+            }).cloned().collect();
+        points.sort_by_cached_key(|p|DateTime::parse_from_rfc3339(text(p,"time")).ok());
+        points.drain(..points.len().saturating_sub(SPEED_LIMIT));
+        for p in &mut points {
+            p["upstream_id"]=json!(upstream.id);
+            p.as_object_mut().unwrap().remove("origin");
+        }
+        json!({"throughput_by_concurrency":throughput_by_concurrency(&points.iter().collect::<Vec<_>>()),"points":points,"limit":SPEED_LIMIT})
+    }
     pub fn speed(&self, upstream: &str, model: &str, visible: impl Fn(&Value) -> bool) -> Value {
         let points: Vec<_> = if upstream == "auto" && model == "auto" {
             self.auto_speed.iter().filter(|p| visible(p)).collect()
         } else {
             self.speed.get(&(upstream.into(), model.into())).into_iter().flatten().collect()
         };
-        json!({"throughput_by_concurrency":throughput_by_concurrency(&points),"points":points,"limit":SPEED_LIMIT})
+        let mut result=json!({"throughput_by_concurrency":throughput_by_concurrency(&points),"points":points,"limit":SPEED_LIMIT});
+        for p in result["points"].as_array_mut().unwrap() {p.as_object_mut().unwrap().remove("origin");}
+        result
     }
     pub fn record(&mut self, record: Value) {
         if !self.root.as_os_str().is_empty()

@@ -132,6 +132,10 @@
         <div id="tab-models" class="tab" hidden>
           <section class="catalog-intro"><div><h2>模型与上游</h2><p>一处配置，VOS 内应用按权限共享使用。</p></div><div class="catalog-entry-actions"><button class="btn primary" onclick="app.openUpstreamDialog()">＋ 添加上游</button><button class="btn" onclick="app.openSingleModelDialog()">添加单个模型</button><details class="catalog-actions"><summary>更多接入</summary><div><button class="btn" onclick="app.openRegistrationDialog()">注册模型服务</button></div></details></div></section>
           <div class="catalog-filter"><label><span>搜索模型或来源</span><input id="catalogSearch" type="search" placeholder="名称、网址或模型能力" oninput="app.updateCatalogQuery(this.value)" /></label><label><span>分组方式</span><select id="catalogGrouping" onchange="app.updateCatalogGrouping(this.value)"><option value="upstream">按上游分组</option><option value="application">按应用来源分组</option></select></label><span id="catalogCount" role="status"></span></div>
+          <section class="vos-binding" id="vosBinding" hidden>
+            <div id="vosBindingInfo" role="status"><strong id="vosBindingTitle"></strong><div id="vosBindingNote"></div></div>
+            <button id="vosBindingRefresh" type="button" class="btn">刷新绑定</button>
+          </section>
           <button id="vosShareList" class="btn" hidden>管理 VOS 分享</button>
           <dialog id="vosShareDialog"><form method="dialog"><button class="btn" style="float:right">关闭</button></form><h3>VOS 分享与调用</h3><div id="vosShareBody"></div></dialog>
           <div id="modelsTable"></div>
