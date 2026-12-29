@@ -986,9 +986,25 @@ pub fn start(path: PathBuf, runtime: Runtime, db: PgPool) {
         return;
     }
     tokio::spawn(async move {
+        let mut last_error: Option<String> = None;
         loop {
             // Reconcile readiness and publish only an acknowledged upstream binding.
-            let ready = reconcile(&path, &runtime, &db).await.is_ok();
+            let ready = match reconcile(&path, &runtime, &db).await {
+                Ok(()) => {
+                    if last_error.take().is_some() {
+                        eprintln!("V-Voice binding reconcile recovered");
+                    }
+                    true
+                }
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    if last_error.as_deref() != Some(message.as_str()) {
+                        eprintln!("V-Voice binding reconcile failed: {message}");
+                        last_error = Some(message);
+                    }
+                    false
+                }
+            };
             runtime.ready.store(ready, Ordering::Release);
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
@@ -1379,6 +1395,47 @@ mod tests {
         assert_eq!(state["binding"]["legacy_unbounded_models"], json!(["whisper-tiny"]));
         contract["_application_version"] = json!("0.1.0");
         assert_eq!(build(&runtime, &contract, &approvals, Some(&state)).unwrap(), state);
+    }
+
+    #[test]
+    #[cfg(target_arch = "aarch64")]
+    fn bundled_orin_moss_approval_binds_with_measured_budget_and_32mib_limit() {
+        let (runtime, mut contract, _) = fixtures();
+        let approvals: Value =
+            serde_json::from_str(include_str!("../../config/voice-calibrations.json")).unwrap();
+        contract["provider"] = json!("cuda");
+        contract["cpu_models"] = json!(["paraformer-zh"]);
+        contract["_execution_hardware"] = json!([{"name":"Orin (nvgpu)","memory_type":"unified"}]);
+        contract["input_limits_version"] = json!(1);
+        contract["lifecycle_protocol_version"] = json!(1);
+        contract["mixed_input_limits_version"] = json!(1);
+        contract["_application_version"] = json!("0.0.56");
+        contract["sync_models"] = json!([
+            {"id":"audiocpp-moss-transcribe-diarize-q8","task_type":"model.infer","kind":"asr"}
+        ]);
+        contract["_ready_sync"] = json!(["audiocpp-moss-transcribe-diarize-q8"]);
+        contract["async_models"] = json!([]);
+
+        let state = build(&runtime, &contract, &approvals, None).unwrap();
+        assert_eq!(
+            state["binding"]["models"]["audiocpp-moss-transcribe-diarize-q8"],
+            "v-voice.auto.orin-moss-transcribe-diarize-q8-v1.infer"
+        );
+        assert_eq!(
+            state["binding"]["model_limits"]["audiocpp-moss-transcribe-diarize-q8"]["input_bytes"],
+            33554432
+        );
+        assert_eq!(
+            state["binding"]["model_limits"]["audiocpp-moss-transcribe-diarize-q8"]["duration_seconds"],
+            3600
+        );
+        let executor = state["executors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "v-voice.auto.orin-moss-transcribe-diarize-q8-v1.infer")
+            .unwrap();
+        assert_eq!(executor["resources"]["memory_mib"], 4608);
     }
 
     #[test]

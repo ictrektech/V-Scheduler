@@ -1032,6 +1032,64 @@
         ],
         "scope": "tc207 Orin UNX, single Haru dialogue session, 24 kHz PCM, maximum 300 seconds; no multi-session or other hardware approval."
       }
+    },
+    {
+      "id": "orin-moss-transcribe-diarize-q8-v1",
+      "architecture": "aarch64",
+      "hardware": [
+        {
+          "name": "Orin (nvgpu)",
+          "memory_type": "unified"
+        }
+      ],
+      "provider": "cuda",
+      "cpu_models": [
+        "paraformer-zh"
+      ],
+      "num_threads": 4,
+      "max_concurrent_inference": 2,
+      "input_limits_version": 1,
+      "lifecycle_protocol_version": 1,
+      "resources": {
+        "cpu_millicores": 4500,
+        "memory_mib": 4608,
+        "gpu_slots": 1,
+        "gpu_memory_mib": 0
+      },
+      "max_input_bytes": 33554432,
+      "limits": {
+        "n": 1,
+        "batch_count": 1
+      },
+      "sync_models": [
+        "audiocpp-moss-transcribe-diarize-q8"
+      ],
+      "async_models": [],
+      "secondary_models": {},
+      "model_limits": {
+        "audiocpp-moss-transcribe-diarize-q8": {
+          "duration_seconds": 3600,
+          "sample_rate": 48000,
+          "hotwords_characters": 0,
+          "input_bytes": 33554432
+        }
+      },
+      "calibration": {
+        "evidence_id": "voice-tc207-moss-diarize-q8-20261229",
+        "measured_application_version": "0.0.56",
+        "image_id": "sha256:e6d021d75954f1d27553d1425424a3f21515b75c6d964488771f6891d811da4d",
+        "peak_memory_mib": 3202,
+        "process_vmhwm_mib": 2033,
+        "memory_method": "Sampled host MemAvailable drop (3202 MiB, 0.2s interval) in the unified memory pool and audiocpp_server VmHWM (2033 MiB) on tc207 Orin NX CUDA with MOSS Q8 and Qwen3 Forced Aligner Q8 resident (max_loaded_models=2). Reserved 4608 MiB with >1400 MiB headroom.",
+        "observed_concurrency": 1,
+        "rtf": 0.4534,
+        "native_and_container_exit_confirmed": true,
+        "cases": [
+          "MOSS-Transcribe-Diarize Q8 + Qwen3 Forced Aligner Q8 CUDA 60-second 16kHz Chinese speech transcription and word alignment (27.20s, 11 segments, 139 words)",
+          "MOSS runtime unloaded via /api/v1/models/{key}/unload and audiocpp_server exited cleanly"
+        ],
+        "input_scope": "Orin NX CUDA single-request MOSS transcription with word alignment; <=32 MiB per segment and <=3600s ceiling, no hotwords/translation/speaker_model."
+      }
     }
   ]
 }
