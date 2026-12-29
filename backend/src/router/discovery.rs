@@ -86,6 +86,10 @@ pub(crate) fn sync_modelinfer(services: Vec<ModelinferService>) {
         return;
     };
     let mut r = g.registry.lock().unwrap();
+    // Keep the authenticated deployment binding even when the lease wins catalog deduplication.
+    r.live_deployments = services.iter().map(|s| {
+        (format!("registered-{}", modelinfer_id(&s.deployment)), s.clone())
+    }).collect();
     let keep: std::collections::BTreeSet<String> = services
         .iter()
         .map(|s| modelinfer_id(&s.deployment))

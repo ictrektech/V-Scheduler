@@ -3442,3 +3442,25 @@ fn re_registered_same_endpoint_keeps_speed_within_owner_and_model() {
     u.base_url="http://worker:8081/v1".into();
     assert_eq!(count(&u,"demo"),0);
 }
+
+#[test]
+fn modelinfer_lease_requires_exact_live_deployment_before_reusing_resources() {
+    let mut r = Registry::default();
+    let mut u = upstream("registered-modelinfer-d1");
+    u.source = "registered".into();
+    assert!(!r.matches_live_deployment(&u, "echo"));
+    r.live_deployments.insert(u.id.clone(), ModelinferService {
+        deployment: "d1".into(), name: "fixture".into(), base_url: u.base_url.clone(),
+        api_key: String::new(), model: "echo".into(),
+    });
+    assert!(r.matches_live_deployment(&u, "echo"));
+    assert!(!r.matches_live_deployment(&u, "other"));
+    u.api_key = "different".into();
+    assert!(!r.matches_live_deployment(&u, "echo"));
+    u.api_key.clear();
+    u.base_url.push_str("/other");
+    assert!(!r.matches_live_deployment(&u, "echo"));
+    u.base_url.truncate(u.base_url.len() - 6);
+    r.live_deployments.clear();
+    assert!(!r.matches_live_deployment(&u, "echo"));
+}

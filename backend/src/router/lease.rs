@@ -333,7 +333,8 @@ pub(super) fn approval(
     let model_key = format!("{}/{model}", u.id);
     if {
         let r = g.registry.lock().unwrap();
-        r.routing.get(&u.id).is_some_and(|policy| policy.direct)
+        r.matches_live_deployment(u, model)
+            || r.routing.get(&u.id).is_some_and(|policy| policy.direct)
             || r.model_routing
                 .get(&model_key)
                 .is_some_and(|policy| policy.direct)

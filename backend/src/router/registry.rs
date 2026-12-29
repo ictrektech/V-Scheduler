@@ -289,6 +289,8 @@ pub(super) struct Disk {
 }
 #[derive(Default, Clone)]
 pub(super) struct Registry {
+    // Trusted runtime snapshot only. Never populate this from registration payloads or disk.
+    pub live_deployments: BTreeMap<String, super::ModelinferService>,
     pub auto: auto::Config,
     pub upstreams: BTreeMap<String, Upstream>,
     pub models: BTreeMap<String, Vec<Model>>,
@@ -308,6 +310,14 @@ pub(super) struct Registry {
     pub registration_owners: BTreeMap<String,String>,
 }
 impl Registry {
+    pub fn matches_live_deployment(&self, u: &Upstream, model: &str) -> bool {
+        u.source == "registered" && u.protocol == "chat_completions" && u.scheduler.is_none()
+            && self.live_deployments.get(&u.id).is_some_and(|service| {
+                service.base_url.trim_end_matches('/') == u.base_url.trim_end_matches('/')
+                    && service.model == model && service.api_key == u.api_key
+            })
+    }
+
     pub fn open(path: &std::path::Path) -> anyhow::Result<Self> {
         let disk: Disk = match std::fs::read(path) {
             Ok(raw) => serde_json::from_slice(&raw)?,
