@@ -1075,3 +1075,9 @@ In **Models & Upstreams**, select **Share via VOS → How to call**. After a res
 推理部署读取存储卷和 NFS 共享时需要应用权限 `platform:storage:manage`。该权限也允许管理存储。若部署列表提示 10002，请检查 VOS 中应用的生效权限。查看列表不会修改存储配置。模型调用 API 不变。
 
 Inference deployment needs the VOS app permission `platform:storage:manage` to list volumes and NFS shares. This permission also grants storage management. For error 10002, check the effective app permissions in VOS. Viewing deployments does not modify storage settings. Model invocation APIs are unchanged.
+
+### 启动所需资源 / Required startup resources
+
+在「推理部署 → 部署列表」启动时，若返回 20751，按「启动所需资源」中列出的来源和模型 ID 打开权重管理下载权重，按完整镜像名和标签打开镜像仓库拉取或导入镜像。只显示缺失项对应的入口。任务完成后返回部署列表，点击「重试启动」。启动 API 和权限不变。
+
+If Start in Inference Deployment → Deployments returns 20751, open Model Weights to download the listed model ID from the indicated source or open Image Registry to pull or import the exact image tag. Required startup resources shows only the missing categories. When the tasks finish, return and select Retry start. The start API and permissions are unchanged.

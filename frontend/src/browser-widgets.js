@@ -537,6 +537,7 @@ export function mountRuntime(parent,env,kind){
    notify(name,value){
     if(name==='route')health.dispatch({type:'open',value})
     if(name==='weights')env.openPage('model-hub')
+    if(name==='images')env.openPage('image-hub')
     if(name==='nodes')env.openPage('nodes')
    },
   },'embedded-inference')

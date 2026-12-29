@@ -854,27 +854,31 @@ fn resources(html: &mut String, state: &State, l: Labels) {
         "",
         !state.pending.is_empty(),
     );
-    html.push_str("</header><ul>");
-    for weight in values(&state.resource_error["weights"]) {
-        write!(
-            html,
-            "<li><code>{}:{}</code></li>",
-            esc(field(&weight["source"])),
-            esc(field(&weight["model_id"]))
-        )
-        .unwrap();
+    html.push_str("</header>");
+    let weights = values(&state.resource_error["weights"]);
+    let images = values(&state.resource_error["images"]);
+    if !weights.is_empty() {
+        write!(html, "<h4>{}</h4><ul>", l("缺少模型权重", "Missing model weights")).unwrap();
+        for weight in weights {
+            write!(
+                html,
+                "<li><code>{}:{}</code></li>",
+                esc(field(&weight["source"])),
+                esc(field(&weight["model_id"]))
+            )
+            .unwrap();
+        }
+        html.push_str("</ul>");
+        button(html, &l("打开权重管理", "Open Model Weights"), "weights", "", false);
     }
-    for image in values(&state.resource_error["images"]) {
-        write!(html, "<li><code>{}</code></li>", esc(field(image))).unwrap();
+    if !images.is_empty() {
+        write!(html, "<h4>{}</h4><ul>", l("缺少推理镜像", "Missing inference images")).unwrap();
+        for image in images {
+            write!(html, "<li><code>{}</code></li>", esc(field(image))).unwrap();
+        }
+        html.push_str("</ul>");
+        button(html, &l("打开镜像仓库", "Open Image Registry"), "images", "", false);
     }
-    html.push_str("</ul>");
-    button(
-        html,
-        &l("打开 Model Hub", "Open Model Hub"),
-        "weights",
-        "",
-        false,
-    );
     button(
         html,
         &l("重试启动", "Retry start"),
@@ -888,6 +892,28 @@ fn resources(html: &mut String, state: &State, l: Labels) {
 #[cfg(test)]
 mod badge_tests {
     use super::*;
+    #[test]
+    fn resource_links_follow_the_missing_inventory() {
+        for (weights, images) in [(false, true), (true, false), (true, true), (false, false)] {
+            let mut state = State::default();
+            state.resource_error = serde_json::json!({
+                "weights": if weights { vec![serde_json::json!({"source":"hf","model_id":"a/b"})] } else { vec![] },
+                "images": if images { vec!["example.org/server:v1"] } else { vec![] }
+            });
+            for (labels, weight, image) in [
+                (zh as Labels, "打开权重管理", "打开镜像仓库"),
+                (en as Labels, "Open Model Weights", "Open Image Registry"),
+            ] {
+                let mut html = String::new();
+                resources(&mut html, &state, labels);
+                assert_eq!(html.contains(weight), weights);
+                assert_eq!(html.contains(image), images);
+                assert_eq!(html.contains("hf:a/b"), weights);
+                assert_eq!(html.contains("example.org/server:v1"), images);
+                assert!(!html.contains("Model Hub"));
+            }
+        }
+    }
     #[test]
     fn failed_probe_does_not_advertise_a_running_service() {
         let mut row = serde_json::json!({"state":"running","health_status":"unhealthy","last_error":"[error] 容器 abc 未运行","auto_restart_policy":"never"});

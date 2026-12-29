@@ -2160,8 +2160,8 @@
     "In Image registry → Access guide, enter the image name and tag. For a loopback registry, use the SSH tunnel command on other machines. SSH login to the primary with TCP forwarding is required. Set export IH_SSH_TARGET=user@host to override the login. Select Primary host when running locally. image-hub.sh list lists local Docker images.",
     "镜像仓库 → 访问指南。填写镜像名和标签。仓库仅监听本机时在其他节点执行默认 SSH 隧道命令，需能登录主节点并允许 TCP 转发。用户名不同可先运行 export IH_SSH_TARGET=user@host。主机本地执行请切换到「主节点本机」。image-hub.sh list 列出当前 Docker 镜像。"
   ],
-  "启动内置推理时，V-Scheduler 检查各节点的 Docker 镜像。对于缺失的镜像，先在「镜像仓库」拉取或导入对应标签，再启动部署。V-Scheduler 会通过节点管理中已登记的连接，将仓库中已有的镜像导入目标 Docker。": [
-    "V-Scheduler checks the Docker images on each node before starting built-in inference. Pull or import any missing tags in Image Registry and start the deployment again. V-Scheduler loads the cached images into Docker through the connection saved in Node Management.",
+  "在「推理部署 → 部署列表」启动时，若返回 20751，按「启动所需资源」中列出的来源和模型 ID 打开权重管理下载权重，按完整镜像名和标签打开镜像仓库拉取或导入镜像。只显示缺失项对应的入口。任务完成后返回部署列表，点击「重试启动」。启动 API 和权限不变。启动内置推理时，V-Scheduler 检查各节点的 Docker 镜像。对于缺失的镜像，先在「镜像仓库」拉取或导入对应标签，再启动部署。V-Scheduler 会通过节点管理中已登记的连接，将仓库中已有的镜像导入目标 Docker。": [
+    "If Start in Inference Deployment → Deployments returns 20751, open Model Weights to download the listed model ID from the indicated source or open Image Registry to pull or import the exact image tag. Required startup resources shows only the missing categories. When the tasks finish, return and select Retry start. The start API and permissions are unchanged. V-Scheduler checks the Docker images on each node before starting built-in inference. Pull or import any missing tags in Image Registry and start the deployment again. V-Scheduler loads the cached images into Docker through the connection saved in Node Management.",
     "啟動內建推論前，V-Scheduler 會檢查各節點的 Docker 映像檔。請在「容器映像檔儲存庫」下載或匯入缺少的標籤，再啟動部署。V-Scheduler 會透過節點管理中已登記的連線，將儲存庫已有的映像檔匯入目標 Docker。"
   ],
   "控制端访问镜像仓库，目标节点使用已登记的 SSH 或本机连接接收镜像，仓库可保持回环监听。遇到 20730 时检查控制端的镜像仓库，遇到 20729 时在部署进度中检查目标节点连接、Docker 权限及可用磁盘空间。部署 API 路径和请求格式保持不变。": [

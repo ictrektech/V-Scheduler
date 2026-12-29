@@ -668,6 +668,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
         "detail" => effects
             .push(json!({"kind":"notify","name":"route","value":format!("/runs/{}",enc(text))})),
         "weights" => effects.push(json!({"kind":"notify","name":"weights"})),
+        "images" => effects.push(json!({"kind":"notify","name":"images"})),
         _ => {}
     }
 }
