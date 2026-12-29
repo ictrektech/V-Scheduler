@@ -17,16 +17,29 @@ pub(super) fn v_lens_auto(upstream: &Upstream, model: &str) -> bool {
 // Ollama exposes the GGUF architecture independently of serving capabilities.
 pub(super) fn ollama_ocr_metadata(row: &Value) -> bool {
     [row["model_info"]["general.architecture"].as_str(), row["details"]["family"].as_str()]
-        .into_iter().flatten().any(|family| family.eq_ignore_ascii_case("glmocr"))
+        .into_iter()
+        .flatten()
+        .any(|family| {
+            family.eq_ignore_ascii_case("glmocr")
+                || family.eq_ignore_ascii_case("paddleocr")
+                || family.eq_ignore_ascii_case("deepseekocr")
+        })
 }
 
-// Older Ollama builds expose the canonical GLM-OCR weights as glm4.
+// Older Ollama builds expose canonical OCR weights under generic families (e.g. glm4),
+// and ollama-node proxies may not expose /api/show metadata.
 pub(super) fn ollama_ocr_name(upstream: &Upstream, name: &str) -> bool {
     if upstream.protocol != "ollama" && upstream.source != "ollama-node" {
         return false;
     }
     let name = name.rsplit('/').next().unwrap_or(name);
-    name.split(':').next().is_some_and(|base| base.eq_ignore_ascii_case("glm-ocr"))
+    name.split(':').next().is_some_and(|base| {
+        let lower = base.to_ascii_lowercase();
+        lower == "glm-ocr"
+            || lower == "deepseek-ocr"
+            || lower == "paddleocr"
+            || lower.starts_with("paddleocr-")
+    })
 }
 
 pub(super) fn only(model: &Model) -> bool {

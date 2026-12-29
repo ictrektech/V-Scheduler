@@ -3109,6 +3109,11 @@ fn ollama_ocr_architecture_is_not_a_conversation_model() {
         "model_info": {"general.architecture": "glmocr"},
         "capabilities": ["completion", "vision", "tools"]
     })));
+    assert!(ocr::ollama_ocr_metadata(&json!({
+        "model_info": {"general.architecture": "paddleocr"},
+        "details": {"family": "paddleocr"},
+        "capabilities": ["completion", "vision"]
+    })));
     assert!(!ocr::ollama_ocr_metadata(&json!({
         "model_info": {"general.architecture": "qwen3vl"},
         "capabilities": ["completion", "vision", "tools"]
@@ -3124,28 +3129,50 @@ fn ollama_ocr_architecture_is_not_a_conversation_model() {
         endpoints: vec!["chat_completions".into()],
         ..model(id)
     };
-    registry.put(qa.clone(), vec![vision("glm-ocr:q8_0"), vision("qwen3-vl:8b")]);
-    let ocr = registry.models[&qa.id].first().unwrap();
-    assert_eq!(ocr.capabilities, ["ocr", "vision"]);
-    assert_eq!(ocr.endpoints, ["ocr"]);
-    assert_eq!(ocr.kind, "unknown");
-    let catalog_path = discovery::ollama_catalog_endpoint("qa", ocr);
-    assert_eq!(catalog_path, "/ocr");
-    assert!(registry::supports(&qa, ocr, catalog_path));
+    registry.put(
+        qa.clone(),
+        vec![
+            vision("glm-ocr:q8_0"),
+            vision("paddleocr-vl:latest"),
+            vision("hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF:latest"),
+            vision("qwen3-vl:8b"),
+        ],
+    );
+    for (idx, id) in [
+        (0, "glm-ocr:q8_0"),
+        (1, "paddleocr-vl:latest"),
+        (2, "hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF:latest"),
+    ] {
+        let ocr = &registry.models[&qa.id][idx];
+        assert_eq!(ocr.capabilities, ["ocr", "vision"], "model {id}");
+        assert_eq!(ocr.endpoints, ["ocr"], "model {id}");
+        assert_eq!(ocr.kind, "unknown", "model {id}");
+        let catalog_path = discovery::ollama_catalog_endpoint("qa", ocr);
+        assert_eq!(catalog_path, "/ocr");
+        assert!(registry::supports(&qa, ocr, catalog_path));
+        for path in ["/chat/completions", "/responses", "/messages", "/completions"] {
+            let error = registry.acquire(id, path, &qa.id, &identity).err().unwrap();
+            assert_eq!(error.status, StatusCode::BAD_REQUEST);
+        }
+    }
     for path in ["/chat/completions", "/responses", "/messages", "/completions"] {
-        let error = registry.acquire("glm-ocr:q8_0", path, &qa.id, &identity).err().unwrap();
-        assert_eq!(error.status, StatusCode::BAD_REQUEST);
         assert!(registry.acquire("manual/glm-ocr:q8_0", path, "", &identity).is_err());
     }
     assert!(registry.acquire("qwen3-vl:8b", "/chat/completions", &qa.id, &identity).is_ok());
     let mut child = qa.clone();
     child.source = "ollama-node".into();
     child.protocol = "chat_completions".into();
-    let mut child_ocr = vision("glm-ocr:q8_0");
-    registry::normalize_upstream_model(&mut child_ocr, &child);
-    assert_eq!(child_ocr.endpoints, ["ocr"]);
-    assert!(!registry::supports(&child, &child_ocr, "/chat/completions"));
-    assert!(registry::supports(&child, &child_ocr, "/ocr"));
+    for id in [
+        "glm-ocr:q8_0",
+        "paddleocr-vl:latest",
+        "hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF:latest",
+    ] {
+        let mut child_ocr = vision(id);
+        registry::normalize_upstream_model(&mut child_ocr, &child);
+        assert_eq!(child_ocr.endpoints, ["ocr"], "child model {id}");
+        assert!(!registry::supports(&child, &child_ocr, "/chat/completions"));
+        assert!(registry::supports(&child, &child_ocr, "/ocr"));
+    }
 }
 
 #[tokio::test]
