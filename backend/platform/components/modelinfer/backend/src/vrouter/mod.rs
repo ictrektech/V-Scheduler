@@ -5,8 +5,7 @@
 //! - 检测优先选择 V-Scheduler，兼容回退旧 V-Router：平台 `GET /v1000/app/list` +
 //!   `GET /healthz` 探活；
 //! - 地址 / 凭据：从命中的应用配置读取 `V_ROUTER_HOST_PORT`，凭据使用应用上下文 token；
-//! - 注册默认携带 `scheduler.mode=direct`（V-Scheduler 直接放行：不申请 permit、不排队、
-//!   不占调度预算），modelinfer 自行负责实例运行与容量；
+//! - 用应用身份注册，不提交管理员专属调度策略；
 //! - 注册 / 续约 / 注销全部 **best-effort**，不阻断部署；
 //! - 网络与平台依赖经 trait 注入，核心（请求构造 / 状态判定）为纯函数。
 //!
@@ -126,7 +125,7 @@ pub struct RegistrationRequest {
     pub model_kind: String,
     pub endpoints: Vec<String>,
     pub capabilities: Vec<String>,
-    /// 调度策略（默认 `direct`：直接放行，不参与调度准入）
+    /// 可选调度策略，应用注册时省略
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduler: Option<SchedulerPolicy>,
     pub ttl_seconds: u64,
@@ -150,8 +149,7 @@ pub fn model_id_of(model: &str) -> String {
 /// 构造单模型注册请求（纯函数）
 ///
 /// `base_url` 为从统一网关容器可达的模型服务地址（无尾 `/`）。
-/// 注册默认携带 `scheduler.mode=direct`：V-Scheduler 直接放行该上游，不申请 permit、
-/// 不排队、不占调度预算（modelinfer 自行负责实例运行与容量）。
+/// 应用令牌无权指定调度策略，注册时让网关决定。
 pub fn build_registration(
     deployment_id: &str,
     name: &str,
@@ -179,7 +177,7 @@ pub fn build_registration(
             "messages".into(),
         ],
         capabilities: vec!["chat".into(), "completion".into()],
-        scheduler: Some(SchedulerPolicy::direct()),
+        scheduler: None,
         ttl_seconds: ttl_secs,
     }
 }
@@ -738,8 +736,7 @@ pub async fn ensure_registered(
     ensure_registered_with(db, platform, client, config, deployment_id, false).await
 }
 
-/// 强制完整注册（跳过心跳续约）：用于启动 / 手动注册，确保最新调度策略
-/// （默认 `scheduler.mode=direct`）对已有注册生效。
+/// 强制完整注册（跳过心跳续约）：用于启动 / 手动注册，更新服务声明。
 pub async fn ensure_registered_force(
     db: &DatabaseConnection,
     platform: &dyn PlatformClient,
@@ -1015,10 +1012,10 @@ mod tests {
         assert_eq!(r.protocol, "chat_completions");
         assert_eq!(r.ttl_seconds, 90);
         assert!(r.endpoints.contains(&"chat_completions".to_string()));
-        // 默认直接放行：注册请求携带 scheduler.mode=direct
-        assert_eq!(r.scheduler, Some(SchedulerPolicy::direct()));
+        // 网关只允许管理员设置调度策略。
+        assert!(r.scheduler.is_none());
         let body = serde_json::to_value(&r).unwrap();
-        assert_eq!(body["scheduler"], json!({"mode": "direct"}));
+        assert!(body.get("scheduler").is_none());
         // 空名称回落 service_id
         let r2 = build_registration("d1", "  ", "u", "m", "", 30);
         assert_eq!(r2.name, "modelinfer-d1");
@@ -1314,8 +1311,8 @@ mod tests {
         let calls = client.recorded_calls();
         assert!(calls.iter().any(|c| c.contains("register") && c.contains("Qwen3.8-27B")));
         assert!(
-            calls.iter().any(|c| c.starts_with("register") && c.ends_with("direct")),
-            "注册请求应默认携带 scheduler.mode=direct：{calls:?}"
+            calls.iter().any(|c| c.starts_with("register") && c.ends_with(" -")),
+            "应用注册不得提交调度策略：{calls:?}"
         );
     }
 
@@ -1344,7 +1341,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn force_registration_reapplies_direct_policy() {
+    async fn force_registration_omits_admin_policy() {
         let db = crate::db::connect("sqlite::memory:").await.unwrap();
         let id = seed_running(&db).await;
         let client = MockVrouterClient::new().with_healthz(true);
@@ -1363,7 +1360,7 @@ mod tests {
             after_first,
             "已注册时常规调度应走心跳续约"
         );
-        // 强制注册：再次提交完整注册，确保已有注册应用 direct 策略
+        // 强制注册也使用应用身份
         let d = ensure_registered_force(&db, &p, &client, &cfg, &id).await.unwrap();
         assert_eq!(d.vrouter_state, state::REGISTERED);
         let calls = client.recorded_calls();
@@ -1375,8 +1372,8 @@ mod tests {
             calls
                 .iter()
                 .filter(|c| c.starts_with("register"))
-                .all(|c| c.ends_with("direct")),
-            "每次完整注册都应携带 scheduler.mode=direct：{calls:?}"
+                .all(|c| c.ends_with(" -")),
+            "完整注册不得提交调度策略：{calls:?}"
         );
     }
 

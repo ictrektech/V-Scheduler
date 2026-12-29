@@ -131,6 +131,6 @@ Send a VOS administrator bearer and the managed node's `id`. JSON requires `mode
 
 422 `INVALID_REQUEST` 表示请求无效；401/403 表示需要有效管理员权限；404 表示节点不存在；409 `OLLAMA_NODE_TRANSFER_BUSY` 表示权重正在变更，可等待后再试；413 `OLLAMA_OCR_IMAGE_TOO_LARGE` 表示图片或请求过大；502 `OLLAMA_OCR_INFERENCE_FAILED` 表示目标推理失败，包括未安装权重；503 `OLLAMA_NODE_UNAVAILABLE` 表示节点不可用。 / Errors include 422 for invalid input, 401/403 for administrator authentication, 404 for an unknown node, 409 while a weight job is active, 413 for oversized input, 502 for an inference failure including missing weights, and 503 when the target is unavailable.
 
-分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。
+所有上游和分节点的网关示例、试聊均使用目录完整模型 ID（如 modelinfer/模型名、ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。
 
-Remote Ollama examples use the full catalog model ID (ollama-node-NODE_ID-ROLE/MODEL). X-VRouter-Upstream remains optional. Use the service model ID for Console and the ID in My Models for Token Mesh. The API is unchanged.
+Gateway examples and Playground use the full catalog ID for every upstream and worker, such as modelinfer/MODEL or ollama-node-NODE_ID-ROLE/MODEL. X-VRouter-Upstream remains optional. Use the service model ID for Console and the ID in My Models for Token Mesh. The API is unchanged.

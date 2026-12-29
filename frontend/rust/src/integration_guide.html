@@ -259,7 +259,7 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
   <p>{@label:target、name、qualified、model、service_id、host、base_url、type 为字符串，依次表示目标、上游、限定名、外部模型名、服务 ID、逻辑主机、路径前缀、标准类型（空表示自定义）。enabled 为布尔值，port 为端口整数，paths 和 protocols 为路径和协议字符串数组。console 对象给出 discovery、proxy_field、proxy_auth、service_auth、key_field 和 probe 字符串模板。注册前主机和服务 ID 为空。用专用 Key 请求 GET /vos-model/v1/models 或 POST /vos-model 加 paths 中的路径，按对应推理接口传 model 和输入。401 表示密钥失效，403 表示目标或端点不符，503 表示离线。@}</p>
   <pre>curl -fsS "$GATEWAY/api/v1/models" -H "Authorization: Bearer $VOS_TOKEN"
 curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"REPLACE_WITH_VOS_TARGET","vos_shared":true}'</pre>
-  <p>{@label:在「推理部署 → 新建部署 → 服务接入」默认勾选注册。启动后到「模型与上游」查看 modelinfer 分组。所有推理引擎共用该组，每个部署保留独立上游。模型名使用 modelinfer/接入模型名，旧调用仍可用 registered/接入模型名。若另有同名普通注册服务，旧名称优先指向该服务。停止部署后可编辑并取消勾选，再启动时不会注册或被自动发现。注册失败不影响推理启动，请在详情核对节点和服务地址后重试。@}</p>
+  <p>{@label:在「推理部署 → 新建部署 → 服务接入」默认勾选注册。启动后到「模型与上游」查看 modelinfer 分组。所有推理引擎共用该组，每个部署保留独立上游。模型名使用 modelinfer/接入模型名，旧调用仍可用 registered/接入模型名。若另有同名普通注册服务，旧名称优先指向该服务。停止部署后可编辑并取消勾选，再启动时不会注册或被自动发现。模型卡片自动注册和手动重试使用应用身份，不提交仅管理员可设置的 scheduler 字段。部署接口和调用模型名不变。注册失败不影响推理启动，请在详情核对节点和服务地址后重试。@}</p>
   <p>{@label:管理员使用 VOS Bearer 令牌，在 /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime 下以 JSON 提交 POST /deployments 或 PUT /deployments/{id}。可选布尔字段 register_gateway 省略或为 null 时，创建默认 true，编辑保留原值。列表和详情返回该字段，GET /deployments/{id}/access 返回 vrouter.enabled。关闭时 POST /deployments/{id}/vrouter/register 返回 20720，请先编辑启用。重复发现按部署 ID 或服务地址去重。@}</p>
   <p>{@label:在「推理部署 → 模型卡片」切换本地卡片和在线卡片。在线卡片默认显示最多三行简介，点「展开详情」查看完整说明、权重和镜像地址。无需展开即可选择版本。在线和本地卡片、部署列表及详情按模型家族显示图标。模型标签优先，其次按权重、卡片 ID 和名称识别。NVIDIA 硬件标签不代表 Nemotron。未识别时使用通用图标。API 字段不变，family 返回校正后的家族。选择可信仓库，搜索名称、ID 或权重，打开「版本与下载」，核对清单后选择版本，点击「下载并登记」。回到本地卡片确认版本。只下载卡片与脚本，不下载镜像或权重，也不会启动或替换部署。部署 DeepSeek-V4.1-Flash-1214 原生四节点卡片时，转换工具目录留空或沿用 /opt/ds41f/bin，调度器会向各节点分发并校验四个 ARM64 工具，已校验的副本可复用。自定义绝对路径仍使用节点预装工具。首次转换每节点至少预留 130 GiB。若分发失败（20723），检查节点目录权限、空间和文件摘要后重试。API 路径和字段不变。@}</p>
   <p>{@label:只有一个可用仓库时自动使用该仓库，多个仓库时可切换。用户界面隐藏来源管理，已有配置和接口保留。内置来源直连资产平台 HTTP。自定义来源支持 HTTP 和 HTTPS。仅在可信网络使用 HTTP。断网可用本地卡片。新建部署时选择本地版本，调整节点和参数，镜像仅在同一列内切换。VOS 同账号续期无需刷新页面。提交被拒后先核对结果，再手动重试。@}</p>
@@ -396,7 +396,7 @@ POST /v1/images/edits
   <p>{@label:在节点管理中一次部署节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量、重排三个进程，按需加载模型。controller 和 PGV 留在主节点。@}</p>
   <p>{@label:管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id}?mode=managed 即可部署并接入独立后端，提交后轮询 GET。mode=existing 复用目标节点上已有的 V-Scheduler，撤销接入会保留该服务。@}</p>
   <p>{@label:部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。@}</p>
-  <p>{@label:分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。@}</p>
+  <p>{@label:所有上游和分节点的网关示例、试聊均使用目录完整模型 ID（如 modelinfer/模型名、ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。@}</p>
   <p>{@label:通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。@}</p>
   <p>{@label:分节点 Ollama 首次加载 NFS 权重时，读取位置、映射驻留页或进程主缺页计数增加会延长等待。默认 5 分钟是加载无活动时限。下载有新增字节就继续，连续无进展默认 120 秒后重试。若停滞，请检查节点的共享挂载与读取权限。调用端也需允许长请求。@}</p>
   <p>{@label:完整字段、状态与响应见调度管理 API 的分节点后端分组。撤销默认保留权重。@}</p>

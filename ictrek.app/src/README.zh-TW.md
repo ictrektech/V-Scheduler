@@ -125,6 +125,6 @@ ARM CPU 主節點的 Image Studio SD Turbo 會在權重就緒後自動註冊已�
 
 從 VAI 空間開啟 V-Scheduler，依提示確認 VOS 授權。等待確認期間不會重複請求。點選視窗標題切換頁面，取消後可重試連線。介面和權限不變。
 
-分節點 Ollama 使用目錄中的完整模型 ID（ollama-node-節點ID-角色/模型名），無需 X-VRouter-Upstream。舊請求標頭仍可用。Console 使用分享頁的服務模型 ID，Token Mesh 使用「我的模型」中的 ID。介面不變。
+所有上游和分節點的閘道範例與試聊均使用目錄完整模型 ID（如 modelinfer/模型名、ollama-node-節點ID-角色/模型名），無需 X-VRouter-Upstream。舊請求標頭仍可用。Console 使用分享頁的服務模型 ID，Token Mesh 使用「我的模型」中的 ID。介面不變。
 
 推理部署讀取儲存卷和 NFS 共用時需要應用權限 `platform:storage:manage`。該權限也允許管理儲存。若部署清單提示 10002，請檢查 VOS 中應用的生效權限。查看清單不會修改儲存設定。模型呼叫 API 不變。

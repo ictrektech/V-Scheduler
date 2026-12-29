@@ -712,7 +712,7 @@ const app = {
     const origin = needsHost ? "https://<vos-host>:1180" : window.location.origin;
     const base = mode === "vos" ? origin + (bases.same_origin || "/api/com.ictrek.v-scheduler/v1")
       : mode === "key" ? lanBaseURL(bases, needsHost ? "<vos-host>" : hostname) : bases.internal || "http://v-scheduler:8080/v1";
-    const {examples,deployment,voice,pinned,declared,login,scriptLogin}=examplesOperation(JSON.stringify({
+    const {examples,deployment,voice,declared,login,scriptLogin}=examplesOperation(JSON.stringify({
       model,upstream,placement,base,mode,origin,api:base.replace(/\/v1\/?$/, ""),
     }));
     for (const button of $("modelCallModes").querySelectorAll("button")) {
@@ -778,7 +778,6 @@ const app = {
       : "应用间非交互调用。在 VOS 容器网络中，由调用应用注入 ACCESS_TOKEN（VOS 用户令牌或已授权的网关 Key）。保留变量名，无需在终端登录。"));
     VRouterI18n.bind($("modelCallHint"), "textContent", () => VRouterI18n.t(voice
       ? "指定远端转写节点时，仅支持 VOS 用户令牌。"
-      : pinned ? "已指定当前上游，使用模型原生 ID。"
       : "示例使用目录中的完整模型 ID，由网关选路。"));
     $("modelCallNoExample").hidden = examples.length > 0;
     if (!$("modelCallDialog").open) $("modelCallDialog").showModal();
@@ -1982,7 +1981,7 @@ const app = {
       scope = modelTestScope(API, identity);
       const selectedUpstream = this.state.upstreams.find(u => u.id === pinned);
       const request = playground({
-        operation: 'request', endpoint: endpoint.id, model: native, text, stream,
+        operation: 'request', endpoint: endpoint.id, model, text, stream,
         qualified:model,upstream:pinned,queue_id:queueId,priority:$("pgPriority").value,
         preemptible:$("pgPreemptible").checked,allow_preemption:$("pgAllowPreemption").checked,force:$("pgForceAdmission").checked,
         deployment: placement?.deployment_id,
@@ -1993,7 +1992,7 @@ const app = {
       let body = JSON.stringify(request.body);
       if (refs.length) {
         body = new FormData();
-        body.append("model",native);
+        body.append("model",model);
         body.append("prompt",text);
         refs.forEach(file=>body.append("image", file));
         requestHeaders.delete("Content-Type");

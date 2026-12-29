@@ -56,9 +56,6 @@ fn request(input: &Value) -> Value {
     ] {
         headers[header] = json!((input[key] == true).to_string());
     }
-    if input["qualified"] != "auto" {
-        headers["X-VRouter-Upstream"] = input["upstream"].clone();
-    }
     json!({"body":body,"headers":headers})
 }
 

@@ -637,7 +637,7 @@ VOS iframe 在平台登录仍有效时后台取得应用 OAuth 凭据，之后�
 
 推理队列、统计、许可列表、应用后端、SSH 节点与 Key 管理在 VOS 会话轮换期间保留已读数据并自动恢复。认证过期、自动重试等技术事件集中在「高级管理 → 诊断日志」，不再把 `ExpiredSignature` 等原始异常弹到业务页面。短暂认证异常保留已加载内容并自动恢复；日志只保留当前浏览器会话的时间、阶段、安全错误码和次数（最多 200 条，可复制/清空），不含 token、密钥、URL 或原始响应。真正的权限不足、模型/服务配置错误仍按业务操作处理，不把上游 API Key 失败当作浏览器登录过期重试。
 
-上游界面和模型列表按服务地址原顺序显示域名或 IP，已有 API 模型 ID 继续有效。 Auto 选型、试聊、预算编辑及用量页面也优先显示目录名称。模型行的「调用方式」可复制该模型的 cURL 示例。分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。其他指定上游的示例使用 `X-VRouter-Upstream` 和原生模型 ID。
+上游界面和模型列表按服务地址原顺序显示域名或 IP，已有 API 模型 ID 继续有效。 Auto 选型、试聊、预算编辑及用量页面也优先显示目录名称。模型行的「调用方式」可复制该模型的 cURL 示例。所有上游和分节点的网关示例、试聊均使用目录完整模型 ID（如 modelinfer/模型名、ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。其他指定上游的示例使用 `X-VRouter-Upstream` 和原生模型 ID。
 
 模型工作台保留每个上游自己的模型条目与设置，即使多个上游提供相同模型 ID；推理发现目录仍去重并按原有路由选择。内置视频结构化来源名称随界面语言完整切换，用户自定义名称和接口 ID 保留。
 
@@ -1043,9 +1043,11 @@ Open V-Scheduler in VAI Space and review the VOS consent prompt. Only one reques
 
 ## 模型卡片部署注册
 
-在「推理部署 → 新建部署 → 服务接入」默认勾选注册。启动后到「模型与上游」查看 modelinfer 分组。所有推理引擎共用该组，每个部署保留独立上游。模型名使用 modelinfer/接入模型名，旧调用仍可用 registered/接入模型名。若另有同名普通注册服务，旧名称优先指向该服务。停止部署后可编辑并取消勾选，再启动时不会注册或被自动发现。注册失败不影响推理启动，请在详情核对节点和服务地址后重试。
+在「推理部署 → 新建部署 → 服务接入」默认勾选注册。启动后到「模型与上游」查看 modelinfer 分组。所有推理引擎共用该组，每个部署保留独立上游。模型名使用 modelinfer/接入模型名，旧调用仍可用 registered/接入模型名。若另有同名普通注册服务，旧名称优先指向该服务。停止部署后可编辑并取消勾选，再启动时不会注册或被自动发现。模型卡片自动注册和手动重试使用应用身份，不提交仅管理员可设置的 scheduler 字段。部署接口和调用模型名不变。注册失败不影响推理启动，请在详情核对节点和服务地址后重试。
 
 管理员使用 VOS Bearer 令牌，在 /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/runtime 下以 JSON 提交 POST /deployments 或 PUT /deployments/{id}。可选布尔字段 register_gateway 省略或为 null 时，创建默认 true，编辑保留原值。列表和详情返回该字段，GET /deployments/{id}/access 返回 vrouter.enabled。关闭时 POST /deployments/{id}/vrouter/register 返回 20720，请先编辑启用。重复发现按部署 ID 或服务地址去重。
+
+Automatic model card registration and manual retries use the app identity and omit the administrator-only scheduler field. Deployment endpoints and model names are unchanged.
 
 ## VOS 模型分享 / Sharing models through VOS
 

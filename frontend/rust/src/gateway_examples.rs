@@ -13,14 +13,8 @@ pub(crate) fn render(input: &Value) -> Value {
     let protocol = field(&upstream["protocol"]);
     let deployment = !field(&model["execution_placement"]["deployment_id"]).is_empty();
     let virtual_model = model["virtual"] == true;
-    // The remote Ollama prefix already identifies both the node and the role.
-    let remote = upstream_id.starts_with("ollama-node-")
-        && field(&model["qualified"]).strip_prefix(upstream_id)
-            .is_some_and(|suffix| suffix.strip_prefix('/') == Some(field(&model["id"])));
-    let pinned =
-        !remote && upstream.is_object() && !virtual_model && model["kind"] != "service" && !deployment;
     let voice = placement.is_object() && upstream_id == "app-v-voice";
-    let model_id = field(&model[if pinned { "id" } else { "qualified" }]);
+    let model_id = model["qualified"].as_str().filter(|id| !id.is_empty()).unwrap_or_else(|| field(&model["id"]));
     let endpoints = model["endpoints"]
         .as_array()
         .map(Vec::as_slice)
@@ -140,9 +134,9 @@ VOS_TOKEN=$(
         {
             return declared.contains(&playground_routes::normalize(path));
         }
-        let route = match (protocol, path, pinned) {
-            ("anthropic", "/chat/completions", _) => "/messages",
-            ("openai", "/messages", false) => "/chat/completions",
+        let route = match (protocol, path) {
+            ("anthropic", "/chat/completions") => "/messages",
+            ("openai", "/messages") => "/chat/completions",
             _ => path,
         };
         playground_routes::supports(upstream, model, route)
@@ -168,12 +162,6 @@ VOS_TOKEN=$(
         ];
         if path == "/messages" {
             command.push("-H 'anthropic-version: 2023-06-01'".into());
-        }
-        if pinned && !voice {
-            command.push(format!(
-                "-H {}",
-                shell(&format!("X-VRouter-Upstream: {upstream_id}"))
-            ));
         }
         if path == "/audio/speech" {
             command.push("--output speech.mp3".into());
@@ -224,7 +212,6 @@ VOS_TOKEN=$(
         "examples": examples,
         "deployment": deployment,
         "voice": voice,
-        "pinned": pinned,
         "declared": if examples.is_empty() { endpoints.iter().map(field).collect::<Vec<_>>().join(" · ") } else { String::new() },
     })
 }
@@ -242,7 +229,6 @@ mod tests {
                          "upstream_id":"ollama-node-abc-qa","endpoints":["chat"]},
                 "upstream":{"protocol":"openai"}
             }));
-            assert_eq!(result["pinned"], false);
             let cmd = field(&result["examples"][0]["command"]);
             assert!(cmd.contains(r#""model":"ollama-node-abc-qa/qwen3.5:2b""#));
             assert!(!cmd.contains("X-VRouter-Upstream"));
@@ -250,16 +236,31 @@ mod tests {
     }
 
     #[test]
-    fn upstream_examples_pin_shell_quoted_target_and_native_model() {
-        let result = render(&json!({
-            "model":{"id":"chat","qualified":"team/chat","upstream_id":"node's","endpoints":["chat"]},
-            "upstream":{"protocol":"openai"},
-        }));
-        let examples = result["examples"].as_array().unwrap();
-        assert_eq!(examples.len(), 1);
-        let command = field(&examples[0]["command"]);
-        assert!(command.contains(r"X-VRouter-Upstream: node'\''s"));
-        assert!(command.contains(r#""model":"chat""#));
+    fn all_catalog_sources_use_standard_model_routing() {
+        for mode in ["key", "vos", "internal"] {
+            for (upstream, qualified) in [
+                ("modelinfer-d1", "modelinfer/DeepSeek-V4.1-Flash-1214"),
+                ("registered-modelinfer-d1", "modelinfer/DeepSeek-V4.1-Flash-1214"),
+                ("node-ocr", "manual/ocr--node"),
+                ("app-v-voice", "v-voice/asr"),
+                ("app-image-studio", "image-studio/image"),
+                ("another-provider", "team/chat"),
+            ] {
+                let result = render(&json!({
+                    "mode":mode,
+                    "model":{"id":"native","qualified":qualified,"upstream_id":upstream,
+                        "endpoints":["chat","audio/transcriptions","images/generations"]},
+                    "upstream":{"protocol":"openai"},
+                }));
+                let rows = result["examples"].as_array().unwrap();
+                assert!(!rows.is_empty());
+                for row in rows {
+                    let cmd = field(&row["command"]);
+                    assert!(cmd.contains(qualified), "{cmd}");
+                    assert!(!cmd.contains("X-VRouter-Upstream"));
+                }
+            }
+        }
     }
 
     #[test]
@@ -298,9 +299,9 @@ mod tests {
                 assert!(
                     cmd.contains(base)
                         && cmd.contains(token)
-                        && cmd.contains("X-VRouter-Upstream: app-ml-server")
+                        && !cmd.contains("X-VRouter-Upstream")
                 );
-                assert!(cmd.contains("native") && !cmd.contains("ml/native"));
+                assert!(cmd.contains("ml/native"));
             }
         }
     }

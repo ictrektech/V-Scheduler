@@ -649,3 +649,5 @@ Keep the page open while VOS restores your session. Returning to the tab or reco
 The 90-day VOS consent option remembers approval for this browser, account and application. Access tokens still expire. After HTTP 401 the browser attempts renewal and retries reads without replaying deployment writes. API routes, permissions, parameters and response formats are unchanged.
 
 Inference deployment needs the VOS app permission `platform:storage:manage` to list volumes and NFS shares. This permission also grants storage management. For error 10002, check the effective app permissions in VOS. Viewing deployments does not modify storage settings. Model invocation APIs are unchanged.
+
+`POST /api/v1/registrations` — Automatic model card registration and manual retries use the app identity and omit the administrator-only scheduler field. Deployment endpoints and model names are unchanged.
