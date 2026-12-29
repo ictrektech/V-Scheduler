@@ -154,3 +154,5 @@ Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no 
 **API keys.** Use **API Key → Personal keys** or **Models & Upstreams → Model access key** to create multiple named keys, set each expiry, and revoke credentials individually. Save generated secrets when shown.
 
 Open V-Scheduler in VAI Space and review the VOS consent prompt. Only one request stays pending. Use the window title to switch pages. After cancellation, choose Retry connection. APIs and permissions are unchanged.
+
+Remote Ollama examples use the full catalog model ID (ollama-node-NODE_ID-ROLE/MODEL). X-VRouter-Upstream remains optional. Use the service model ID for Console and the ID in My Models for Token Mesh. The API is unchanged.

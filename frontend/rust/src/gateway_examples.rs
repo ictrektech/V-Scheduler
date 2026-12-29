@@ -13,8 +13,12 @@ pub(crate) fn render(input: &Value) -> Value {
     let protocol = field(&upstream["protocol"]);
     let deployment = !field(&model["execution_placement"]["deployment_id"]).is_empty();
     let virtual_model = model["virtual"] == true;
+    // The remote Ollama prefix already identifies both the node and the role.
+    let remote = upstream_id.starts_with("ollama-node-")
+        && field(&model["qualified"]).strip_prefix(upstream_id)
+            .is_some_and(|suffix| suffix.strip_prefix('/') == Some(field(&model["id"])));
     let pinned =
-        upstream.is_object() && !virtual_model && model["kind"] != "service" && !deployment;
+        !remote && upstream.is_object() && !virtual_model && model["kind"] != "service" && !deployment;
     let voice = placement.is_object() && upstream_id == "app-v-voice";
     let model_id = field(&model[if pinned { "id" } else { "qualified" }]);
     let endpoints = model["endpoints"]
@@ -228,6 +232,22 @@ VOS_TOKEN=$(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_ollama_uses_qualified_model_without_routing_header() {
+        for mode in ["vos", "key", "internal"] {
+            let result = render(&json!({
+                "mode":mode,
+                "model":{"id":"qwen3.5:2b","qualified":"ollama-node-abc-qa/qwen3.5:2b",
+                         "upstream_id":"ollama-node-abc-qa","endpoints":["chat"]},
+                "upstream":{"protocol":"openai"}
+            }));
+            assert_eq!(result["pinned"], false);
+            let cmd = field(&result["examples"][0]["command"]);
+            assert!(cmd.contains(r#""model":"ollama-node-abc-qa/qwen3.5:2b""#));
+            assert!(!cmd.contains("X-VRouter-Upstream"));
+        }
+    }
 
     #[test]
     fn upstream_examples_pin_shell_quoted_target_and_native_model() {

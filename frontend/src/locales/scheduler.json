@@ -515,6 +515,10 @@
     "Deploy the node backend and Ollama containers together in Node Management. The Ollama container runs separate chat, embedding and rerank processes and loads models on demand. The controller and PGV stay on the primary.",
     "在節點管理一次部署節點後端和 Ollama 兩個容器。Ollama 容器內執行對話、向量、重新排序三個行程，按需載入模型。controller 和 PGV 留在主節點。"
   ],
+  "分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。": [
+    "Remote Ollama examples use the full catalog model ID (ollama-node-NODE_ID-ROLE/MODEL). X-VRouter-Upstream remains optional. Use the service model ID for Console and the ID in My Models for Token Mesh. The API is unchanged.",
+    "分節點 Ollama 使用目錄中的完整模型 ID（ollama-node-節點ID-角色/模型名），無需 X-VRouter-Upstream。舊請求標頭仍可用。Console 使用分享頁的服務模型 ID，Token Mesh 使用「我的模型」中的 ID。介面不變。"
+  ],
   "通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。": [
     "Use runtime/{role}/{action} to start or stop a model, and models to manage weights. Models & upstreams shows the node model ID, invocation address and access key settings.",
     "透過 runtime/{role}/{action} 啟停模型，使用 models 管理權重。模型與上游顯示節點模型 ID、呼叫位址和存取 Key 設定。"

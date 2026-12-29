@@ -166,3 +166,5 @@ GET /api/v1/ollama-preload · PUT /api/v1/ollama-preload
 选择「复用目标节点 Model Hub（无需 NFS）」后立即检查后端。缺少可用后端时，点击弹窗中的「去部署」。部署就绪后返回节点设置，检查通过才可保存。新节点可先登记连接，再部署。
 
 从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。
+
+分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。

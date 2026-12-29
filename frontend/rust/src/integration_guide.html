@@ -396,6 +396,7 @@ POST /v1/images/edits
   <p>{@label:在节点管理中一次部署节点后端和 Ollama 两个容器。Ollama 容器内运行对话、向量、重排三个进程，按需加载模型。controller 和 PGV 留在主节点。@}</p>
   <p>{@label:管理 API 使用 VOS 管理员 Bearer 令牌。调用 PUT /ollama-nodes/{id}?mode=managed 即可部署并接入独立后端，提交后轮询 GET。mode=existing 复用目标节点上已有的 V-Scheduler，撤销接入会保留该服务。@}</p>
   <p>{@label:部署中查询 GET /ollama-nodes 或 GET /ollama-nodes/{id} 获取 deployment_progress。镜像准备分别报告阶段、就绪数量和已知字节数。模型准备、SSH 传输和下载进度由各自任务回执提供。@}</p>
+  <p>{@label:分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。@}</p>
   <p>{@label:通过 runtime/{role}/{action} 启停模型，通过 models 管理权重。模型与上游显示节点模型 ID、调用地址和访问 Key 设置。@}</p>
   <p>{@label:分节点 Ollama 首次加载 NFS 权重时，读取位置、映射驻留页或进程主缺页计数增加会延长等待。默认 5 分钟是加载无活动时限。下载有新增字节就继续，连续无进展默认 120 秒后重试。若停滞，请检查节点的共享挂载与读取权限。调用端也需允许长请求。@}</p>
   <p>{@label:完整字段、状态与响应见调度管理 API 的分节点后端分组。撤销默认保留权重。@}</p>

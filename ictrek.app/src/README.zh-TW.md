@@ -124,3 +124,5 @@ ARM CPU 主節點的 Image Studio SD Turbo 會在權重就緒後自動註冊已�
 在 Image Studio 刪除指定遠端模型時，V-Scheduler 會先確認該模型無活躍任務，再清理部署中的權重及調度登記。重試前保留刪除狀態，清理期間不接收該模型的新任務。
 
 從 VAI 空間開啟 V-Scheduler，依提示確認 VOS 授權。等待確認期間不會重複請求。點選視窗標題切換頁面，取消後可重試連線。介面和權限不變。
+
+分節點 Ollama 使用目錄中的完整模型 ID（ollama-node-節點ID-角色/模型名），無需 X-VRouter-Upstream。舊請求標頭仍可用。Console 使用分享頁的服務模型 ID，Token Mesh 使用「我的模型」中的 ID。介面不變。
