@@ -1,3 +1,4 @@
+import {readingPosition} from '../reading-position.js';
 import {meshExamples,shareExamples} from './share-examples.js';
 import { bindSpeedTooltips } from './model-speed.js';
 import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
@@ -251,7 +252,9 @@ const app = {
         void this.checkUnavailableServices();
         void this.loadCatalogNodes();
       }
+      const restore = background ? readingPosition(root) : null;
       this.renderAll();
+      restore?.();
       if (this.state.tab === "apidoc") this.renderApiDoc();
       if (admin) this.loadBudgets();
       else this.state.deploymentPolicies=[];
@@ -592,7 +595,9 @@ const app = {
     if(shares){shares.hidden=!this.state.vosShares?.length;shares.onclick=()=>this.openVosShare('');}
     if($('vosShareDialog')?.open)this.renderVosShare();
     if(this.lastCatalogMarkup!==view.html){
+      const restore = background ? readingPosition($('modelsTable')) : null;
       $('modelsTable').innerHTML=view.html;
+      restore?.();
       this.lastCatalogMarkup=view.html;
     }
   },

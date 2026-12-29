@@ -1,3 +1,4 @@
+import {readingPosition} from './reading-position.js';
 import { browserOperation, loadBrowserRust } from './gateway/playground-stream.js';
 // Number inputs expose no selectionStart. Keep the live editor and its
 // ancestor chain connected, including the modal, while updating dependent UI.
@@ -102,6 +103,7 @@ export function mountRustView(host, name, options) {
             deferred = window.setTimeout(() => present(reply, background), 350);
             return;
         }
+        const restore = background && reply.html !== markup ? readingPosition(host) : null;
         if (reply.html !== markup) {
             const previous = host.contains(document.activeElement) ? document.activeElement : undefined;
             const focus = previous?.dataset.focus;
@@ -176,6 +178,7 @@ export function mountRustView(host, name, options) {
                     element.textContent = formatter.format(instant);
             });
         }
+        restore?.();
     }
     function dispatch(event, background = event.type === 'poll', editor) {
         if (disposed || !update)

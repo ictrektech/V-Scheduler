@@ -1081,3 +1081,9 @@ Inference deployment needs the VOS app permission `platform:storage:manage` to l
 在「推理部署 → 部署列表」启动时，若返回 20751，按「启动所需资源」中列出的来源和模型 ID 打开权重管理下载权重，按完整镜像名和标签打开镜像仓库拉取或导入镜像。只显示缺失项对应的入口。任务完成后返回部署列表，点击「重试启动」。启动 API 和权限不变。
 
 If Start in Inference Deployment → Deployments returns 20751, open Model Weights to download the listed model ID from the indicated source or open Image Registry to pull or import the exact image tag. Required startup resources shows only the missing categories. When the tasks finish, return and select Retry start. The start API and permissions are unchanged.
+
+### 后台刷新 / Background refresh
+
+后台刷新会保留阅读位置。推理部署或镜像仓库暂时不可用时，已加载的内容仍然可见，恢复连接后可继续操作。推理指标刷新失败时会提示数据可能过期，请等待自动重试。更换时间范围会重新查询，成功返回空结果时显示暂无数据。接口和权限不变。
+
+Background refresh preserves your reading position. If Inference Deployment or Image Registry becomes unavailable, existing content stays visible and controls resume when the connection recovers. A warning marks stale inference metrics until the next successful refresh. Changing the time range starts a new query. A successful empty response shows no samples. APIs and permissions are unchanged.

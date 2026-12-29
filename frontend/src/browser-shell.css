@@ -641,3 +641,5 @@ pre.live-output{max-height:22rem;overflow:auto;overflow-anchor:none;white-space:
 .embedded-inference .history-scroll button[aria-pressed=false]:hover{background:#e7edff}
 .embedded-inference .history-scroll button[aria-pressed=true]{background:#3549ba;border-color:#3549ba;color:white}
 .metric-grid .metric-legend:has(>span:empty):not(:has(strong)){display:none}
+
+.runtime-workspace .runtime-stale{opacity:.72}

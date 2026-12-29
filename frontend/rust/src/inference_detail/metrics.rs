@@ -68,6 +68,7 @@ pub(super) fn handle(
                     open: state.history.open,
                     ..Default::default()
                 };
+                state.metrics_stale = false;
                 state.metrics = Value::Null;
                 state.metric_range = range.into();
                 effects.push(request(
@@ -80,6 +81,7 @@ pub(super) fn handle(
         }
         "metrics_read" if event["range"] == current(state) => {
             if event["ok"] == true {
+                state.metrics_stale = false;
                 state.metrics = event["value"].clone();
             } else {
                 state.failure(event);
@@ -95,9 +97,13 @@ pub(super) fn render(html: &mut String, state: &State, l: Labels) {
     let heading = l("推理指标", "Inference metrics");
     write!(
         html,
-        r#"<section class="inference-settings-section"><div class="metric-heading"><h3>{heading}</h3>"#
+        r#"<section class="inference-settings-section" data-reading-anchor="inference-metrics"><div class="metric-heading"><h3>{heading}</h3>"#
     )
     .unwrap();
+    if state.metrics_stale {
+        let warning = l("指标刷新失败，等待重试，已有数据可能过期", "Metrics refresh failed. Retrying. Displayed data may be stale.");
+        write!(html, r#"<small role="status">{warning}</small>"#).unwrap();
+    }
     if state.metrics["supported"] == false {
         write!(
             html,
@@ -187,7 +193,7 @@ pub(crate) fn groups(html: &mut String, metrics: &Value, l: Labels) {
         if !samples.iter().all(Vec::is_empty) {
             write!(
                 html,
-                r#"<figure class="inference-metric"><figcaption>{name}</figcaption>"#
+                r#"<figure class="inference-metric" data-reading-anchor="metric-{index}-{name}"><figcaption>{name}</figcaption>"#
             )
             .unwrap();
             let x_min = samples

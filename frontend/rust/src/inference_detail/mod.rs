@@ -29,6 +29,7 @@ struct State {
     run_logs: Vec<Value>,
     temporal: Value,
     metrics: Value,
+    metrics_stale: bool,
     metric_range: String,
     history: metrics::History,
     selection: String,
@@ -158,11 +159,18 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
                 if state.pending.is_empty() && !value[1].is_null() {
                     state.access = value[1].clone();
                 }
-                state.runs = values(&value[2]["data"]);
-                state.containers = values(&value[3]["data"]);
+                if !value[2].is_null() {
+                    state.runs = values(&value[2]["data"]);
+                }
+                if !value[3].is_null() {
+                    state.containers = values(&value[3]["data"]);
+                }
                 if !state.history.open && event["range"] == metrics::current(state) {
-                    state.metrics = value[4].clone();
-                    if state.metric_range.is_empty()
+                    state.metrics_stale = value[4].is_null();
+                    if !state.metrics_stale {
+                        state.metrics = value[4].clone();
+                    }
+                    if !state.metrics_stale && state.metric_range.is_empty()
                         && state.metrics["active"] == false
                         && state.metrics["supported"] == true
                         && values(&state.metrics["groups"]).is_empty()
@@ -607,6 +615,22 @@ pub(crate) fn update(input: &[u8]) -> Value {
     change(&mut state, &input["event"], &input["context"], &mut effects);
     let html = render(&state, &input["context"]);
     json!({"html":html,"state":state,"effects":effects})
+}
+
+#[test]
+fn unavailable_poll_preserves_metrics_until_a_valid_empty_response() {
+    let mut state = State::default();
+    state.metrics = json!({"groups":[{"name":"CPU"}]});
+    let mut event = json!({"type":"read_result","range":metrics::current(&state),"ok":true,
+        "value":[{"name":"test"},null,null,null,null]});
+    let context = json!({"id":"test","locale":"en"});
+    change(&mut state, &event, &context, &mut vec![]);
+    assert!(state.metrics_stale);
+    assert_eq!(state.metrics["groups"][0]["name"], "CPU");
+    event["value"][4] = json!({"groups":[]});
+    change(&mut state, &event, &context, &mut vec![]);
+    assert!(!state.metrics_stale);
+    assert_eq!(state.metrics["groups"], json!([]));
 }
 
 #[test]

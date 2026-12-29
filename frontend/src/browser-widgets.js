@@ -499,6 +499,7 @@ export function mountRuntime(parent,env,kind){
   },
  })
  const container=addElement(panel)
+ container.dataset.readingAnchor='runtime-content'
  const acceptAuth=()=>health.dispatch({type:'authentication'})
  const inference=runtimeTransport('inference',acceptAuth)
  const registry=runtimeTransport('image-hub',acceptAuth)
@@ -550,7 +551,10 @@ export function mountRuntime(parent,env,kind){
    routeKey=route
    content=mountContent()
   }
-  container.hidden=env.page()==='images'||!['ready','session'].includes(state.health)
+  // An unavailable poll should not collapse an already mounted workspace.
+  container.hidden=env.page()==='images'
+  container.inert=state.health==='unavailable'
+  container.classList.toggle('runtime-stale',container.inert)
  }
  const restore=()=>{
   if(kind==='inference')health.dispatch({type:'frame-route',value:initialRoute()})
