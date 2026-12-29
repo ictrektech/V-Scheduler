@@ -1069,3 +1069,7 @@ curl -fsS -X PUT "$GATEWAY/api/v1/model-routing" -H "Authorization: Bearer $VOS_
 在英文界面，使用 **Share via VOS → How to call**。关闭或重启后原服务密钥失效，重新启用时从 Console 服务详情获取最新密钥。管理 API 不变。
 
 In **Models & Upstreams**, select **Share via VOS → How to call**. After a restart or re-enabling sharing, retrieve the current service key from Console. Management API routes are unchanged.
+
+推理部署读取存储卷和 NFS 共享时需要应用权限 `platform:storage:manage`。该权限也允许管理存储。若部署列表提示 10002，请检查 VOS 中应用的生效权限。查看列表不会修改存储配置。模型调用 API 不变。
+
+Inference deployment needs the VOS app permission `platform:storage:manage` to list volumes and NFS shares. This permission also grants storage management. For error 10002, check the effective app permissions in VOS. Viewing deployments does not modify storage settings. Model invocation APIs are unchanged.

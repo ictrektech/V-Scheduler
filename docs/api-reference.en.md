@@ -647,3 +647,5 @@ GET /api/com.ictrek.v-scheduler/scheduler/api/v1/inference/images/catalog uses a
 Keep the page open while VOS restores your session. Returning to the tab or reconnecting the network prompts another connection check. The deployment list and details resume updating while the form, expanded steps and log reading position stay in place. If sign-in interrupted a save, start or delete action, check the current state before submitting again. If the notice persists, open Diagnostics and review the event and stage.
 
 The 90-day VOS consent option remembers approval for this browser, account and application. Access tokens still expire. After HTTP 401 the browser attempts renewal and retries reads without replaying deployment writes. API routes, permissions, parameters and response formats are unchanged.
+
+Inference deployment needs the VOS app permission `platform:storage:manage` to list volumes and NFS shares. This permission also grants storage management. For error 10002, check the effective app permissions in VOS. Viewing deployments does not modify storage settings. Model invocation APIs are unchanged.

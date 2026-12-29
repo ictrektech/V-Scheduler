@@ -24,6 +24,7 @@ permissions:
   requires:
     - platform:monitor:read
     - platform:service:manage
+    - platform:storage:manage
 oauth2:
   client: {}
 platform:

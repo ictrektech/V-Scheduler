@@ -168,3 +168,5 @@ GET /api/v1/ollama-preload · PUT /api/v1/ollama-preload
 从 VAI 空间打开 V-Scheduler，按提示确认 VOS 授权。等待确认期间不会重复请求。点窗口标题切换页面，取消后可点「重试连接」。接口和权限不变。
 
 分节点 Ollama 的调用示例使用目录中的完整模型 ID（ollama-node-节点ID-角色/模型名），无需 X-VRouter-Upstream。旧请求头仍可用。Console 使用分享页的服务模型 ID，Token Mesh 使用「我的模型」中的 ID。接口不变。
+
+推理部署读取存储卷和 NFS 共享时需要应用权限 `platform:storage:manage`。该权限也允许管理存储。若部署列表提示 10002，请检查 VOS 中应用的生效权限。查看列表不会修改存储配置。模型调用 API 不变。

@@ -156,3 +156,5 @@ Selecting Reuse target Model Hub (no NFS) immediately checks the backend. If no 
 Open V-Scheduler in VAI Space and review the VOS consent prompt. Only one request stays pending. Use the window title to switch pages. After cancellation, choose Retry connection. APIs and permissions are unchanged.
 
 Remote Ollama examples use the full catalog model ID (ollama-node-NODE_ID-ROLE/MODEL). X-VRouter-Upstream remains optional. Use the service model ID for Console and the ID in My Models for Token Mesh. The API is unchanged.
+
+Inference deployment needs the VOS app permission `platform:storage:manage` to list volumes and NFS shares. This permission also grants storage management. For error 10002, check the effective app permissions in VOS. Viewing deployments does not modify storage settings. Model invocation APIs are unchanged.
