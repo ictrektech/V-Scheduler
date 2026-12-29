@@ -34,6 +34,14 @@ struct Asset {
 
 #[derive(Deserialize)]
 struct Release {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    repository: String,
+    #[serde(default)]
+    channel: String,
+    #[serde(default)]
+    version: String,
     tag_name: String,
     published_at: Option<String>,
     #[serde(default)]
@@ -148,6 +156,31 @@ fn resolve_dependencies(manifest_path: &Path, repository_path: &Path, api: &str)
                 .filter(|version| is_version(version))
                 .with_context(|| format!("{id}: no published App Store version"))?;
             return Ok(version.to_owned());
+        }
+        if api == GITHUB_API {
+            let url = format!("https://raw.githubusercontent.com/ictrektech/vos-publisher/catalog/versions/{id}.json");
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+            let response = client
+                .get(url)
+                .query(&[("at", now.as_millis() as u64)])
+                .timeout(Duration::from_secs(12))
+                .send();
+            let response = match response {
+                Ok(r) if !r.status().is_server_error() => r,
+                _ => client
+                    .get(format!("https://api.github.com/repos/ictrektech/vos-publisher/contents/versions/{id}.json?ref=catalog"))
+                    .header("Accept", "application/vnd.github.raw+json")
+                    .send()?,
+            };
+            let release: Release = response.error_for_status()?.json()?;
+            ensure!(
+                release.id == id
+                    && release.repository == repo
+                    && release.channel == "stable"
+                    && release.tag_name == format!("v{}", release.version),
+                "Invalid stable catalog record"
+            );
+            return published_release(id, release);
         }
         let mut request = client
             .get(format!(

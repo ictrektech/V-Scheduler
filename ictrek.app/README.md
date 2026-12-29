@@ -69,8 +69,14 @@ configure its file and RGW gateway VIPs.
 
 ### Shared store publisher
 
-Use the pinned `ictrektech/V-Scheduler/.github/actions/request-vos` action from the VAI release template in a separate Ubuntu job with `contents: write` and the restricted `vos-appstore` environment. Pass the manifest ID, the GitHub version without the leading v and the environment secret `VOS_DISPATCH_TOKEN` as `dispatch-token`. The release administrator provisions this GitHub Actions credential. The built-in job token attaches the digest-bound request. The central publisher verifies the package and publishes to stable with overwrites disabled.
+Use the pinned `ictrektech/vos-actions/.github/actions/request-vos` action from the VAI release template in a separate Ubuntu job with `contents: write` and the restricted `vos-appstore` environment. Pass the manifest ID, the GitHub version without the leading v and the environment secret `VOS_DISPATCH_TOKEN` as `dispatch-token`. The release administrator provisions this GitHub Actions credential. The built-in job token attaches the digest-bound request. The central publisher verifies the package and publishes to stable with overwrites disabled.
 
 ## Immediate VOS publication
 
 The release workflow submits the release digest to the central publisher and waits for the stable download to match the packaged bytes. Check the appstore job for the delivery link. If it fails, retry the failed job for the same release. Developers need no local dispatch credentials or central repository access.
+
+### VOS dependency lookup
+
+Packaging reads [verified stable versions](https://github.com/ictrektech/vos-publisher/tree/catalog/versions)
+without a source repository token. If a record is missing or invalid, check the
+publisher's delivery result and run `catalog-sync` before retrying.
