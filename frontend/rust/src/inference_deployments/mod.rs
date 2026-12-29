@@ -175,7 +175,7 @@ impl State {
                     .or_else(|| row["node_ids"][0].as_str())
                     .unwrap_or_default()
             );
-            let manual = matches!(row["local_proxy_port"].as_u64(), Some(33330..=33339));
+            let manual = matches!(row["local_proxy_port"].as_u64(), Some(62000..=62019));
             row["proxy_mode"] = json!(if manual { "manual" } else { "auto" });
             if !manual { row["local_proxy_port"] = Value::Null; }
             row["register_gateway"] = json!(row["register_gateway"] != false);
@@ -256,7 +256,7 @@ impl State {
 
     fn payload(&self) -> Result<Value, &'static str> {
         let proxy_port = if self.form["proxy_mode"] == "manual" {
-            crate::deployment_port(&self.form["local_proxy_port"]).filter(|p| (33330..=33339).contains(p)).ok_or("proxy_range")?
+            crate::deployment_port(&self.form["local_proxy_port"]).filter(|p| (62000..=62019).contains(p)).ok_or("proxy_range")?
         } else { 0 };
         let name = field(&self.form["name"]).trim();
         let card = field(&self.form["card_id"]);
@@ -850,13 +850,13 @@ fn automatic_proxy_preview_respects_manual_input() {
     let mut effects = Vec::new();
     state.begin(None, &mut effects);
     assert!(effects.iter().any(|e| e["path"].as_str().unwrap_or("").contains("suggest_port=true")));
-    let hint = json!({"type":"port_hint","ok":true,"version":state.form_version,"value":{"suggested_port":33332}});
+    let hint = json!({"type":"port_hint","ok":true,"version":state.form_version,"value":{"suggested_port":62002}});
     change(&mut state, &hint, &Value::Null, &mut effects);
-    assert_eq!(state.form["local_proxy_port"], 33332);
+    assert_eq!(state.form["local_proxy_port"], 62002);
     state.form["proxy_mode"] = json!("manual");
-    state.form["local_proxy_port"] = json!("33339");
+    state.form["local_proxy_port"] = json!("62019");
     change(&mut state, &hint, &Value::Null, &mut effects);
-    assert_eq!(state.form["local_proxy_port"], "33339");
+    assert_eq!(state.form["local_proxy_port"], "62019");
 }
 
 #[test]

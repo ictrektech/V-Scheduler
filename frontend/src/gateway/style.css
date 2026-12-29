@@ -591,3 +591,8 @@ th { background:#f3f6fc;color:#536783;font-weight:650 }
 .vos-share-example{border-top:1px solid var(--border);padding:10px 0}
 .vos-share-example summary{cursor:pointer;font-weight:600}
 .vos-share-example[open] summary{margin-bottom:10px}
+
+.vos-call-method{margin-top:16px;border:1px solid var(--border);border-radius:10px;padding:12px 16px}
+.vos-call-method>summary{font-weight:650;cursor:pointer}
+.vos-call-method .vos-share-step a{display:inline-block;margin:6px 12px 0 0}
+.vos-call-method .vos-share-step button{margin-right:12px}

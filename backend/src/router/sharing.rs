@@ -633,6 +633,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn modelinfer_share_survives_registration_and_discovery() {
+        use super::super::tests::{gateway, model, temp, upstream};
+        let root = temp();
+        let g = gateway(&root, axum::Router::new());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let app = axum::Router::new().route("/v1/chat/completions",
+            axum::routing::post(|axum::Json(v): axum::Json<Value>| async move {
+                assert_eq!(v["model"], "echo");
+                axum::Json(json!({"model":"echo","choices":[]}))
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let key = "modelinfer-d1/modelinfer/echo";
+        for (source, id) in [("modelinfer", "modelinfer-d1"), ("registered", "registered-modelinfer-d1"),
+                             ("modelinfer", "modelinfer-d1")] {
+            {
+                let mut r = g.registry.lock().unwrap();
+                let mut u = upstream(id);
+                u.source = source.into();
+                u.base_url = base.clone();
+                u.visibility = "public".into();
+                let mut m = model("echo");
+                m.endpoints = vec!["chat_completions".into()];
+                r.put(u, vec![m]);
+                let mut rows = manage::model_views(&g, &r, &Identity::default());
+                decorate(&r, &mut rows);
+                let mut matches = rows.iter().filter(|row| row["vos_target"] == key);
+                let row = matches.next().unwrap();
+                assert!(matches.next().is_none());
+                assert_eq!(row["vos_shared"], !r.shares.is_empty());
+                let (paths, kind, protocols) = contract(row);
+                r.shares.entry(key.into()).or_insert_with(|| Share {
+                    enabled: true, target: key.into(), qualified: "modelinfer/echo".into(),
+                    client: "test".into(), secret: "fixture".into(), paths, kind, protocols,
+                    ready_until: Some(std::time::Instant::now() + Duration::from_secs(60)),
+                    ..Default::default()
+                });
+            }
+            let request = Request::builder().method("POST").uri("/vos-model/v1/chat/completions")
+                .header("authorization", "Bearer fixture").header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"model":"modelinfer/echo","messages":[{"role":"user","content":"hi"}]}"#)).unwrap();
+            assert_eq!(forward(g.clone(), request).await.unwrap().status(), 200);
+        }
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn single_model_service_revokes_locally() {
         use super::super::tests::{gateway, model, temp, upstream};
         let root = temp();

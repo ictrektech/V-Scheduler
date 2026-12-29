@@ -1,4 +1,4 @@
-import {shareExamples} from './share-examples.js';
+import {meshExamples,shareExamples} from './share-examples.js';
 import { bindSpeedTooltips } from './model-speed.js';
 import NATIVE_PROVIDERS from '../../../providers/presets.json' with {type:'json'};
 import { catalogNodes, modelCatalog } from './model-catalog.js';
@@ -954,14 +954,51 @@ const app = {
       if(!active){btn(actions,t('刷新状态','Refresh status'),()=>this.refresh());if(s.enabled&&binding?.can_enable)btn(actions,t('重试','Retry'),()=>this.setVosShare(s.target,true));continue;}
       const link=(parent,text,path)=>{
         const a=add(parent,'a',text);
-        a.href='https://console.ictrek.com/console/'+path;
+        a.href=path.startsWith('#')?'https://token.ictrek.com/'+path:'https://console.ictrek.com/console/'+path;
         a.target='_blank';a.rel='noopener noreferrer';
       };
-      const step=(title,desc)=>{
-        const row=add(box,'div','','vos-share-step');
+      const examples=(box,rows)=>{
+        for(const {path,file,command} of rows){
+          const example=add(box,'details','','vos-share-example');
+          example.open=path===rows[0].path;
+          add(example,'summary',path==='/v1/models'?t('检查连接 · GET ','Test connection · GET ')+path:'POST '+path);
+          if(file)add(example,'p',t('在当前目录准备文件 ','Place this file in the current directory · ')+file,'hint');
+          btn(example,t('复制调用示例','Copy example'),()=>this.copyText(command));
+          add(example,'pre',command);
+        }
+      };
+      const mesh=meshExamples(s);
+      const section=(label,open)=>{
+        const panel=add(box,'details','','vos-call-method');
+        panel.open=open;
+        add(panel,'summary',label);
+        return panel;
+      };
+      const primary=section(t('Token Mesh · 平台 API Key','Token Mesh · Platform API key'),true);
+      const proxy=section(t('Console 公网代理 · 个人 PAT + 服务 Key','Console public proxy · Personal PAT + service key'),!mesh.length);
+      const step=(title,desc,parent=proxy)=>{
+        const row=add(parent,'div','','vos-share-step');
         add(row,'strong',title);add(row,'div',desc,'hint');
         return row;
       };
+      if(mesh.length){
+        const setup=step(t('1 · 启用设备模型','1 · Enable the device model'),t('用已绑定账号登录，在「模型广场 → 设备模型」按服务 ID 查找并启用。可直接用下方模型 ID，无需设置别名。','Sign in with the linked account. In Model Plaza → Device Models, find the service ID and enable it. An alias is optional.'),primary);
+        add(setup,'code',s.service_id);
+        link(setup,t('打开模型广场 ↗','Model Plaza ↗'),'#/plaza');
+        const keys=step(t('2 · 创建平台 API Key','2 · Create a platform API key'),t('控制台 → API Key → 创建 Key。填写名称，模型白名单留空，否则设备模型会被拒绝（20912）。此 Key 可调用账号有权使用的其他模型，建议设置有效期和配额。创建后立即复制。','In Console → API Key, create a named key. Leave the model whitelist empty or device calls will fail (20912). The key can access other authorized models. Set an expiry and quota, then copy it immediately.'),primary);
+        link(keys,t('管理 API Key ↗','Manage API keys ↗'),'#/console/keys');
+        const test=step(t('3 · 测试与调用','3 · Test and call'),t('在「我的模型」核对调用 ID。示例使用默认 ID，若平台显示不同，请替换 model。在 Bash 中运行，按提示粘贴平台 Key。','Check the callable ID in My Models. Replace the default model ID if different. Run in Bash and paste the platform key when prompted.'),primary);
+        add(test,'code',mesh[0].model);
+        btn(test,t('复制模型 ID','Copy model ID'),()=>this.copyText(mesh[0].model));
+        link(test,t('我的模型 ↗','My Models ↗'),'#/console/my-models');
+        if(mesh.some(r=>['/v1/chat/completions','/v1/images/generations'].includes(r.path))){
+          link(test,t('模型测试 ↗','Playground ↗'),'#/console/playground');
+          add(test,'div',t('在线测试时选择本模型和平台 Key，发送消息或生成图片。请求计入所选 Key 用量。','Select this model and key to send a message or generate an image. Usage counts toward the selected key.'),'hint');
+        }
+        examples(primary,mesh);
+      }else{
+        add(primary,'p',t('当前协议暂无 Token Mesh 调用示例。请使用下方 Console 代理。','No Token Mesh example for this protocol. Use the Console proxy below.'),'hint');
+      }
       step(t('1 · 公网代理','1 · Public proxy'),t('使用 https://proxy.ictrek.com:443。即使 Console 显示代理地址未配置，也可使用此地址。命令中的内部服务地址由代理解析。','Use https://proxy.ictrek.com:443 even if Console shows no proxy URL. The proxy resolves the internal service address.'));
       link(step(t('2 · 创建个人 PAT','2 · Create a personal PAT'),t('用已绑定且有访问权的账号登录 Console → 个人访问令牌 → 新建访问令牌。名称填 v-scheduler-test，权限保持 0 项，测试选 1 天。创建后立即复制令牌。无需资产管理权限或服务令牌。','Sign in with an authorized linked account. In Console → Personal access tokens, create v-scheduler-test. Leave all permissions unchecked and choose 1 day for testing. Copy the token immediately. No asset permissions or service token needed.')),t('打开个人访问令牌 ↗','Open personal access tokens ↗'),'profile/tokens');
       const service=step(t('3 · 获取服务 Key','3 · Get the service key'),t('在 Console → 服务中搜索下方服务 ID，点「详情」→「配置」，复制 api-key 的值，不含引号。','In Console → Services, search for this ID. Open Details → Configuration and copy the api-key value without quotes.'));
@@ -969,16 +1006,8 @@ const app = {
       add(service,'code',s.service_id);
       btn(service,t('复制服务 ID','Copy service ID'),()=>this.copyText(s.service_id));
       step(t('4 · 在终端运行','4 · Run in a terminal'),t('复制一条命令到 macOS 或 Linux 终端（Bash、支持 HTTPS 代理的 curl）。依次粘贴 PAT 和服务 Key，每次按回车，输入不回显。407 请检查 PAT，401 请重新获取服务 Key。','Paste one command into a macOS or Linux terminal with Bash and HTTPS proxy support in curl. Enter the PAT and service key in order, pressing Enter after each. Input stays hidden. For 407 check the PAT. For 401 retrieve the service key again.'));
-      add(box,'p','model = '+s.model+' · '+(s.protocols.join(', ')||'HTTP'));
-      for(const {path,file,command} of shareExamples(s)){
-        const example=add(box,'details','','vos-share-example');
-        example.open=path==='/v1/models';
-        add(example,'summary',example.open?t('检查连接 · GET ','Test connection · GET ')+path:'POST '+path);
-        if(file)add(example,'p',t('在当前目录准备文件 ','Place this file in the current directory · ')+file,'hint');
-        btn(example,t('复制调用示例','Copy example'),()=>this.copyText(command));
-        add(example,'pre',command);
-      }
-      if(s.type)add(box,'p',t('也可在聚合平台 → 模型广场 → 设备模型启用并设置别名，用聚合平台 API Key 和别名调用。','Alternatively, enable the device model in the aggregation marketplace and use its alias and aggregation API key.'),'hint');
+      add(proxy,'p','model = '+s.model+' · '+(s.protocols.join(', ')||'HTTP'));
+      examples(proxy,shareExamples(s));
     }
   },
   async setModelDirect(upstreamId, native, direct) {

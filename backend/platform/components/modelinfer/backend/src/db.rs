@@ -105,12 +105,11 @@ async fn sync_schema(db: &DatabaseConnection) -> Result<(), ModelinferError> {
     Ok(())
 }
 
-// Old fixed ports cannot be published by the smaller Compose pool. Reconcile
-// enabled deployments with a real bind, keeping the enable flag and credentials.
+// Preserve the slot of each previous fixed listener. Active ports are runtime
+// observations and must only be published again after a successful bind.
 async fn migrate_proxy_ports(db: &DatabaseConnection) -> Result<(), ModelinferError> {
     db.execute_unprepared(&format!(
-        "UPDATE modelinfer_deployments SET local_proxy_port=0, local_proxy_active_port=0, local_proxy_last_error='' WHERE local_proxy_port NOT BETWEEN {} AND {} AND local_proxy_port<>0 OR (local_proxy_port=0 AND local_proxy_active_port<>0 AND local_proxy_active_port NOT BETWEEN {} AND {})",
-        crate::localproxy::PORT_RANGE_START, crate::localproxy::PORT_RANGE_END,
+        "UPDATE modelinfer_deployments SET local_proxy_port=CASE WHEN local_proxy_port BETWEEN 33330 AND 33339 THEN local_proxy_port - 33330 + {0} WHEN local_proxy_port BETWEEN {0} AND {1} THEN local_proxy_port ELSE 0 END, local_proxy_active_port=0, local_proxy_last_error='' WHERE local_proxy_port NOT BETWEEN {0} AND {1} AND local_proxy_port<>0 OR (local_proxy_active_port<>0 AND local_proxy_active_port NOT BETWEEN {0} AND {1})",
         crate::localproxy::PORT_RANGE_START, crate::localproxy::PORT_RANGE_END
     )).await.map_err(|e| ModelinferError::new(codes::DB_FAILED, format!("反代端口迁移失败: {e}")))?;
     Ok(())
@@ -120,10 +119,12 @@ async fn migrate_proxy_ports(db: &DatabaseConnection) -> Result<(), ModelinferEr
 async fn migrate_old_listeners_once() {
     let db = Database::connect("sqlite::memory:").await.unwrap();
     db.execute_unprepared("CREATE TABLE modelinfer_deployments(local_proxy_port INTEGER, local_proxy_active_port INTEGER, local_proxy_last_error TEXT)").await.unwrap();
-    db.execute_unprepared("INSERT INTO modelinfer_deployments VALUES (31007,31007,'old'),(0,31100,''),(33337,33337,'')").await.unwrap();
+    db.execute_unprepared("INSERT INTO modelinfer_deployments VALUES (31007,31007,'old'),(0,31100,''),(33337,33337,''),(33339,0,''),(62019,62019,''),(0,33332,'')").await.unwrap();
     migrate_proxy_ports(&db).await.unwrap();
     migrate_proxy_ports(&db).await.unwrap();
-    assert_eq!(db.execute_unprepared("DELETE FROM modelinfer_deployments WHERE local_proxy_active_port=0 AND local_proxy_port=0").await.unwrap().rows_affected(),2);
+    assert_eq!(db.execute_unprepared("DELETE FROM modelinfer_deployments WHERE local_proxy_active_port=0 AND local_proxy_port=0").await.unwrap().rows_affected(),3);
+    assert_eq!(db.execute_unprepared("DELETE FROM modelinfer_deployments WHERE local_proxy_port IN (62007,62009) AND local_proxy_active_port=0").await.unwrap().rows_affected(),2);
+    assert_eq!(db.execute_unprepared("DELETE FROM modelinfer_deployments WHERE local_proxy_port=62019 AND local_proxy_active_port=62019").await.unwrap().rows_affected(),1);
 }
 
 /// 一次性迁移：删除 `modelinfer_node_monitors.node_id` 的历史唯一约束。

@@ -88,7 +88,7 @@ fn error(html: &mut String, state: &State, l: Labels) {
             "Enter a deployment name, card version and head node",
         ),
         "serve_range" => l("请输入 1–65535 的整数端口", "Enter an integer port from 1 to 65535"),
-        "proxy_range" => l("请输入 33330–33339 的整数端口", "Enter an integer port from 33330 to 33339"),
+        "proxy_range" => l("请输入 62000–62019 的整数端口", "Enter an integer port from 62000 to 62019"),
         "weight_required" => l("请选择已下载的模型权重", "Select downloaded model weights"),
         "invalid_images" => l(
             "镜像覆盖需要是有效的镜像数组",
@@ -645,7 +645,7 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
     let manual = f["proxy_mode"] == "manual";
     select(html, &l("反代端口","Proxy port"), "form", "proxy_mode",
         if manual { "manual" } else { "auto" }, &[
-            ("auto".into(), l("自动分配（33330–33339）","Automatic (33330–33339)")),
+            ("auto".into(), l("自动分配（62000–62019）","Automatic (62000–62019)")),
             ("manual".into(), l("手动指定","Manual")),
         ]);
     if !manual {
@@ -657,7 +657,7 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
         write!(html, "<small>{label}</small>").unwrap();
     }
     if manual {
-        input(html, &l("监听端口（33330–33339）","Listening port (33330–33339)"),
+        input(html, &l("监听端口（62000–62019）","Listening port (62000–62019)"),
             "form", "local_proxy_port", &f["local_proxy_port"], "text", r#"inputmode="numeric" pattern="3333[0-9]" required"#);
     }
     write!(

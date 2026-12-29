@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::fmt::Write;
 
 const LABELS: &[&str] = &[
-    "分享到 VOS", "如何调用", "自定义协议",
+    "分享到 VOS", "如何调用", "服务接口不单独分享，仅模型可开启 VOS 分享", "自定义协议",
     "配置候选与策略",
     "由所属应用管理",
     "只读",
@@ -407,6 +407,8 @@ fn row(
         if shared { name.push_str(&action("openVosShare",&l("如何调用"),json!([target]),"")); }
         if model["vos_standard"] == false {name.push_str(&pill("warn",&l("自定义协议")));}
         name.push_str("</div>");
+    } else if service {
+        write!(name, r#"<div class="hint">{}</div>"#, l("服务接口不单独分享，仅模型可开启 VOS 分享")).unwrap();
     }
     if short {
         write!(name, " {}", pill("kind", &l("短名"))).unwrap();
