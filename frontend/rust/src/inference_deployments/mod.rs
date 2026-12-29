@@ -857,6 +857,8 @@ fn automatic_proxy_preview_respects_manual_input() {
     state.form["local_proxy_port"] = json!("62019");
     change(&mut state, &hint, &Value::Null, &mut effects);
     assert_eq!(state.form["local_proxy_port"], "62019");
+    let html = render::page(&state, &json!({"locale":"en"}));
+    assert!(html.contains(r#"pattern="620[01][0-9]""#));
 }
 
 #[test]

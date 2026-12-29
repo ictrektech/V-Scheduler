@@ -360,7 +360,7 @@ pub(super) fn modal(html: &mut String, state: &State, l: Labels) {
     if manual {
         let draft = &state.draft["port"];
         let value = port(draft).map(|p| p.to_string()).unwrap_or_else(|| esc(field(draft)));
-        write!(html,r#"<label>{}<input type="text" inputmode="numeric" required value="{value}" pattern="3333[0-9]" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
+        write!(html,r#"<label>{}<input type="text" inputmode="numeric" required value="{value}" pattern="620[01][0-9]" data-action="proxy_port" data-event="input" data-focus="proxy-port"{disabled}></label>"#,
             l("监听端口（62000–62019）","Listening port (62000–62019)")).unwrap();
     } else {
         let hint = if state.draft["loading"] == true {

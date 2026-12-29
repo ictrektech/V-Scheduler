@@ -658,7 +658,7 @@ fn form(html: &mut String, state: &State, context: &Value, l: Labels) {
     }
     if manual {
         input(html, &l("监听端口（62000–62019）","Listening port (62000–62019)"),
-            "form", "local_proxy_port", &f["local_proxy_port"], "text", r#"inputmode="numeric" pattern="3333[0-9]" required"#);
+            "form", "local_proxy_port", &f["local_proxy_port"], "text", r#"inputmode="numeric" pattern="620[01][0-9]" required"#);
     }
     write!(
         html,
