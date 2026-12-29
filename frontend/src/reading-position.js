@@ -4,7 +4,7 @@ export function readingPosition(host) {
     const page = document.scrollingElement;
     if (!page || !host.isConnected || (!page.scrollTop && !page.scrollLeft)) return;
     const {scrollTop, scrollLeft} = page;
-    const scope = host.closest('.runtime-workspace') || host;
+    const scope = host.closest?.('.runtime-workspace') || host;
     const anchors = '[data-reading-anchor]';
     let key, top;
     for (const element of scope.querySelectorAll(anchors)) {
