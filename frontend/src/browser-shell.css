@@ -643,3 +643,8 @@ pre.live-output{max-height:22rem;overflow:auto;overflow-anchor:none;white-space:
 .metric-grid .metric-legend:has(>span:empty):not(:has(strong)){display:none}
 
 .runtime-workspace .runtime-stale{opacity:.72}
+.deployment-parameters table{width:100%;table-layout:fixed;border-collapse:collapse}
+.deployment-parameters :is(th,td){text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid #94a3b847}
+.deployment-parameters th:first-child{width:40%}
+.deployment-parameters code{white-space:pre-wrap;overflow-wrap:anywhere}
+.deployment-parameters header{position:sticky;top:-20px;background:Canvas;color:CanvasText;padding:10px 0}

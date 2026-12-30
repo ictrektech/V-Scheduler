@@ -1,6 +1,7 @@
 mod access;
 mod files;
 mod logs;
+mod parameters;
 pub(crate) mod metrics;
 mod weights;
 
@@ -144,6 +145,7 @@ fn change(state: &mut State, event: &Value, context: &Value, effects: &mut Vec<V
     let ok = event["ok"] == true;
     let value = &event["value"];
     match field(&event["type"]) {
+        "parameters" if !state.deployment.is_null() => state.modal = "parameters".into(),
         "load" | "refresh" if !state.loading => state.read(&base, effects),
         "poll" if !state.loading && state.pending.is_empty() && state.modal.is_empty() => {
             state.read(&base, effects)
@@ -272,6 +274,7 @@ fn render(state: &State, context: &Value) -> String {
             .as_str()
             .unwrap_or_else(|| field(&context["id"])))
     );
+    button(&mut html, &l("参数详情", "Parameter details"), "parameters", "", row.is_null());
     button(
         &mut html,
         &l("返回部署列表", "Back to deployments"),
@@ -399,6 +402,7 @@ fn render(state: &State, context: &Value) -> String {
         html.push_str("</ul></section>");
     }
     match state.modal.as_str() {
+        "parameters" => parameters::render(&mut html, row, l),
         "proxy" => access::modal(&mut html, state, l),
         "logs" => logs::render(&mut html, state, l),
         "files" => files::render(&mut html, state, l),
