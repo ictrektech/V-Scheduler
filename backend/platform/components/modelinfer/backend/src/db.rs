@@ -73,6 +73,7 @@ fn register_all_entities(builder: SchemaBuilder) -> SchemaBuilder {
         .register(NodeEntity)
         .register(NodeMonitorEntity)
         .register(DeploymentEntity)
+        .register(crate::entities::inference_sample::Entity)
         .register(PlazaSourceEntity)
         .register(PlazaModelEntity)
         .register(RunEntity)
@@ -87,7 +88,7 @@ fn register_all_entities(builder: SchemaBuilder) -> SchemaBuilder {
 }
 
 const fn register_count() -> usize {
-    14
+    15
 }
 
 async fn sync_schema(db: &DatabaseConnection) -> Result<(), ModelinferError> {
@@ -198,7 +199,7 @@ mod tests {
 
     #[test]
     fn register_count_matches() {
-        assert_eq!(register_count(), 14);
+        assert_eq!(register_count(), 15);
     }
 
     #[test]

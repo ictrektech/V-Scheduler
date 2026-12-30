@@ -885,7 +885,7 @@ POST /v1/images/edits
 
 ## TensorFold / SGLang
 
-推理部署 → 部署列表 → 部署详情 → 推理指标。TensorFold 和 SGLang 需在主执行节点的服务端口开放 /metrics，SGLang 启动时加 --enable-metrics。运行中未识别的部署会自动重试。选择时间范围查看队列、输入输出吞吐和累计 Token。累计量包含直连流量，引擎重启后重新计数。TensorFold 另显示上下文、会话表和近 5 分钟首 Token、排队、预填充、解码平均耗时。无请求时均值留空。SGLang 按后端提供的直方图显示分位数。
+推理部署 → 部署列表 → 部署详情 → 推理指标。TensorFold 和 SGLang 需在主执行节点的服务端口开放 /metrics，SGLang 启动时加 --enable-metrics。运行中未识别的部署会自动重试。选择时间范围查看队列、输入输出吞吐和累计 Token。累计量包含直连流量，引擎重启后重新计数。TensorFold 另显示上下文、会话表和近 5 分钟首 Token、排队、预填充、解码平均耗时。无请求时均值留空。SGLang 按后端提供的直方图显示分位数。TensorFold 的 /metrics 返回 401 或 403 时，控制器会用该部署的 API Key 重试。直采数值默认每分钟保存一次，保留七天。Prometheus 不可用时可查看直采数据，active 也可表示直采成功。吞吐至少需要两次采样。若仍无数据，请检查主节点端口和部署密钥。接口路径和权限不变。
 
 模型与上游 → 速度趋势按网关流式请求统计。部署注册或自动发现的聊天及文本补全流默认请求 stream_options.include_usage=true，显式 false 保留。用量取响应 usage，首 Token 后的速度为（输出 Token 数减一）除以首末输出间隔秒数。未报告用量或输出不足时不推算速度。直连流量不计入个人用量。
 

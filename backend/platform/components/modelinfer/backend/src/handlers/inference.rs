@@ -55,9 +55,11 @@ pub async fn metrics(
     Query(q): Query<MetricsQuery>,
 ) -> Result<Json<ResultBody<DeploymentMetricsVo>>, ModelinferError> {
     let d = deployments::get_deployment(&state.db, &id).await?;
-    let engine = d.inference_engine.clone();
+    let mut engine = d.inference_engine.clone();
     let engine_version = d.inference_engine_version.clone();
-    let supported = inference::engine_metrics_supported(&engine);
+    let running = matches!(d.state.as_str(), "running" | "degraded");
+    let unknown = inference::InferenceEngine::parse(&engine) == inference::InferenceEngine::Unknown;
+    let mut supported = inference::engine_metrics_supported(&engine);
 
     let now = chrono::Utc::now().timestamp();
     let (range, start, end, step) = prometheus::resolve_range(
@@ -73,13 +75,23 @@ pub async fn metrics(
     let mut active = false;
     // head 节点可能已被删除（历史悬挂引用）：降级为空指标组，不返回 20702
     // （见 openspec/changes/modelinfer-dangling-node-reference/）
-    let head_node = if supported && !d.head_node_id.trim().is_empty() {
+    let head_node = if (supported || (running && unknown)) && !d.head_node_id.trim().is_empty() {
         crate::nodes::find_node(&state.db, &d.head_node_id).await?
     } else {
         None
     };
     if let Some(node) = head_node {
         let port = u16::try_from(d.serve_port.max(1)).unwrap_or(8000);
+        let mut direct = None;
+        if unknown {
+            if let Some((kind, values)) = inference::direct::probe(&node.host, port, &d.serve_api_key).await {
+                engine = kind.as_str().into();
+                supported = true;
+                if kind == inference::InferenceEngine::TensorFold {
+                    direct = Some(values);
+                }
+            }
+        }
         let inst = format!("{}:{}", node.host, port);
         // prometheus 客户端：单测注入 Mock，生产按监控配置构造（见 AppState.prometheus）
         let client: Arc<dyn PrometheusClient> = match state.prometheus.clone() {
@@ -87,8 +99,22 @@ pub async fn metrics(
             None => Arc::new(prometheus::RealPrometheusClient::new(state.monitor.prometheus())),
         };
         // 活跃判定仅用于提示（覆盖进程已退出 / consul 已注销），不影响历史数据返回
-        active = deployments::is_active_state(&d.state)
-            && target_up(client.as_ref(), &engine, &inst, end).await?;
+        let up = if deployments::is_active_state(&d.state) && supported {
+            target_up(client.as_ref(), &engine, &inst, now).await
+        } else { Ok(false) };
+        let live = running && engine == "tensorfold" && end >= now - step.min(60) as i64;
+        if live && !matches!(up, Ok(true)) && direct.is_none() {
+            if let Some((inference::InferenceEngine::TensorFold, values)) =
+                inference::direct::probe(&node.host, port, &d.serve_api_key).await {
+                direct = Some(values);
+            }
+        }
+        if !live || matches!(up, Ok(true)) { direct = None; }
+        let samples = if engine == "tensorfold" {
+            inference::direct::read(&state.db, &id, &inst, start, end).await.map_err(crate::nodes::db_err)?
+        } else { Default::default() };
+        let fallback = direct.is_some() || samples.iter().any(|(t,_)| *t >= start);
+        active = direct.is_some() || if fallback { up.unwrap_or(false) } else { up? };
         // rate 窗口随查询步长自适应，避免短窗口稀释瞬时吞吐（见 design D-MI-IM-F1 / D-MI-SGH-04）
         let rate_window = prometheus::rate_window_secs(step);
         let queries = inference::metrics::catalog_for(&engine, &inst, rate_window);
@@ -100,7 +126,7 @@ pub async fn metrics(
         )
         .await;
         for (m, res) in queries.iter().zip(results) {
-            let series = res?;
+            let series = if fallback { res.unwrap_or_default() } else { res? };
             groups.push(MetricGroupVo {
                 key: m.key.clone(),
                 name: m.name.clone(),
@@ -113,7 +139,10 @@ pub async fn metrics(
                     .collect(),
             });
         }
-        instance = Some(inst);
+        if fallback {
+            inference::direct::append(samples, now, start, end, direct, &mut groups);
+        }
+        if supported { instance = Some(inst); }
     }
     let last_sample = last_sample_of(&groups);
 

@@ -29,3 +29,4 @@ pub use run_log::Entity as RunLogEntity;
 pub use run_node_data::Entity as RunNodeDataEntity;
 pub use run_step::Entity as RunStepEntity;
 pub use setting::Entity as SettingEntity;
+pub mod inference_sample;

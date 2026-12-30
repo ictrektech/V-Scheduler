@@ -32,6 +32,7 @@
 //! assert_eq!(svc.id, metrics_service_id(&dep.engine, &dep.id));
 //! ```
 
+pub(crate) mod direct;
 pub mod metrics;
 pub mod store;
 
@@ -472,28 +473,6 @@ pub fn spawn_reconcile_scheduler(
 
 // Upgrade running deployments without replaying lifecycle scripts. Read only a
 // bounded metrics prefix from the configured target, never following redirects.
-async fn discover_metrics(host: &str, port: u16) -> Option<EngineInfo> {
-    let mut url = reqwest::Url::parse("http://localhost/metrics").ok()?;
-    url.set_host(Some(host)).ok()?;
-    url.set_port(Some(port)).ok()?;
-    let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(4)).build().ok()?;
-    let mut response = client.get(url).send().await.ok()?;
-    if !response.status().is_success() { return None; }
-    let mut buf = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        buf.extend_from_slice(&chunk[..chunk.len().min(262144 - buf.len())]);
-        let engine = String::from_utf8_lossy(&buf).lines().find_map(|line| {
-            let (prefix, _) = line.split_once(':')?;
-            let e = InferenceEngine::parse(prefix);
-            metrics_supported(e).then_some(e)
-        });
-        if let Some(e) = engine { return Some(EngineInfo::new(e, "", source::PROBE)); }
-        if buf.len() >= 262144 { break; }
-    }
-    None
-}
-
 /// 执行一次 reconcile：读取运行配置 + consul 服务，按差异计划补注册 / 清残留。
 ///
 /// 返回处理条数。consul 不可达 → `20735`（由调用方决定是否告警）。
@@ -509,6 +488,8 @@ pub async fn reconcile_once(
         .map_err(crate::nodes::db_err)?;
     // 仅在需要时才查询 head 节点 host
     let mut deps: Vec<InferenceDeployment> = Vec::new();
+    let now = chrono::Utc::now().timestamp();
+    direct::expire(db, now).await.map_err(crate::nodes::db_err)?;
     for m in &rows {
         if !matches!(m.state.as_str(), "running" | "degraded") {
             // 非活跃部署也纳入（用于清理残留期望判断时忽略），但不产生期望注册
@@ -521,16 +502,24 @@ pub async fn reconcile_once(
             crate::nodes::get_node(db, &m.head_node_id).await.map(|n| n.host).unwrap_or_default()
         };
         let mut dep = deployment_of(m, &host);
-        if !host.is_empty() && InferenceEngine::parse(&dep.engine) == InferenceEngine::Unknown {
-            if let Some(info) = discover_metrics(&host, dep.serve_port).await {
+        let kind = InferenceEngine::parse(&dep.engine);
+        if !host.is_empty() && matches!(kind, InferenceEngine::Unknown | InferenceEngine::TensorFold) {
+            if let Some((engine, values)) = direct::probe(&host, dep.serve_port, &m.serve_api_key).await {
+                let info = EngineInfo::new(engine, "", source::PROBE);
                 let current = crate::deployments::get_deployment(db, &m.id).await?;
                 if current.head_node_id != m.head_node_id || current.serve_port != m.serve_port
                     || current.inference_engine != m.inference_engine || current.state != m.state {
                     return Ok(0);
                 }
-                store::save_engine(db, &m.id, &info).await?;
-                dep.engine = info.engine.as_str().into();
-                dep.engine_version.clear();
+                if engine == InferenceEngine::TensorFold && !values.is_empty() {
+                    let inst = format!("{}:{}", host, dep.serve_port);
+                    direct::record(db, &m.id, &inst, now, &values).await.map_err(crate::nodes::db_err)?;
+                }
+                if kind == InferenceEngine::Unknown {
+                    store::save_engine(db, &m.id, &info).await?;
+                    dep.engine = info.engine.as_str().into();
+                    dep.engine_version.clear();
+                }
             }
         }
         deps.push(dep);
@@ -770,9 +759,9 @@ mod tests {
                 format!("# HELP test\n{name}:prompt_tokens_total 32\n")
             }));
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            let info = discover_metrics("127.0.0.1", port).await.unwrap();
+            let (kind, _) = direct::probe("127.0.0.1", port, "").await.unwrap();
             server.abort();
-            assert_eq!(info.engine.as_str(), name);
+            assert_eq!(kind.as_str(), name);
         }
     }
 
