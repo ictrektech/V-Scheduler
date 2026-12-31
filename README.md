@@ -75,6 +75,10 @@ The unified `POST /v1/ocr` API accepts an image and a catalog model ID or `model
 
 V-Lens 注册后可在同一图片 OCR 接口使用 `model=v-lens-auto`，由 V-Lens 执行级联选型。 After V-Lens self-registers, `model=v-lens-auto` invokes its OCR cascade through the same image OCR endpoint. [调用说明 / API usage](docs/ocr.md#v-lens-auto)
 
+在「模型与上游」展开应用。「执行节点」按节点管理中的名称标注本机主节点和分节点。多节点部署逐个标注，无法确认的节点不标角色。模型 ID、路由和 API 参数不变。
+
+In Models & Upstreams, expand the application. Execution node shows the configured name and role (Local primary or Worker) for each identified node. Unconfirmed roles are omitted. Model IDs, routing and API parameters stay unchanged.
+
 打开「API 文档 → 应用接入 → 为接入应用指定执行节点」，在内置文档中查看目标节点部署、权重校验、模型登记以及指定节点执行的流程与请求示例。Scheduler API 契约保持一致。
 
 Open **API Documentation → Application integration → Choose execution nodes for applications** for the built-in workflow and request examples for deployment, verified weights, model registration and execution on the chosen node. The Scheduler API contract is unchanged.

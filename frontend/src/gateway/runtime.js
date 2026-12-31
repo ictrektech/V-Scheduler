@@ -573,7 +573,7 @@ const app = {
     const names=catalogNodeNames(placements.map(({upstream,model,placement})=>({
       upstream:{id:upstream.id,name:upstream.name,source:upstream.source,kind:upstream.kind,base_url:upstream.base_url},
       model:{id:model.id,execution_placement:model.execution_placement},placement,
-    })),context);
+    })),context,VRouterI18n.t);
     for(const group of groups)for(const upstream of group.upstreams)for(const row of upstream.catalogModels){
       row.nodes=names.slice(row.offset,row.offset+row.placements.length+1);
       for(const name of row.nodes)labels.add(name);

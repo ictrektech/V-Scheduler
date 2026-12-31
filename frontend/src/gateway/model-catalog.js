@@ -31,7 +31,7 @@ export function modelCatalog(instance) {
       const labels = {};
       if (query.trim()) {
         const names = [
-          ...Object.values(sourceLabels), ...Object.values(capabilities), '主节点',
+          ...Object.values(sourceLabels), ...Object.values(capabilities), '本机主节点', '分节点',
           ...upstreams.flatMap(upstream => [upstream.name||upstream.id,sourceLabel(upstream.source)]),
           ...models.map(model => model.upstream_name||'快捷模型'),
           ...[...(context.inventory.items||[]),...(context.inventory.cluster_nodes||[]),...context.configured]
@@ -53,8 +53,9 @@ export function modelCatalog(instance) {
       }
       return groups;
     },
-    catalogNodeNames(placements, context = catalogNodes()) {
-      return read({kind:'nodes',placements,context,hosts:hosts(placements.map(row=>row.upstream))});
+    catalogNodeNames(placements, context = catalogNodes(), translate = label=>label) {
+      const labels = Object.fromEntries(['本机主节点','分节点'].map(label=>[label,translate(label)]));
+      return read({kind:'nodes',labels,placements,context,hosts:hosts(placements.map(row=>row.upstream))});
     },
   };
 }

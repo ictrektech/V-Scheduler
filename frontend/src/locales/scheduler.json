@@ -967,9 +967,9 @@
     "Cards start collapsed when you open Models & providers. Click a card header to expand it. Refreshing the list preserves cards you opened. Search temporarily expands matching cards; clearing the search restores the previous state.",
     "模型與上游首次開啟時卡片預設收合。按一下卡片標題即可展開；重新整理清單會保留手動展開的卡片。搜尋會暫時展開符合的卡片，清除搜尋後恢復原狀態。"
   ],
-  "同一种计算后端共用一张卡片。展开 Ollama 可查看主节点和分节点的 QA、Embedding 和 Rerank；展开 V-Lens OCR 可查看应用自带、分节点和托管的 OCR。模型行的执行节点使用节点管理中的配置名称；无法确认时显示未确认。模型 ID 和 API 调用方式沿用原有值。": [
-    "Sources of the same compute backend share a card. Expand Ollama for QA, embedding, and rerank across nodes, or V-Lens OCR for bundled, branch, and managed OCR. The Execution node column uses the configured name from Node Management when the association is known. Model IDs and API calls stay the same.",
-    "同一種運算後端共用一張卡片。展開 Ollama 可查看主節點和分節點的 QA、Embedding 和 Rerank。展開 V-Lens OCR 可查看應用內建、分節點及受管理的 OCR。模型列的執行節點使用節點管理中的設定名稱，無法確認時顯示未確認。沿用原有的模型 ID 和 API 呼叫方式。"
+  "同一种计算后端共用一张卡片。展开 Ollama 可查看主节点和分节点的 QA、Embedding 和 Rerank；展开 V-Lens OCR 可查看应用自带、分节点和托管的 OCR。「执行节点」按节点管理中的名称标注本机主节点和分节点。多节点部署逐个标注，无法确认的节点不标角色。模型 ID 和 API 调用方式沿用原有值。": [
+    "Sources of the same compute backend share a card. Expand Ollama for QA, embedding, and rerank across nodes, or V-Lens OCR for bundled, branch, and managed OCR. Execution node shows the configured name and role (Local primary or Worker) for each identified node. Unconfirmed roles are omitted. Model IDs and API calls stay the same.",
+    "同一種運算後端共用一張卡片。展開 Ollama 可查看主節點和分節點的 QA、Embedding 和 Rerank。展開 V-Lens OCR 可查看應用內建、分節點及受管理的 OCR。「執行節點」依設定名稱逐一標註本機主節點和分節點，無法確認時省略角色。沿用原有的模型 ID 和 API 呼叫方式。"
   ],
   "Anthropic 上游鉴权": [
     "Anthropic upstream authentication",

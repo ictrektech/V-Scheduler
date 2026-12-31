@@ -72,6 +72,8 @@
     "en": "Upstream location",
     "zh-TW": "上游位置"
   },
+  "本机主节点": {"en": "Local primary", "zh-TW": "本機主節點"},
+  "分节点": {"en": "Worker", "zh-TW": "分節點"},
   "主节点": {
     "en": "Main node",
     "zh-TW": "主節點"

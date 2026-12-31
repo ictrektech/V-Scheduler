@@ -83,7 +83,12 @@ impl<'a> Context<'a> {
                 let local = configured.iter().find(|node| node["primary"] == true)?;
                 nodes.get(field(&local["id"])).copied()
             })
-            .or_else(|| cluster_nodes.iter().find(|node| node["role"] == "primary"));
+            .or_else(|| {
+                let entry = cluster_nodes
+                    .iter()
+                    .find(|node| node["role"] == "primary")?;
+                nodes.get(field(&entry["id"])).copied()
+            });
         let deployments = rows(&value["deployments"])
             .iter()
             .filter(|row| row["state"] == "running" && nonempty(&row["endpoint"]).is_some())
@@ -101,12 +106,45 @@ impl<'a> Context<'a> {
         }
     }
 
+    fn display_node(&self, id: &str, placement: &Value, labels: &Value) -> String {
+        let record = self.nodes.get(id).copied();
+        let primary = matches!(id, "local" | "primary" | "@primary")
+            || self
+                .primary
+                .is_some_and(|p| p["id"] == id || record.is_some_and(|n| std::ptr::eq(n, p)));
+        let (title, role) = if primary {
+            (self.primary.and_then(name), "本机主节点")
+        } else {
+            let title = record
+                .and_then(name)
+                .or_else(|| nonempty(&placement["node_name"]));
+            let known_worker = (record.is_some() && self.primary.is_some())
+                || field(&placement["executor_id"]).starts_with("app-remote-");
+            if title.is_none() || !known_worker {
+                return title.unwrap_or_default().to_owned();
+            }
+            (title, "分节点")
+        };
+        let role = translated(labels, role);
+        match title {
+            Some(title) if title != "local" && title != role => {
+                if role.is_ascii() {
+                    format!("{title} ({role})")
+                } else {
+                    format!("{title}（{role}）")
+                }
+            }
+            _ => role.to_owned(),
+        }
+    }
+
     fn node_label(
         &self,
         upstream: &Value,
         model: &Value,
         placement: &Value,
         hostname: &str,
+        labels: &Value,
     ) -> String {
         let id = field(&upstream["id"]);
         let source = field(&upstream["source"]);
@@ -134,29 +172,25 @@ impl<'a> Context<'a> {
                     .get(endpoint_root(&upstream["base_url"]))
                     .and_then(|entry| nonempty(&entry["target_id"]))
             });
-        let primary_name = || self.primary.and_then(name).unwrap_or("主节点");
         if let Some(node) = node.filter(|node| !node.is_empty()) {
-            if matches!(node, "primary" | "@primary")
-                || self.primary.is_some_and(|record| record["id"] == node)
-            {
-                return primary_name().into();
-            }
-            return self
-                .nodes
-                .get(node)
-                .and_then(|node| name(node))
-                .or_else(|| nonempty(&placement["node_name"]))
-                .unwrap_or_default()
-                .to_owned();
+            let target = if nonempty(&placement["node_id"]).is_some() {
+                placement
+            } else {
+                &model["execution_placement"]
+            };
+            return self.display_node(node, target, labels);
         }
-        if let Some(runtime) = self.runtime.get(id.strip_prefix("registered-").unwrap_or(id)) {
+        if let Some(runtime) = self
+            .runtime
+            .get(id.strip_prefix("registered-").unwrap_or(id))
+        {
             let node_ids = rows(&runtime["node_ids"]);
             if !node_ids.is_empty() {
                 let mut seen = HashSet::new();
                 return node_ids
                     .iter()
-                    .filter_map(|id| self.nodes.get(field(id)).and_then(|node| name(node)))
-                    .filter(|name| seen.insert(*name))
+                    .map(|id| self.display_node(field(id), &Value::Null, labels))
+                    .filter(|name| !name.is_empty() && seen.insert(name.clone()))
                     .collect::<Vec<_>>()
                     .join(" · ");
             }
@@ -169,9 +203,7 @@ impl<'a> Context<'a> {
             });
             if let Some(first) = matches.next() {
                 if matches.all(|node| std::ptr::eq(node, first)) {
-                    if let Some(name) = name(first) {
-                        return name.into();
-                    }
+                    return self.display_node(field(&first["id"]), &Value::Null, labels);
                 }
             }
         }
@@ -187,7 +219,7 @@ impl<'a> Context<'a> {
                 | "ml-server"
         ) || upstream_name == "v-lens-ocr" && hostname == "v-lens"
         {
-            return primary_name().into();
+            return self.display_node("primary", &Value::Null, labels);
         }
         String::new()
     }
@@ -200,7 +232,9 @@ impl<'a> Context<'a> {
         {
             return Some(("family:ollama".into(), "Ollama".into()));
         }
-        if source == "modelinfer" || (source == "registered" && id.starts_with("registered-modelinfer-")) {
+        if source == "modelinfer"
+            || (source == "registered" && id.starts_with("registered-modelinfer-"))
+        {
             return Some(("family:modelinfer".into(), "modelinfer".into()));
         }
         let name = field(&upstream["name"]);
@@ -305,7 +339,7 @@ fn group(input: &Value, ctx: &Context<'_>) -> Value {
             indices.retain(|index| {
                 let m = &models[*index];
                 let hostname = field(&input["hosts"][endpoint_root(&upstream["base_url"])]);
-                let node = ctx.node_label(&upstream, m, &Value::Null, hostname);
+                let node = ctx.node_label(&upstream, m, &Value::Null, hostname, labels);
                 let mut terms = vec![
                     field(&m["id"]),
                     field(&m["qualified"]),
@@ -365,7 +399,13 @@ pub fn operation(raw: &[u8]) -> Value {
             .map(|row| {
                 let upstream = &row["upstream"];
                 let hostname = field(&input["hosts"][endpoint_root(&upstream["base_url"])]);
-                ctx.node_label(upstream, &row["model"], &row["placement"], hostname)
+                ctx.node_label(
+                    upstream,
+                    &row["model"],
+                    &row["placement"],
+                    hostname,
+                    &input["labels"],
+                )
             })
             .collect();
         json!(names)
